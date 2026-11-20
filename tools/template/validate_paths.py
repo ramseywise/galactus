@@ -627,6 +627,7 @@ RENDER_MATRIX = [
             "-d",
             "enable_macos_notifications=false",
         ],
+        "absent_paths": ["infra"],
     },
     {
         "label": "typescript-only",
@@ -729,6 +730,35 @@ RENDER_MATRIX = [
             "enable_macos_notifications=false",
         ],
     },
+    {
+        # Opt-in infra/ (Terraform host). The default rows above assert it is absent.
+        "label": "single-host-aws infra",
+        "flags": [
+            "-d",
+            "project_name=TestProject",
+            "-d",
+            "scaffold_full_project=true",
+            "-d",
+            "primary_backend_language=python",
+            "-d",
+            "primary_chat_agent=lg_agent",
+            "-d",
+            "deployment_target=single-host-aws",
+            "-d",
+            "include_agent_reference_library=false",
+            "-d",
+            "global_skills_source=none",
+            "-d",
+            "enable_macos_notifications=false",
+        ],
+        "expect_paths": [
+            "infra/main.tf",
+            "infra/versions.tf",
+            "infra/bootstrap/main.tf",
+            "infra/README.md",
+        ],
+        "absent_paths": ["_scaffold", "infrastructure/terraform"],
+    },
 ]
 
 
@@ -778,6 +808,27 @@ def run_render_tests() -> list[dict[str, Any]]:
                     }
                 )
                 continue
+
+            for rel in combo.get("expect_paths", []):
+                if not (Path(dst) / rel).exists():
+                    findings.append(
+                        {
+                            "type": "EXPECTED_PATH_MISSING",
+                            "severity": "ERROR",
+                            "path": f"[{label}] {rel}",
+                            "detail": "Path expected in this render but absent",
+                        }
+                    )
+            for rel in combo.get("absent_paths", []):
+                if (Path(dst) / rel).exists():
+                    findings.append(
+                        {
+                            "type": "UNEXPECTED_PATH_PRESENT",
+                            "severity": "ERROR",
+                            "path": f"[{label}] {rel}",
+                            "detail": "Path must not exist in this render",
+                        }
+                    )
 
             # Walk output and check for unrendered {{ }} in paths or file bodies
             for root, dirnames, filenames in os.walk(dst):
@@ -854,7 +905,14 @@ def run_render_tests() -> list[dict[str, Any]]:
                             jinja_matches = [
                                 m
                                 for m in JINJA_VAR_RE.finditer(body)
-                                if not _CSS_RE.fullmatch(m.group(0)) and not _is_fstring_escape(m)
+                                if not _CSS_RE.fullmatch(m.group(0))
+                                and not _is_fstring_escape(m)
+                                # GitHub Actions `${{ ... }}` is runtime syntax, not Jinja
+                                # (cd.yml renders only for docker/cloud/single-host-aws).
+                                and not (
+                                    ".github/workflows" in str(full_path)
+                                    and body[max(0, m.start() - 1) : m.start()] == "$"
+                                )
                             ]
                             if (
                                 suffix not in allowed_template_exts

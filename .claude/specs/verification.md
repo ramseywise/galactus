@@ -86,3 +86,31 @@ looks implausible.
 A build-state row saying `BUILT` is only as good as its last verification date. Re-verify
 against the tree and restate the date, or mark the row unverified. Never copy a stale row
 forward.
+
+## 10. The verification ladder
+
+Evidence has a height. From lowest to highest:
+
+1. typecheck and lint
+2. unit tests
+3. a real database (migrations applied, queries run, constraints enforced)
+4. a real network (a real server process, real outbound calls, real third-party responses)
+5. a browser or device (the UI rendered and driven)
+6. a host (the deployed thing, on the real machine, with its real configuration)
+
+**A report names the highest rung actually reached for each change**, and lists every rung above it under "Not verified". "Reached" means a command run now, on this tree, showed it (§1); a rung that was only reasoned about is not reached. A change that touches a SQL constraint and stops at rung 2 says "rung 2; database, network, browser and host not verified", not "tested".
+
+The reason: rungs fail independently, and each one rules out a different class of defect. A green rung 2 says nothing about a column that does not exist (§2), a handler no test calls (§6), or a process that does not start. The ladder is how §6 ("which layer does this suite exercise?") gets asked on every change instead of after an incident.
+
+- **Say the rung per change, not per project.** A project whose database tests ran last month has not reached rung 3 for today's migration.
+- **A fake at a rung is a rung below.** An in-memory database stands in for rung 2, not 3; a recorded response for rung 2, not 4. Say what was faked.
+- **Do not go higher than the change needs, and do not claim higher than you went.** A copy fix stops at rung 1 or 2; a migration needs rung 3; a rate limit needs rung 4 to show a real client is counted.
+- **The status ledger for a deployed system** (`app-data-ops.md §6`) is this ladder, kept over time: `built`, `tested in CI`, `checked on a host`, `drilled`.
+
+## 11. Re-measure before you count
+
+A plan, roadmap or ticket that states a count ("112 buttons") or names a file is a claim written at some earlier time (§9). **Re-measure it with a command before the work is sized, and put the command and its output in the plan.** On 2026-11-17 a roadmap said 112 buttons where there were 103, and named files that no longer existed; the work was sized for the wrong number and aimed partly at nothing. When the measurement differs, say so in the plan, use the new number, and do not carry the old one forward. The same applies to "N call sites", "N routes", "N failing tests", and to line numbers.
+
+## 12. Parallel agents: re-run on the combined tree
+
+An agent's "tests pass" is a claim about the tree that agent saw (§1). When several agents worked in parallel (separate worktrees, or the same tree at different moments), each one's green is for its own view, and none of them ran the combination. **After the last agent finishes, re-run the full gate on the combined tree, yourself, and report that result**, not the agents' reports. Also re-read the diff for overlap: two agents editing the same file, or one renaming what another called. If the combined run is red, the failure is not attributed to an agent until it has been reproduced on its own view.

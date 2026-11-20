@@ -1,0 +1,290 @@
+"""Command line: ``run`` a PRD to the first gate, ``resume`` a run from its SQLite checkpoint.
+
+Exit codes (A4): 0 complete, 10 paused at a gate, 3 render_failed, 4 abandoned_at_gate or
+aborted, 1 error, 2 the live guard refused. Stdout carries one JSON object (the gate payload
+or the final summary); the price estimate and the not-run lines go to stderr.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from langgraph.types import Command
+from pydantic import ValidationError
+
+from prototyper.answers import load_choices
+from prototyper.graph import (
+    CHECKPOINT_FILE,
+    build_graph,
+    open_checkpointer,
+    run_config,
+    run_ids,
+    spent_from_checkpoint,
+)
+from prototyper.meter import Meter, estimate_run_cost
+from prototyper.nodes import NodeContext
+from prototyper.ports import (
+    AnthropicPort,
+    GuardedPort,
+    LiveCallBlocked,
+    LiveNotImplemented,
+    ModelPort,
+    SpendCeilingExceeded,
+    live_enabled,
+)
+from prototyper.prices import SOURCE_DATE
+from prototyper.runfs import RunDir, default_run_dir, make_run_id, make_slug
+from prototyper.schemas import GateDecision
+from prototyper.scripted import ScriptedModelPort, default_script
+from prototyper.sections import repo_root
+from prototyper.trace import human_inputs
+
+EXIT_COMPLETE, EXIT_ERROR, EXIT_LIVE_GUARD, EXIT_RENDER_FAILED, EXIT_ABANDONED = 0, 1, 2, 3, 4
+EXIT_PAUSED = 10
+ESTIMATE_MODEL = "claude-sonnet-5-5"
+DEFAULT_CEILING_USD = 5.0
+LIVE_REQUIRED = "live calls require PROTOTYPER_LIVE=1"
+STATUS_EXIT = {
+    "complete": EXIT_COMPLETE,
+    "render_failed": EXIT_RENDER_FAILED,
+    "abandoned_at_gate": EXIT_ABANDONED,
+    "aborted": EXIT_ABANDONED,
+}
+
+
+class CliError(Exception):
+    """A failure reported on stderr with exit 1."""
+
+
+def _err(text: str) -> None:
+    print(text, file=sys.stderr)
+
+
+def _out(obj: Any) -> None:
+    print(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str))
+
+
+def _build_port(
+    dry_run: bool, meter: Meter, script: Mapping[str, Any] | None, env: Mapping[str, str]
+) -> ModelPort:
+    """The guarded port. Dry run: scripted, never paid. Otherwise the live stub, which is
+    only built when PROTOTYPER_LIVE=1 is in `env`: no caller gets a paid port without it."""
+    if dry_run:
+        scripted = ScriptedModelPort({**default_script(), **(script or {})})
+        return GuardedPort(scripted, live=False, meter=meter)
+    if not live_enabled(env, dry_run):
+        raise LiveCallBlocked(LIVE_REQUIRED)
+    return GuardedPort(AnthropicPort(), live=True, meter=meter)
+
+
+def _estimate_line() -> str:
+    nominal = estimate_run_cost(ESTIMATE_MODEL, True)
+    worst = estimate_run_cost(ESTIMATE_MODEL, False)
+    return (
+        f"estimate for one full run on {ESTIMATE_MODEL} (prices as of {SOURCE_DATE}): "
+        f"nominal {nominal:.2f} USD, worst case {worst:.2f} USD"
+    )
+
+
+def _pending(snap: Any) -> dict[str, Any] | None:
+    for task in snap.tasks:
+        if task.interrupts:
+            return task.interrupts[0].value
+    return None
+
+
+def _summary(values: Mapping[str, Any], run_dir: Path, dry_run: bool) -> dict[str, Any]:
+    quality = "not_run (reason: dry run)" if dry_run else "not_run"
+    return {
+        "status": values.get("status"),
+        "run_id": values.get("run_id"),
+        "run_dir": str(run_dir),
+        "track": values.get("track"),
+        "loop_end_reason": values.get("loop_end_reason"),
+        "requirements_path": values.get("requirements_path"),
+        "design_path": values.get("design_path"),
+        "gap_report_path": values.get("gap_report_path"),
+        "scaffold_path": values.get("scaffold_path"),
+        "human_inputs": human_inputs(run_dir / "trace.jsonl"),
+        "spent_usd": values.get("spent_usd", 0.0),
+        "course_grounding": values.get("course_grounding", "not_run"),
+        "quality_metrics": quality,
+    }
+
+
+def _report(graph: Any, config: dict[str, Any], run_dir: Path, dry_run: bool) -> int:
+    snap = graph.get_state(config)
+    payload = _pending(snap)
+    if payload is not None:
+        _out(payload)
+        return EXIT_PAUSED
+    values = dict(snap.values)
+    status = values.get("status")
+    _out(_summary(values, run_dir, dry_run))
+    _err("course_grounding: not_run")
+    _err("quality metrics: not_run (reason: dry run)" if dry_run else "quality metrics: not_run")
+    if status in STATUS_EXIT:
+        return STATUS_EXIT[status]
+    raise CliError(f"run ended without a status (state: {sorted(values)})")
+
+
+def _make_ctx(env: Mapping[str, str], meter: Meter, port: ModelPort) -> NodeContext:
+    root = repo_root()
+    return NodeContext(
+        repo_root=root, port=port, meter=meter, choices=load_choices(root), env=dict(env)
+    )
+
+
+def _guard(args: argparse.Namespace, env: Mapping[str, str]) -> int | None:
+    if not args.dry_run and not live_enabled(env, args.dry_run):
+        _err(LIVE_REQUIRED)
+        return EXIT_LIVE_GUARD
+    return None
+
+
+def _guarded_invoke(ctx: NodeContext, fn: Any) -> Any:
+    try:
+        return fn()
+    finally:
+        if ctx.tracer is not None:
+            ctx.tracer.close()
+
+
+def cmd_run(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
+    prd = Path(args.prd).expanduser()
+    try:
+        data = prd.read_bytes()
+    except OSError as err:
+        raise CliError(f"cannot read PRD {args.prd}: {err}") from err
+    sha = hashlib.sha256(data).hexdigest()
+    run_id = args.run_id or make_run_id(datetime.now(UTC), sha)
+    slug = make_slug(prd)
+    run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(repo_root(), slug, run_id)
+    run_dir = run_dir.resolve()
+    if (run_dir / CHECKPOINT_FILE).exists():
+        raise CliError(f"{run_dir} already holds a run; use `resume --run-dir`")
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    meter = Meter(args.ceiling_usd, ledger=RunDir(run_dir).record_spend)
+    port = _build_port(args.dry_run, meter, script, env)
+    ctx = _make_ctx(env, meter, port)
+    _err(_estimate_line())
+    config = run_config(run_id)
+    initial = {
+        "prd_path": str(prd.resolve()),
+        "run_id": run_id,
+        "slug": slug,
+        "run_dir": str(run_dir),
+    }
+    with open_checkpointer(run_dir) as saver:
+        graph = build_graph(ctx, saver)
+        _guarded_invoke(ctx, lambda: graph.invoke(initial, config))
+        return _report(graph, config, run_dir, args.dry_run)
+
+
+def _read_decision(args: argparse.Namespace) -> dict[str, Any] | None:
+    if args.decision_file:
+        try:
+            raw = Path(args.decision_file).read_text(encoding="utf-8")
+        except OSError as err:
+            raise CliError(f"cannot read decision file: {err}") from err
+    elif args.decision is not None:
+        raw = args.decision
+    else:
+        return None
+    try:
+        value = json.loads(raw)
+        return GateDecision.model_validate(value).model_dump(mode="json")  # A14
+    except (ValueError, ValidationError) as err:
+        raise CliError(f"invalid gate decision: {err}") from err
+
+
+def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
+    run_dir = Path(args.run_dir).resolve()
+    if not (run_dir / CHECKPOINT_FILE).is_file():
+        raise CliError(f"no {CHECKPOINT_FILE} in {run_dir}")
+    decision = _read_decision(args)  # validated before anything is opened or resumed
+    with open_checkpointer(run_dir) as saver:
+        ids = run_ids(saver)
+        if len(ids) != 1:
+            raise CliError(f"expected one run in {run_dir}, found {len(ids)}")
+        run_id = ids[0]
+        rd = RunDir(run_dir)
+        # A12: the ledger is written per charge, so it covers a node that died before its
+        # delta reached the checkpoint; the checkpoint covers a run that predates the ledger.
+        spent = max(rd.spend_total(), spent_from_checkpoint(saver, run_id))
+        meter = Meter(args.ceiling_usd, spent=spent, ledger=rd.record_spend)
+        port = _build_port(args.dry_run, meter, script, env)
+        ctx = _make_ctx(env, meter, port)
+        config = run_config(run_id)
+        graph = build_graph(ctx, saver)
+        snap = graph.get_state(config)
+        pending = _pending(snap)
+        if pending is not None:
+            if decision is None:
+                raise CliError("a gate is pending: pass --decision or --decision-file")
+            _guarded_invoke(ctx, lambda: graph.invoke(Command(resume=decision), config))
+        elif snap.next:
+            if decision is not None:
+                raise CliError("no gate is pending; the decision would be ignored")
+            _guarded_invoke(ctx, lambda: graph.invoke(None, config))  # a run killed mid-node
+        elif decision is not None:
+            raise CliError("the run has finished; the decision would be ignored")
+        return _report(graph, config, run_dir, args.dry_run)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="prototyper", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def common(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--dry-run", action="store_true", help="scripted model, no paid call")
+        sp.add_argument("--ceiling-usd", type=float, default=DEFAULT_CEILING_USD)
+
+    run = sub.add_parser("run", help="start a run on a PRD and go to the first gate")
+    run.add_argument("prd")
+    run.add_argument("--run-dir")
+    run.add_argument("--run-id")
+    common(run)
+    res = sub.add_parser("resume", help="continue a run from its checkpoint")
+    res.add_argument("--run-dir", required=True)
+    group = res.add_mutually_exclusive_group()
+    group.add_argument("--decision", help="gate decision as JSON")
+    group.add_argument("--decision-file")
+    common(res)
+    return p
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    script: Mapping[str, Any] | None = None,
+) -> int:
+    """`script` overrides scripted responders per node; it only applies under --dry-run."""
+    env = os.environ if env is None else env
+    args = build_parser().parse_args(argv)
+    refused = _guard(args, env)
+    if refused is not None:
+        return refused
+    try:
+        handler = cmd_run if args.command == "run" else cmd_resume
+        return handler(args, env, script)
+    except CliError as err:
+        _err(f"error: {err}")
+    except LiveCallBlocked as err:
+        _err(f"error: {err}")
+        return EXIT_LIVE_GUARD
+    except (LiveNotImplemented, SpendCeilingExceeded) as err:
+        _err(f"error: {err}")
+    except Exception as err:  # noqa: BLE001 - the CLI's contract is an exit code, never a traceback
+        _err(f"error: {type(err).__name__}: {err}")
+    return EXIT_ERROR

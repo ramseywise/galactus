@@ -99,6 +99,26 @@ silent default here writes sensitive data to a third-party backend — an irreve
 failure with no error message. Name the fields, or state plainly that nothing is
 sensitive.
 
+### Stage 0d — The application around the agent
+
+Skip with `N/A — no app surface` when the design is a library or a batch script with no
+server, UI, database or host. Otherwise name four things, one line each; the specs say what
+a good answer looks like.
+
+1. **Boundaries.** Every place data crosses a trust line: inbound routes (who calls, with
+   what auth), outbound calls to influenced URLs, configurable endpoints, logs. For each
+   limit, which way it fails (`app-boundaries.md` §1, §3).
+2. **Token file.** If there is a UI: the one file that holds colours, type sizes and
+   durations, and the test that fails on a literal elsewhere (`app-frontend.md` §1). No UI:
+   say so.
+3. **Data invariants.** What the database must guarantee (one running job, uniqueness,
+   foreign keys), what is only convention, how abandoned work is closed, how schema
+   changes ship (`app-data-ops.md` §1–§2).
+4. **Deployment target.** Where it runs, how a release is cut and rolled back, what backup
+   precedes an upgrade, and the highest verification rung each part will reach
+   (`app-data-ops.md` §3–§4, `verification.md` §10). "Not decided" is allowed; it goes to
+   Open questions.
+
 ---
 
 ## Stage 1 — Walk the five layers
@@ -392,6 +412,11 @@ Non-functional requirements, and which are load-bearing.
 
 What you'd pull up to diagnose a bad run. Redaction requirements, if any.
 
+## Application
+
+Boundaries / Token file / Data invariants / Deployment target, one line each, or
+`N/A — no app surface`.
+
 ## Prompt
 
 ## Context
@@ -434,7 +459,37 @@ Success metrics with numbers. Known next moves, and what forces each.
 
 Only what genuinely needs a human decision. "None" is a valid answer — do not
 manufacture questions to fill the section.
+
+## Not verified
+
+What this spec claims but nobody has run, measured or checked, one line each. Different
+from Open questions: those need a human decision; these need a check. Empty means
+"nothing", not "not looked at".
 ```
+
+**How each section is written.** Read `.claude/specs/design-views.md` before filling the
+template; it holds the rules a reader needs to check the spec against code later. The ones
+that change what you write here:
+
+- **Exact values, not adjectives.** A section names the limit, timeout, threshold, model id
+  or schedule. Where the value is not known, write "not set" or "to be measured" and say
+  where the number will come from. Do not put in a target nobody can measure yet.
+- **Decided and deferred never read alike.** Every `DEFERRED` and every open question gets a
+  stable id (`P1`, `P2`, …) that later documents keep, so a plan can say "this closes P3".
+- **Which way each step fails.** In Harness, Loop and Graph, each step that can fail says
+  fails open, fails closed, degrades to a named code path, or raises to the caller.
+  `## What breaks first` is then a table by dependency: what fails, what the design does,
+  the gap. Start with the dependency whose failure costs most.
+- **What is off.** A flag, weight or branch the design carries but leaves switched off is
+  stated with its value, next to the thing it affects.
+- **A decision names its cost and its exit.** Wherever a section records a choice, add what
+  it costs and what evidence would reopen it. "Nothing foreseen" is an allowed answer.
+- **Rejected review claims are kept.** When `## Findings` raised something and the spec
+  declined it, `## Revisions` says so with the reason, so the next review does not raise
+  it again.
+
+If the spec is drawn as well as written, draw it by that ref's view list (one question per
+frame), not as one diagram with notes beside it.
 
 Hand off with: `/proto-research` to investigate the open questions, or
 `/proto-plan` directly if there are none.

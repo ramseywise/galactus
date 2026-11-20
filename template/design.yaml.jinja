@@ -79,7 +79,7 @@ rag:
 # cloud selects the managed-RAG provider tree (bedrock_kb for aws, vertex_rag for gcp): none | aws | gcp
 # Note: the terraform/ skeleton is AWS-only — it ships only when cloud == aws.
 cloud: {{ cloud }}
-# local | docker | cloud
+# local | docker | cloud | single-host-aws | serverless
 deployment_target: {{ deployment_target }}
 # public | internal | restricted | secret
 data_sensitivity: {{ data_sensitivity }}

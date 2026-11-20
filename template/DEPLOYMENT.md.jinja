@@ -61,7 +61,7 @@ suite chosen because a regression here is user-visible harm):
      can't trigger a rollback. -->
 
 ### How the canary is deployed
-{%- if deployment_target in ['docker', 'cloud'] %}
+{%- if deployment_target in ['docker', 'cloud', 'single-host-aws'] %}
 `.github/workflows/cd.yml` builds and pushes the image (tagged `sha` + `latest`)
 to GHCR and — for a `docker`/`cloud` target — carries a **canary** job that
 gates the `latest` promotion behind a manual `workflow_dispatch` approval after
@@ -75,11 +75,57 @@ it launch-ready until ≥1 target is real.
 {%- endif %} Your platform (Railway/ECS/Cloud Run/…) points its
 canary revision at the sha tag and the stable revision at `latest`; promotion =
 re-pointing `latest`. See the comments in `cd.yml`.
+{%- if deployment_target == 'single-host-aws' %}
+On a single host there is no traffic split: the "canary" is the sha-tagged image
+you run on that one host (or on a staging host from `infra/envs/`), and
+promotion is you setting the same tag in production. See "Single host (AWS)".
+{%- endif %}
 {%- else %}
 This project's `deployment_target` is `{{ deployment_target }}` — no `cd.yml`
 build/canary job ships (serverless/local deploy via the platform's own git
 integration). Implement the staged rollout with your platform's traffic-split
 primitive (Vercel/Lambda alias weights, etc.) following the stage table above.
+{%- endif %}
+
+{%- if deployment_target == 'single-host-aws' %}
+
+---
+
+## Single host (AWS)
+
+`infra/` (see `infra/README.md`) provisions one host with Docker and Compose
+and deploys nothing. Releases are made by hand from there:
+
+- **Release = an immutable tagged image.** Run the `sha` tag from `cd.yml`, set
+  explicitly in the compose environment. Never run `latest` in production: it
+  cannot be rolled back to.
+- **Rollback = redeploy the previous tag.** Record it before each upgrade (the
+  last-known-good note under "Rollback"), then `docker compose up -d` with it.
+- **Migrations are expand-only** (add columns/tables, never drop or rename in
+  the same release), so the previous image still runs against the new schema.
+  Keep a checksum manifest of applied migration files and fail the release if an
+  already-applied file's checksum changed. This is a rule: the template ships
+  no code for it.
+- **Backup precondition:** no upgrade starts until a fresh backup exists and
+  you have confirmed it can be restored. Rollback does not undo a migration.
+- **Shutdown grace:** set `stop_grace_period` on each service above the longest
+  time it needs to finish in-flight work, or `docker compose up -d` will kill it.
+
+### Verification ledger
+
+Starts empty on purpose. **Only a check on a real host or a drill moves a row;
+a green CI run fills the first column and nothing else.** Add rows as you build
+things.
+
+| Item | tested in CI | checked on a host (date, host) | drilled |
+|---|---|---|---|
+| `infra/` fmt + validate | | | |
+| Terraform apply (and OpenTofu) | | | |
+| SSM session to the host | | | |
+| Release by tag | | | |
+| Rollback to previous tag | | | |
+| Backup and restore | | | |
+| Graceful shutdown | | | |
 {%- endif %}
 
 ---

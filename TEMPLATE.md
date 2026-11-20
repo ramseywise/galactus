@@ -140,6 +140,39 @@ copier's file-level merge can't do on its own. The current migration handles the
 changes into `core/pipelines/corpus/` and repoint `from core.<module> import …` references. Migrations are
 idempotent — re-running `copier update` re-checks and only warns about files you haven't resolved yet.
 
+### `deployment_target: single-host-aws` — `infra/`
+
+Opt-in. The default stays `local`, so existing projects and new projects that don't choose it get none of this.
+Choose it with `-d deployment_target=single-host-aws`, or in `design.yaml` once discovery is complete. It extends
+the existing `deployment_target` question; there is no second one. Other hosts (for example Vercel) have no
+generated infrastructure yet; the choice list leaves room for them.
+
+What it generates (full scaffold only):
+
+- `infra/` — Terraform for one EC2 host: encrypted gp3 root volume, security group on 80/443 only (no SSH),
+  Elastic IP, IAM role for SSM Session Manager, IMDSv2 required, cloud-init that installs Docker and Compose and
+  deploys nothing, optional Route 53 record. `infra/bootstrap/` creates the S3 state bucket; the backend is
+  partial (no bucket name in code) with `use_lockfile` locking. `infra/envs/*.tfvars.example`, and
+  `infra/README.md` (bootstrap, plan, apply, SSM, destroy, and a "Not verified" list that starts with everything).
+  Plain HCL, Terraform or OpenTofu >= 1.10. Instance type and volume size are placeholders to size from `docker stats`.
+  No secret belongs in Terraform or state.
+- It replaces the ECS skeleton: `infrastructure/terraform/` is not generated for this target. `infrastructure/containers/` still is.
+- `ci.yml` gets an `infra` job: `fmt -check`, `init -backend=false`, `validate` on `infra/` and `infra/bootstrap/`. No
+  credentials, never plan or apply. `cd.yml` is generated as for `docker`/`cloud`.
+- `DEPLOYMENT.md` gets a "Single host (AWS)" section: release by immutable tagged image, rollback to the previous tag,
+  expand-only migrations with a checksum manifest (a rule; no code shipped), backup before upgrade, shutdown grace, and
+  a verification ledger (columns: tested in CI, checked on a host (date, host), drilled; only a host check or a drill
+  moves a row). `RELEASE.md` Phase 3 points to it.
+- `.gitignore` always ignores `.terraform/`, state, plan files and real `*.tfvars` (not `*.tfvars.example`), for every project.
+
+`copier update` on an existing project: with the unchanged default nothing under `infra/` appears, and the only
+rendered change is the `.gitignore` additions (plus nothing in the docs, which are conditional). To opt in, run
+`copier update -d deployment_target=single-host-aws`. Observed: the answer is **not** written to `.copier-answers.yml`
+(the question is hidden), so repeat the `-d` on later updates or set it in `design.yaml`; otherwise it falls back to
+the default, and `infra/` is then no longer re-rendered (existing files stay, they are not deleted). An existing
+project that already has `infrastructure/terraform/` keeps it; it is not removed on opt-in. The update flow itself
+was not run (it needs a committed generated project).
+
 ## Options
 
 **Asked** (the whole interview — Phase 1 scoping + Phase 4 conventions; agent-shaped projects also get
@@ -151,7 +184,7 @@ the three Phase-1b questions):
 | `primary_users` | `internal` | `internal`/`customers`/`developers`/`public_api` — seeds `data_sensitivity` and DESIGN.md's actor table |
 | `primary_backend_language` | `python` | `python`/`typescript`/`both` — `typescript`/`both` scaffold a real Node/TS backend service at `ts_project_root` (package.json, tsconfig, eslint, Jest), not just frontend hooks |
 | `external_systems` | *(none)* | Multiselect: Slack/GitHub/Google Workspace/Calendar/Email/Database/Web — seeds integration + vector-store defaults |
-| `deployment_target` | `local` | `local`/`docker`/`cloud`/`serverless` — recorded in DESIGN.md's Key Decisions |
+| `deployment_target` | `local` | `local`/`docker`/`cloud`/`single-host-aws`/`serverless` — recorded in DESIGN.md's Key Decisions. `single-host-aws` also ships `infra/` (see below). Hidden question (`when: false`): set it with `-d deployment_target=…` or let `design.yaml` supply it |
 | `agent_tools` | seeded from `external_systems` (GitHub/Database), else empty | Agent-shaped projects only. Multiselect; explicitly selecting `mcp` (a declared MCP host consumer) seeds `include_mcp_server`; recorded in DESIGN.md |
 | `agent_memory` | `conversation` | Agent-shaped projects only. `long_term` seeds `enable_postgres_checkpointer=true`; recorded in DESIGN.md |
 | `human_approval` | `sometimes` | Agent-shaped projects only. Recorded in DESIGN.md — constrains tools that write to external systems |

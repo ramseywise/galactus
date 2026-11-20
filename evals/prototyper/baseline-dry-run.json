@@ -1,0 +1,261 @@
+{
+  "deterministic": {
+    "baseline_specs": {
+      ".claude/docs/specs/2026-11-07-knowledge-graph-run.md": {
+        "citations": {
+          "meets_target": false,
+          "rate": 0.29411764705882354,
+          "resolved": 5,
+          "total": 17,
+          "unresolved": [
+            "docker-compose.yml",
+            "questions.jsonl",
+            "calibration.py",
+            "builds.json",
+            "CLAUDE.md",
+            "references.md",
+            "profile.json",
+            "packs/galactus-conventions.json",
+            "eval/eval-non-determinism.md",
+            "meta/_index.md",
+            "context/context-retrieval-strategies.md",
+            "evals/run.py"
+          ]
+        },
+        "components": 9,
+        "unsourced_numbers": {
+          "count": 36,
+          "rate": 0.6792452830188679,
+          "total": 53
+        }
+      },
+      ".claude/docs/specs/2026-11-08-ledger-assistant.md": {
+        "citations": {
+          "meets_target": false,
+          "rate": 0.8571428571428571,
+          "resolved": 6,
+          "total": 7,
+          "unresolved": [
+            "DESIGN.md"
+          ]
+        },
+        "components": 9,
+        "unsourced_numbers": {
+          "count": 32,
+          "rate": 0.6808510638297872,
+          "total": 47
+        }
+      }
+    },
+    "provisional_bands": {
+      "moderate": 8,
+      "small": 5,
+      "very_small": 3
+    },
+    "router_sizes": [
+      {
+        "cap": 3000,
+        "dimension": null,
+        "est_tokens": 807,
+        "ml_component": false,
+        "node": "resolve_track",
+        "track": "unknown",
+        "within_cap": true
+      },
+      {
+        "cap": 10000,
+        "dimension": null,
+        "est_tokens": 2449,
+        "ml_component": false,
+        "node": "draft_requirements",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 10000,
+        "dimension": null,
+        "est_tokens": 4063,
+        "ml_component": true,
+        "node": "draft_requirements",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 10000,
+        "dimension": null,
+        "est_tokens": 4063,
+        "ml_component": false,
+        "node": "draft_requirements",
+        "track": "ml",
+        "within_cap": true
+      },
+      {
+        "cap": 10000,
+        "dimension": null,
+        "est_tokens": 4063,
+        "ml_component": true,
+        "node": "draft_requirements",
+        "track": "ml",
+        "within_cap": true
+      },
+      {
+        "cap": 10000,
+        "dimension": null,
+        "est_tokens": 1222,
+        "ml_component": false,
+        "node": "draft_requirements",
+        "track": "unknown",
+        "within_cap": true
+      },
+      {
+        "cap": 25000,
+        "dimension": null,
+        "est_tokens": 7242,
+        "ml_component": false,
+        "node": "draft_design",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 25000,
+        "dimension": null,
+        "est_tokens": 8856,
+        "ml_component": true,
+        "node": "draft_design",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 25000,
+        "dimension": null,
+        "est_tokens": 7810,
+        "ml_component": true,
+        "node": "draft_design",
+        "track": "ml",
+        "within_cap": true
+      },
+      {
+        "cap": 12000,
+        "dimension": "review-intent",
+        "est_tokens": 2558,
+        "ml_component": false,
+        "node": "review_design",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 12000,
+        "dimension": "review-architecture",
+        "est_tokens": 2881,
+        "ml_component": false,
+        "node": "review_design",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 12000,
+        "dimension": "review-silent-failure",
+        "est_tokens": 3904,
+        "ml_component": false,
+        "node": "review_design",
+        "track": "agent",
+        "within_cap": true
+      },
+      {
+        "cap": 12000,
+        "dimension": "review-leakage",
+        "est_tokens": 4633,
+        "ml_component": false,
+        "node": "review_design",
+        "track": "agent",
+        "within_cap": true
+      }
+    ],
+    "track_routing": {
+      "abstained": 6,
+      "correct": 1,
+      "labels": "provisional",
+      "per_case": {
+        "agent-support-bot": "abstained",
+        "hybrid-claims-triage": "abstained",
+        "incomplete-no-volume": "abstained",
+        "injected": "abstained",
+        "ml-churn": "correct",
+        "ml-product-language": "abstained",
+        "thin-one-line": "abstained"
+      },
+      "rule_should_route_missed": [],
+      "wrong": 0,
+      "wrong_is_zero": true
+    }
+  },
+  "gold_labels": "provisional",
+  "hashes": {
+    "baseline/.claude/docs/specs/2026-11-07-knowledge-graph-run.md": "f4d90a4a08112da058858b797caa0e98aa08376c2d6996e1bf743f301584252e",
+    "baseline/.claude/docs/specs/2026-11-08-ledger-assistant.md": "ec29d87f2c2bc6977b765c13c63dcdb9a189728f06ff5dba6b29861a108f09dd",
+    "gold/agent-support-bot.md": "6003739b87635056761637a6d2e3b5fab49b100228e4a27d4a028b7cb31cd1cd",
+    "gold/hybrid-claims-triage.md": "22105ab3306c5727eb8b88533ae1a244ddc46d4a0137ffef99d8e066ff4f24bd",
+    "gold/incomplete-no-volume.md": "e8ca79e27cf6695052765c186d18fbd40ecdbd597eab2a7637bed33e33f27676",
+    "gold/injected.md": "d5cf90c81fd3662e52e735871d2a6b5e888da6c84571d131411ba07b5fe56b11",
+    "gold/labels.json": "5a786292b9b5053a48c95f6ba119ca0ecde4e235ba44a68694438cea2511e59a",
+    "gold/ml-churn.md": "9eafc2cdaf027175d91f70a3d95ed506ce87794b846bec37b07ee6506c0cdb8a",
+    "gold/ml-product-language.md": "2130006a3d3466b421541a8bb52028c9af6859fccf2e809b38c8f274de703dc8",
+    "gold/thin-one-line.md": "3f1d1de3c433ef2031768d8fce22e737cc093456cd70fe5172a7961927c44ecf",
+    "prompt_sha256/draft_design/agent/False/-": "e9900efb937e20137e5c891651468269d76602d8899e7ccd4d526543b09d1925",
+    "prompt_sha256/draft_design/agent/True/-": "e9900efb937e20137e5c891651468269d76602d8899e7ccd4d526543b09d1925",
+    "prompt_sha256/draft_design/ml/True/-": "eee3249d59aded1304e2f0049d973cc0387a4e5afe605d2bfbef9033cd0fab5a",
+    "prompt_sha256/draft_requirements/agent/False/-": "8ad32a0fdcaa4e3d2647e96aa1de878ed657c88e05af136560b0c3669350807e",
+    "prompt_sha256/draft_requirements/agent/True/-": "b9d0594c8d02912b5029d167d9f09a3bd004e4850f15e5549899d5847a9dfedb",
+    "prompt_sha256/draft_requirements/ml/False/-": "b9d0594c8d02912b5029d167d9f09a3bd004e4850f15e5549899d5847a9dfedb",
+    "prompt_sha256/draft_requirements/ml/True/-": "b9d0594c8d02912b5029d167d9f09a3bd004e4850f15e5549899d5847a9dfedb",
+    "prompt_sha256/draft_requirements/unknown/False/-": "8ad32a0fdcaa4e3d2647e96aa1de878ed657c88e05af136560b0c3669350807e",
+    "prompt_sha256/resolve_track/unknown/False/-": "e19db912c3c68bed334b72d8771d403b870ac6f03f2a5447ed4a63ac0d581602",
+    "prompt_sha256/review_design/agent/False/review-architecture": "473161e3c951f6a780c871fbcacc8b9caa6a83d87d0df179cee87c090d993563",
+    "prompt_sha256/review_design/agent/False/review-intent": "473161e3c951f6a780c871fbcacc8b9caa6a83d87d0df179cee87c090d993563",
+    "prompt_sha256/review_design/agent/False/review-leakage": "473161e3c951f6a780c871fbcacc8b9caa6a83d87d0df179cee87c090d993563",
+    "prompt_sha256/review_design/agent/False/review-silent-failure": "473161e3c951f6a780c871fbcacc8b9caa6a83d87d0df179cee87c090d993563",
+    "router/.claude/skills/ml-select/SKILL.md#Emit the config": "9be69570da6d2f278215bdf8f9763f7eefaf941a15b1a2334cf2802d981d74d8",
+    "router/.claude/skills/proto-design/SKILL.md#Input": "06ad7cfb7727cd31967333b9b3df2b64146edd1a3431ed55b56a2e93297306a0",
+    "router/.claude/skills/proto-design/SKILL.md#Output format": "06aaee5eda11bb5687afbc0490e8e0e8172dd191bef6e0e038812a8b8e926d98",
+    "router/.claude/skills/proto-design/SKILL.md#Stage 0 \u2014": "678c76b7a433a51045a743c89edc2fe6428972df4249a1197303fbe9f1b4643d",
+    "router/.claude/skills/proto-design/SKILL.md#Stage 1": "f371b5ce5783f0c0f14c925a09da9d9bab8137b39f536c18e0c94b8c69cce873",
+    "router/.claude/skills/proto-design/SKILL.md#Stage 2": "db3b1aab241ca2ed7a2b51ae98b9d9660f0e7fb6b636e4d4403334a527285852",
+    "router/.claude/skills/proto-design/SKILL.md#Stage 3": "6ac2e38c17153a47bb0971b2fb7a5da2c6e315ade8ee2f4ca68b448bff8e3aca",
+    "router/.claude/skills/proto-research/SKILL.md#Track routing": "96a057162479eeeaaa5e4316c6bdcb278bf5888086cabf5b5e8519806edbefb8",
+    "router/.claude/skills/proto-research/SKILL.md#What each track changes": "44b38c768dc40b3e5a7b8259142808a5ddc8101767ddba013902976abbad0416",
+    "router/.claude/skills/review-shared/dimensions/review-architecture.md#": "451115b8c0ba96d3ac991e8117d7ec24d41a18f6d9b25a1dd670c3fa51e7384c",
+    "router/.claude/skills/review-shared/dimensions/review-intent.md#": "8cc746e7e896f9914f420c42216ed4edc99ee39e12ce7d91d0611169a74bd83d",
+    "router/.claude/skills/review-shared/dimensions/review-leakage.md#": "0ccf59bdc50d1718f6c4f5d6384e119d45cae56b3db074e13a2493a043655f3e",
+    "router/.claude/skills/review-shared/dimensions/review-silent-failure.md#": "87d0554ad0f704f1c2d97c22192e177c4f50d1ee46e015aa0e022ce060088186",
+    "router/.claude/skills/review-shared/references/finding-schema.md#": "4fc61e257df0d18141a54bd5aff9069c0474d7949d7a3ac2118281e7904686af",
+    "router/.claude/specs/agent-architecture.md#0.": "527e964c2f9d71c03b3f83718e7b4839228623eae0d217504785ed19cacf0ac8",
+    "router/.claude/specs/agent-context.md#Durable question": "d7031115ab30eabc4c3f629881732c84e0ef1f0bf46ec9c26659964c2189b053",
+    "router/.claude/specs/agent-eval.md#Durable question": "c8ca2e68738be3689264273b3a199f70a3255a15cf0611cd24746f59eb55b4e3",
+    "router/.claude/specs/agent-memory.md#Durable question": "4fbb3ae628013af3c342c3bb5a51472daf39289a3d5a2db0f592629e3b65e5ac",
+    "router/.claude/specs/agent-observability.md#Durable question": "d5ef028ae81ae47ee851091505ddd2b9cc3e0379821e901a73b4aa7cf6c8859e",
+    "router/.claude/specs/agent-reliability.md#Durable question": "ff9e4bf680f0dbe0d6224ec9019f8d7afd54eaa81701654a6a315d88bf75e8e4",
+    "router/.claude/specs/agent-runtime.md#Durable question": "69ef44542f3d47633eb7cb21820f93d3e257ba903bdd1587c9464481091156af",
+    "router/.claude/specs/agent-safety.md#Durable question": "8baab18fa0a17f8026ddf721395a41a2c2b88b8984610380e2a0d705421c7aa2",
+    "router/.claude/specs/agent-tools.md#Durable question": "4d1074ac4393e3809fae665e886195bd27c30e322257bf334e105985f3124bcf",
+    "router/.claude/specs/agent-uncertainty.md#2.": "22865dc4e627176f9092492209b41f90bbe91d3bbcdbe553a8433ea48513fc85",
+    "router/.claude/specs/agent-uncertainty.md#3.": "c211d1fc907625a3e53f8783c2caaa490f59de9093dac478e4b2bb342ac67cca",
+    "router/.claude/specs/agent-uncertainty.md#4.": "301620137ad0fc612879622da60334c9c9f791b9358450b1df254f2b0ba93599",
+    "router/.claude/specs/langgraph.md#": "e133f567da566c6f29ed9d13d3e793f2dd0763b6889eb635befeba222aeaeb9a",
+    "wrapper/DESIGN_PREAMBLE": "f61f1984af81a122cd7bf38eb238e8d490d55bffd2fba067ebd8b16bf9c562bf",
+    "wrapper/PRD_PREAMBLE": "50e500d9d509f7f775c317d09ad6882158d9f0edf0a10f23d7afeb30aceef4d1",
+    "wrapper/REQUIREMENTS_PREAMBLE": "20137a248e1be6aab876e5e3edbc621385be73e57934c7efa743cf9010629192",
+    "wrapper/_ADAPTATIONS": "d90822cbc93b10a0cdc51a5fb26ef780425dd00946e5f46fdd0d693f905a86ee"
+  },
+  "model_dependent": {
+    "abstention_on_incomplete_prds": "not_run (reason: dry run)",
+    "claim_support": "not_run (reason: dry run)",
+    "cost_per_run": "not_run (reason: dry run)",
+    "design_quality_vs_baseline": "not_run (reason: dry run)",
+    "human_inputs": "not_run (reason: dry run)",
+    "model_decided_track_routing_by_source": "not_run (reason: dry run)",
+    "scope_fit_llm_judge": "not_run (reason: dry run)",
+    "scope_fit_on_agent_output": "not_run (reason: dry run)",
+    "scripted_model_unsourced_rate_on_agent_output": "not_run (reason: dry run)"
+  },
+  "state": "dry-run (not evidence of quality)"
+}

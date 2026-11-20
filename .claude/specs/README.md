@@ -23,6 +23,9 @@ they are linked in the same way.
 | `python.md` | Python conventions — uv, pydantic v2, polars, ruff |
 | `logging.md` | Structured logging — **two sections, one per language**. Read the one for the repo you are in |
 | `verification.md` | What counts as evidence that a change landed. Language-agnostic |
+| `app-boundaries.md` | Application conventions: every trust line (routes, schemas, errors, limits and their fail direction, outbound requests, configuration, secrets). **Load when** the design has an HTTP surface or calls URLs someone else influences, in TypeScript, Python or both |
+| `app-frontend.md` | Application conventions: token file, primitives, resource shape, error boundaries, optimistic writes, accessibility checks, pure-move refactors. **Load when** the design has a browser or device UI, or when refactoring one |
+| `app-data-ops.md` | Application conventions: migrations, database-held invariants, abandoned work, backup and restore, releases and rollback, infra as code, the status ledger. **Load when** the design has a database, background jobs or a host to deploy to |
 | `models.md` | Model pairing — which tier for which kind of work |
 | `agent-architecture.md` | Agent conventions: the five-layer stack; indexes the other `agent-*` refs |
 | `agent-context.md` | Agent conventions: what enters the context window, ordering, eviction |
@@ -35,6 +38,8 @@ they are linked in the same way.
 | `agent-observability.md` | Agent conventions: what a trace must contain |
 | `agent-uncertainty.md` | Agent conventions: behavior when the system doesn't know |
 | `agent-voice.md` | Agent conventions: full-duplex audio |
+| `design-views.md` | How a design is drawn or written so it can be checked against the code: one question per view, exact values in the boxes, built kept apart from proposed, fail direction per step, decisions with cost and reopen condition. **Load when** writing a `DESIGN.md`, a spec, or a deck of an existing system |
+| `decision-record-shape.md` | How a design decision is recorded: user decision (dated, quoted) kept apart from implementation choice; reversibility classes; dissent |
 | `langgraph.md`, `google-adk.md`, `adk-vercel.md` | Framework bindings for the agent conventions |
 
 `~/.claude/refs/agent-skills/` (vendored LangChain/ADK cheatsheets) stays a local

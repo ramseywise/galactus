@@ -141,6 +141,19 @@ Note the boundary is *effect escape*, not *streaming*. A tool call inside a voic
 
 **The rest of this section transfers unchanged.** Backoff, jitter, circuit breakers, and the non-idempotent-tools rule at `:120` all apply identically in a streaming design; supersede is an addition to the taxonomy, not a replacement for it. What supersede requires beyond them is state: how much was generated, how much was actually heard, and where the interruption landed. See `agent-voice.md §4`.
 
+### Fence late results — reject a result whose run or version has moved on
+
+Supersede above covers audio. The same hazard exists in every design where work finishes
+after the world has moved: a slow tool returns after the user started a new run, after a
+retry took over, or after the thing it was computed against changed. Each dispatched piece of
+work carries the **run id** and the **version** (revision or hash) of what it was computed
+against; when its result arrives, code compares both to the current ones and **rejects the
+result unless both still match**. A rejected result is logged with both pairs and never
+applied, never merged "because it looks right". The reason: without the fence the slowest
+attempt wins, and a stale result silently overwrites a newer one. Fencing is the receiving
+side of the idempotency key: the key stops a duplicate from running twice, the fence stops an
+outdated one from landing.
+
 ---
 
 ## 4. Resumability

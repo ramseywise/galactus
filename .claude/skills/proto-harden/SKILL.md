@@ -1,6 +1,6 @@
 ---
 name: proto-harden
-description: "Pre-demo hardening of a run dir — seam conformance, runnable demo, service-surface safety, eval falsifiability, doc parity — fixing gaps in-session with tests. Triggers: 'harden this run', 'make it demo-ready', 'pre-demo hardening', '/proto-harden <run-dir>'."
+description: "Pre-demo hardening of a run dir — seam conformance, runnable demo, service-surface safety, eval falsifiability, doc parity — fixing gaps in-session with tests. Triggers: 'harden this run', 'make it demo-ready', 'harden the demo', 'pre-demo hardening', 'get this ready to demo', '/proto-harden <run-dir>'."
 allowed-tools: Read Grep Glob Bash Edit Write
 ---
 
@@ -121,6 +121,61 @@ Cheap greps with high yield; each was found live in the evidence diff:
 - **Green for the wrong reason** — when adding a check, find the tests that were
   passing only because it was missing.
 
+### 7. Application checklist — the app specs
+
+For a run that has an HTTP surface, a UI, a database or a host. Walk every line against the
+code and mark it with a disposition; skip a whole group only by marking each line `n/a`
+with the design's reason. Each line names the spec section it comes from; read that section
+for the rule and its reason. The agent specs apply where the run is an agent
+(`agent-safety.md` §2–§5, `agent-tools.md`, `agent-reliability.md`).
+
+**Boundaries — `app-boundaries.md`**
+
+- Every crossing listed, absent ones stated (§1).
+- Every route declares auth, limit and schema in one entry shape; a test enumerates routes and fails on an undeclared one, with a reason per public route (§2.1–2.4).
+- Client parses every reply and message with a schema; types inferred from it (§2.5).
+- Request schemas bound every string and array; unknown keys handled by a stated rule (§2.6).
+- One error shape; no exception text, path or query reaches a client; a catch-all exists (§2.7).
+- Body size counted in bytes as read, not by header or characters (§2.8).
+- Each limit states its fail direction: spend and write closed, read open and logged (§3.1–3.2); windows justified by client calls (§3.3).
+- Outbound to influenced URLs: resolve, check all addresses, pin and keep SNI, re-check redirects, no env proxies, named override, timeout and size cap (§4).
+- Configurable endpoints allow-listed; unset configuration neither destroys state nor widens access, and fails at load (§5.1–5.4).
+- No secret in logs, traces, errors, URLs or the client bundle (§5.5); dependency-down paths fail safe (§5.6).
+
+**Frontend — `app-frontend.md`**
+
+- One token file; a test fails on a literal outside it and was shown to catch every spelling (§1.1–1.3).
+- Primitives with named variants; one-offs listed (§2.1–2.3).
+- One resource shape; a failed refresh keeps data on screen; no unbounded loading state (§3.1–3.2, 3.7).
+- Error boundary per route (§3.4).
+- Optimistic writes roll back with a visible message (§3.5–3.6).
+- Accessibility lint blocks; an automated rendered check runs; its limits and the undone manual pass are stated (§4).
+
+**Data and operations — `app-data-ops.md`**
+
+- Migrations expand-only; checksum manifest; check before the swap; run on populated data (§1).
+- Invariants held by the database; abandoned work closed after a stated window; startup reconciles (§2).
+- Backup precondition for upgrade; restore drilled or marked not drilled; grace periods nested (§3).
+- Immutable tagged image; rollback to the previous tag; hashed installs (§4).
+- Infra: no SSH, no secrets in state, CI validates and never applies, remote state bootstrapped (§5).
+- A status ledger separates built, tested in CI, checked on a host, drilled; "Not verified" lists exist (§6).
+
+**Disposition table.** The output of this section, in the shape of the review's DoD table
+(item | status | note) plus the check that settles it:
+
+| Check | Spec § | Disposition | Reason or evidence |
+|---|---|---|---|
+| Every route enumerated by a test | app-boundaries §2.2 | fixed | `tests/test_route_guards.py::test_every_route_declares_auth` fails on an unguarded route (watched failing first) |
+| Restore drilled | app-data-ops §3.2 | accepted with reason | prototype data is rebuildable from source; owner agreed 2026-11-17 |
+| Optimistic writes roll back | app-frontend §3.5 | not applicable | the UI has no writes |
+
+Disposition is exactly one of **fixed** (with the test or command), **accepted with
+reason** (who accepted it and what would reopen it; never a silent skip), or **not
+applicable** (the design fact that makes it so). A line with no disposition is open. A
+**fixed** row cites a test that failed before the fix (ground rule 1), and a claim about
+the real database, network, browser or host names the rung reached
+(`verification.md` §10); a rung not reached goes under Not verified.
+
 ## Output
 
 Close with a gap table — one row per finding, fixed or escalated:
@@ -129,6 +184,7 @@ Close with a gap table — one row per finding, fixed or escalated:
 |---|-------|------|-----|------|
 | 1 | seams | `src/model/gateway.py:62` | `images=` added to port + adapter | `test_anthropic_adapter.py::test_images_travel_...` |
 
-Then the suite result (before/after counts), and anything escalated as an
-operator decision. **Next step:** `/proto-review` — the hardened diff still gets
+For an application, add the section 7 disposition table. Then the suite result
+(before/after counts), the highest verification rung reached per change with what sits
+above it under Not verified, and anything escalated as an operator decision. **Next step:** `/proto-review` — the hardened diff still gets
 its verdict.

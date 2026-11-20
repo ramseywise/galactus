@@ -147,6 +147,21 @@ The ordering above is defensible for eviction and silent on cost. Prompt caching
 
 **Two caches, often confused.** *Prompt caching* is inference-level: it caches prefill computation for a token prefix, is prefix-match only, and so is governed by ordering. *Retrieval caching* is application-level: it caches the *results* of expensive retrieval, keyed by query similarity. They fail differently and are monitored separately.
 
+### Budget the always-included text, and print what the model gets
+
+Anything included in every request (standing guides, house rules, glossaries) gets a **hard
+character budget**, enforced where it is saved: the write is refused one character over,
+rather than warned about. Pick the number once (a few thousand characters is a small prompt
+tax; 8,000 is a ceiling, not a target) and show "used of budget" next to the editor. The
+reason: always-on text is paid on every turn and grows by small, individually reasonable
+additions, and nobody removes a guide that might matter.
+
+Ship a **preview command** with it: one command that prints, in order, exactly what the model
+receives for a given agent and run (system prompt parts, always-on text, tool definitions),
+using the same assembly code as production, not a copy of it. The reason: a context nobody can
+see cannot be reviewed, and a preview built separately from the real path shows what you meant
+to send. Pairs with the cache check above (a changed prefix shows up in the preview diff).
+
 ### Delimit untrusted content
 
 Wrap user input and retrieved documents in tags so the model can distinguish instructions from data — this is also the first rung of the injection defence ladder in §7.

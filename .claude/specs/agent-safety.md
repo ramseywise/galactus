@@ -155,6 +155,18 @@ Best-of-N attacks report *"~89% success on GPT-4o and ~78% on Claude 3.5 Sonnet 
 
 Which reorders the list above. **Least privilege is first**, because it is *"the only defence that bounds **impact** rather than probability."* The operative question is not *will this be blocked* but *assume injection succeeds and ask what it can then reach.* *(Source: `prompting/prompt-injection.md`)*
 
+### Least privilege as a token, checked per call
+
+Make least privilege something code issues and every call presents. At run start, code mints
+a **capability token** from the session (not from anything the model said) with four scopes:
+**read**, **edit**, **run**, and **effects** (anything that leaves the process: send, post,
+pay). Each handler checks the token for the scope it needs on **every call**, and a token can
+be narrowed for a subagent but never widened. The reason: checking at the moment the tool is
+offered (`agent-tools.md §4`, `permits()`) bounds what the model sees, not what a stale or
+injected call can reach; the per-call check bounds the impact if injection lands, which is
+the point of the ordering above. A call that needs a scope the token lacks fails with a
+structured error, and the refusal is counted like any other guardrail firing (§1).
+
 ### Attack surface, enumerated
 
 | Family | Instances |
@@ -248,6 +260,40 @@ The distinction it turns on is not *does this touch a artifact* but *does this c
 And the failure mode in the other direction is real — **"gating reversible operations is the most common way to make an agent useless."** Over-gating is the mechanism behind R15 in §2: more oversight producing less. *(Source: `patterns/read-only-by-default-with-authorization.md`, `harness/execution-boundaries-and-guardrails.md`)*
 
 > **Two strategies, different domains.** The allowlist above grants the powerful tool and gates its use. `agent-tools.md §5` does the opposite for a knowledge-serving MCP server: the write tool is *never exposed*. Both are in the wiki and neither is wrong — the gate fits a general-purpose agent whose write set can't be enumerated in advance; non-exposure fits a server with a fixed, narrow contract. State which regime a component is in.
+
+### Approval is a stored record, not a flag
+
+For a destructive or external action (post, send, delete, anything a period close makes
+costly to undo), the Phase 2 "user affirms" step is a **record written by code**, not a
+`confirm: true` the model sets. The record holds:
+
+- **The exact arguments**, as the approver saw them rendered; execution reads them from the
+  record, never from the model's later call. The reason: an approval of "something like this"
+  authorizes whatever the model sends next.
+- **Single use.** Consuming it is one atomic step; a replay finds it spent and is rejected.
+- **An expiry.** An unapproved or unused record lapses on its own; approval is a decision
+  about now, and a day-old "yes" is about a world that has moved.
+- **The version it was granted against** (hash or revision of the thing being changed). If
+  the target changed since, the approval is void and a new proposal is needed.
+- **An approver that is not the requester**, checked in code from the session identity.
+  The agent, and any session it can drive, never approves its own proposal.
+
+*A hash binding plus replay rejection is half of this; without a stored copy of the
+arguments and an expiry it still approves a description rather than an action.*
+
+> **Conflict — resolved (CLAUDE.md order, step 2).** Phase 1 above has the model set a
+> `confirm: true` signal. That signal may *request* the gate, but it is never the approval;
+> contract 2 requires the stored record. The bullet list in "Gate by allowlist" is
+> unaffected: it says which operations are gated, this says what a grant is.
+
+### Read-only data sessions, lifted per run
+
+A session that opens a database, ledger or file store opens it **read-only**. Writing needs a
+**write lift**: an approval record (above) scoped to one run, naming the tables or paths it
+covers, that ends with the run. The lift is a property of the session, not a tool the model
+can call, so a run that was never approved has no write path to misuse. Pair it with a
+side-effect-free `explore` tool (`agent-tools.md §6`) so the agent can look before it asks to
+change anything.
 
 ### Search → ask → act
 

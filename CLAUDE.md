@@ -1,5 +1,10 @@
 # galactus
 
+An engineering agent and project template: it takes a system from design to implementation,
+in TypeScript, Python or a mix, and builds every component the design chooses (API,
+frontend, data, jobs, agent, infra), not only the agent. The agent specs cover the agent;
+the app specs (below) cover the application around it.
+
 Contract-bounded LLM generation. `runs/ai/marketing-comms/` holds the reference implementation: a FastAPI
 service that generates length-constrained marketing copy grounded in uploaded PDFs.
 
@@ -32,8 +37,45 @@ at once. Where it applies, read it *instead of* the §4 Loop guidance, not along
 duplex loop has no turn boundary, so the loop rules are not stricter there, they are
 inapplicable. Where the design is request → response → done, ignore it entirely.
 
+`app-boundaries.md`, `app-frontend.md` and `app-data-ops.md` sit beside the agent specs
+and cover the application around an agent: trust lines (routes, schemas, limits, outbound
+requests), the UI, and data and operations. Each carries TypeScript, Python and mixed-repo
+notes. Read the ones the design touches before writing that component, and
+`verification.md` (it holds the verification ladder) before reporting any of it done.
+
 `langgraph.md`, `python.md`, `typescript.md` are stack bindings — read after the
 `agent-*` refs, never instead of them.
+
+## Contracts that must not be broken
+
+Six rules every spec, plan and run is read against. Each names where it lives; a change
+that weakens one is a design change, not a refactor, and goes to the user first.
+
+1. **Code counts, the model writes content.** Lengths, sums and balances are computed in
+   code; the model never emits a figure it could have been handed (the thesis above).
+2. **No destructive or external action without a stored approval** that the requester
+   cannot grant (`agent-safety.md §5`).
+3. **Credentials never enter the context window**, and tenant scope comes from the
+   session, never from a model argument (`agent-safety.md §4`).
+4. **The evaluator sits outside the agent's write boundary** (`agent-eval.md`).
+5. **Abstaining is a legitimate terminal state**, not an error branch
+   (`agent-uncertainty.md`, `agent-safety.md §1`).
+6. **A check that cannot run never widens access or destroys state.** When a limit, an
+   auth lookup or a required setting cannot be read, spend and write paths refuse, and
+   missing configuration changes nothing (`app-boundaries.md §3.1`, `§5.2`, `§5.6`).
+
+**When two docs disagree, do not pick silently.** Resolve in this order and write the
+resolution next to the loser, as `Conflict — resolved (CLAUDE.md order, step N): …`:
+
+1. A dated user decision, quoted in a decision record (`.claude/specs/decision-record-shape.md`).
+2. A contract above.
+3. A rule enforced by a hook, test or schema over one that is only prose.
+4. For the case at hand, the narrower and stricter rule over the broader, older one.
+
+If no step separates them, leave `Conflict — flagged, not resolved` and ask the user.
+Existing "flagged, not resolved" notes stay until someone applies this order to them.
+The reason: an unmarked contradiction gets resolved differently by each reader, and the
+reader who sees only one side never knows there was a second.
 
 ## Routing — pick the cheapest thing that answers
 
@@ -61,6 +103,14 @@ commit. Everything else between phases is bookkeeping and belongs in a subagent.
 A small plan doc may use the light header (`Status:`, a one-paragraph `Done target:`,
 steps) and go `RESEARCH → PLANNED` without a research phase. A new plan doc carries no
 `From:`; the hook rejects it.
+
+**Every plan header also carries `Describes:`**, one of `current` (the plan matches the code
+as it stands), `partly (<what differs>)` or `historical` (code has moved on; read for the
+reasoning, not the steps). Set it when the plan is written and revisit it at `EXECUTED`.
+The reason: a `COMPLETE` plan reads as true forever, and the next reader builds on steps
+the code no longer follows. Plans and specs also end with a `Not verified` list (what the
+doc claims but nobody has run or checked, one line each); an empty list says "nothing", not
+"not looked at".
 
 ## Rules
 
@@ -97,3 +147,11 @@ it must stay line-for-line with its root twin apart from that path.
 symlink to `~/.claude`, so a session rooted at `~/workspace` resolves that path to
 `~/.claude/hooks/`, which does not exist: none of these hooks fire there. Open the session
 in `galactus/` when the guards matter.
+
+## Session handover
+
+`.claude/notes/handover.md` is the one live handover file: where the last session stopped,
+what is mid-flight, what to pick up first. Overwrite it at the end of a session (never
+append — one file, current state); read it before anything else at the start of one. It is
+git-ignored. Plan docs under `.claude/docs/plans/` hold the durable per-work-item state;
+the handover holds only the pointer and the "where I was".

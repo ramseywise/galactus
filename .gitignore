@@ -26,6 +26,8 @@ build/
 # Hook + review run state — machine-local, regenerated per run
 .claude/logs/
 .claude/docs/review-findings.jsonl
+# Session handover — one live file, overwritten per session, never shipped
+.claude/notes/
 
 # Consolidation quarantine — staged for deletion, not shipped
 .quarantine/
@@ -59,3 +61,5 @@ models/
 *.cbm
 
 ontosmith/
+/designs/
+/data/
