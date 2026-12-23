@@ -1,12 +1,14 @@
 ---
 name: proto-refine
-description: "Readiness gate between plan and execute. Applies PM / designer / EM lenses to one planned work item, checks it against the Definition of Ready, dispatches an isolated failure pass when the plan is risky, and either advances Status: PLANNED → REFINED → READY or says exactly what is missing. Triggers: 'is this ready', 'refine the plan', 'DoR check', 'ready to execute', 'gate this', '/proto-refine'."
+description: "Readiness gate between plan and execute. Applies PM / designer / EM lenses to one planned work item, checks it against the Definition of Ready, dispatches an isolated failure pass when the plan is risky, then revises and re-checks on its own (at most two revisions) until the plan is READY or a decision only Ramsey can make is left. Triggers: 'is this ready', 'refine the plan', 'DoR check', 'ready to execute', 'gate this', '/proto-refine'."
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash Edit Agent
 ---
 
 You are running the readiness gate. One plan doc, one verdict: **ready to execute, or
-not — and if not, exactly what is missing.**
+not — and if not, exactly what is missing.** A failed check is work for this skill, not a
+hand-back: Stage 5 revises the plan and re-checks it. Ramsey is asked only for the decisions
+listed there.
 
 This is the only skill that writes `REFINED` and `READY`. Without it those two states are
 unreachable and the state machine has a hole where its quality gate should be.
@@ -145,10 +147,12 @@ apparatus. "EM flagged blast radius" now requires EM to say *what breaks*, and "
 check failed" is restricted to the four blocking checks — a failed check 2, 4 or 6 is
 recoverable mid-session and is not evidence the plan needs an adversary.
 
-**One dispatch, not a standing panel.** The advisor returns findings; your job is to
-verify the load-bearing ones and act, not to re-dispatch until nothing new appears. If a
-verified finding changes the design materially, the plan goes back to `/proto-plan` — a
-second gate pass on the same doc grades a plan that no longer exists.
+**One full pass per plan, then closure checks.** A fresh adversary always finds something
+new, so re-running the full pass until it comes back empty never ends (measured 2026-12-15:
+benchmark phase 2 drew 10, 4, 3, 4, 15, 12, 15, 13, 4 findings over nine rounds). Before
+dispatching, read the doc's `### Gate log` (Stage 5). If it, or an earlier failure pass
+recorded in the doc, shows a full pass on this plan, do not dispatch another: go to Stage 5
+with the findings already recorded.
 
 **Give it the plan. Not your trio card, not your DoR results.** An advisor who reads your
 assessment grades your assessment; the independence is the entire value of the dispatch
@@ -186,6 +190,32 @@ Do not paraphrase the reason. "The advisor did not load" tells the next reader n
 actionable; `agent definition not found at .claude/agents/fog-advisor.md` tells them what
 to fix.
 
+### Give every finding a disposition
+
+Verify the load-bearing findings against the plan and the code first. Then settle each one,
+using the `decision_impact` the advisor gave it (`decide-shared/references/claim-schema.md`):
+
+| Impact | Blocks READY? | Disposition |
+|---|---|---|
+| `fatal` | **Yes, until closed** | `fixed` (the plan's text changed) or `refuted` (with `file:line` evidence) |
+| `costly` | No | `fixed`, `refuted`, `test` (a named test, written into the step that must pass it), or `accepted` (a limit, with its reason) |
+| `recoverable`, `cosmetic` | No | any of the above; default `accepted` |
+
+- **Fatal means executing the plan as written would** cause a loss that cannot be undone, spend
+  without a bound, produce a wrong result the plan's own verification would report as right,
+  or reach a step that cannot be carried out. Change the advisor's impact only with a written
+  reason, in either direction. Low confidence is not such a reason: a `speculative` + `fatal`
+  finding stays fatal until something refutes it.
+- **A fatal finding is never `test` or `accepted`.** Accepting one is Ramsey's call (Stage 5).
+- **`test` is a commitment.** The test's name goes in a step's verification line, so execute
+  writes it and `/proto-review` checks it. A test named only in the findings table is an open
+  finding.
+- Prefer `test` to more plan prose. If a ten-line test would settle it, the plan is the wrong
+  place to argue it.
+
+Record them in the plan doc under `### Gate findings`: `| ID | Impact | Finding | Disposition |
+Where |`.
+
 This dispatch is a **CROSS** call: an adversarial capability aimed at the artifact, with
 context deliberately withheld. Its outcome is what the `Epistemic:` axis records.
 
@@ -222,11 +252,16 @@ Epistemic-findings: <count>
 
 | Outcome | Value |
 |---|---|
-| Dispatched, nothing unresolved | `NO_CONFLICT` |
-| Dispatched, open findings nobody closed | `CONFLICTED` |
-| Dispatched, a finding severe enough that advancing is a mistake | `BLOCKED` |
+| Dispatched, no findings | `NO_CONFLICT` |
+| Dispatched, every finding has a disposition and no fatal is open | `NO_CONFLICT` |
+| Dispatched, a finding still has no disposition | `CONFLICTED` |
+| Dispatched, a fatal finding is open | `BLOCKED` |
 | Skipped (plan not risky) | `UNTESTED` |
 | **Advisor did not resolve, or dispatch failed** | `UNTESTED` — never `NO_CONFLICT` |
+
+`Epistemic-by:` carries the split, so a READY with accepted limits never reads as a clean one:
+`fog-advisor — 14 findings: 3 fixed, 8 test, 3 accepted`. `Epistemic-findings:` is the total
+found, not the number left.
 
 **`NO_CONFLICT` requires that the advisor actually ran.** The last two rows both write
 `UNTESTED` but are different facts, and `Epistemic-by:` must say which: `skipped — <reason>`
@@ -239,7 +274,9 @@ unresolved contradiction. Never upgrade "nothing was found" into "this is sound,
 never upgrade "the check did not run" into "nothing was found."
 
 **You may not write `READY` without a fresh `Epistemic:` from this run.** A value left by
-an earlier run is stale and does not satisfy this — re-dispatch or record the skip. The
+an earlier run is stale and does not satisfy this — recompute it. Fresh means one of: a full
+pass in this run, a recorded skip, or a Stage 5 closure check in this run against a full pass
+the doc records. It never means a second full pass. The
 hook enforces coherence (it rejects `READY` + `CONFLICTED`/`BLOCKED`) but it cannot tell
 fresh from stale; that guarantee lives here, at the writer. `UNTESTED` + `READY` is legal
 and deliberately visible — it is the honest record of "ready by default, nothing checked
@@ -247,14 +284,15 @@ it," and hiding it behind a required-field regime is what produces compliance th
 
 ## Stage 4 — Verdict
 
-One of four. The verdict is computed from Stages 1–3, not felt:
+One of four. The verdict is computed from Stages 1–3, not felt. Anything but READY goes to
+Stage 5 before it is reported:
 
 | Verdict | When | `Status:` becomes |
 |---|---|---|
-| **READY** | All DoR checks pass; no unresolved trio disagreement | `READY` |
+| **READY** | All DoR checks pass; no unresolved trio disagreement; `Epistemic:` is `NO_CONFLICT` or `UNTESTED` | `READY` |
 | **REFINED** | Substantive gaps closed, one or more checks still open but non-blocking | `REFINED` |
 | **NEEDS-SPLIT** | Check 4 failed; name the seam | `SUPERSEDED` + `Superseded-by:` naming the split docs |
-| **NOT-READY** | Any of checks 1, 3, 5, or 7 failed | unchanged |
+| **NOT-READY** | Any of checks 1, 3, 5, or 7 failed, or `Epistemic:` is `CONFLICTED` or `BLOCKED` | unchanged |
 
 Checks 1, 3, 5, and 7 are blocking because each makes execution *unverifiable* rather
 than merely harder: no problem, no acceptance test, a missing dependency, or no way back.
@@ -281,6 +319,52 @@ Write `From:` alongside it, naming the state you are advancing *from* — `From:
 for `PLANNED → REFINED`, `From: REFINED` for `REFINED → READY`. The hook validates the
 pair against the legal-edge table and rejects a skipped state.
 
+## Stage 5 — Revise and re-check, without asking
+
+Runs on any verdict but READY. **Do not stop to report a failed round, and do not ask whether
+to continue.** Close the gaps, check again, and report once at the end.
+
+**Each revision:**
+
+1. List what is open: failed DoR checks, open fatals, findings without a disposition. For
+   each, write the change you recommend. Where there are options, take the recommended one
+   and log it; Ramsey can overrule it at the go.
+2. Make the change. One or two local edits: do them here. More: dispatch `proto-worker`
+   (`Stage: plan`, `Skill: .claude/skills/proto-plan/SKILL.md`), with the list under
+   `Constraint:` and this line: "Refine mode, not Start mode. These changes are confirmed; do
+   not stop for the ripple-effect confirmation. Change only what the list needs."
+3. Re-check **only what was open**: re-run the failed DoR checks, and confirm each `test`
+   disposition's name is in a step. For fatals, dispatch `fog-advisor` once as a **closure
+   check**: give it the revised plan and the fatal findings, without your reasoning, and ask,
+   for each, "closed or still open, and did the fix itself introduce a new fatal?" Anything
+   else it raises is recorded as non-fatal and settled in Stage 3's table; it does not open
+   another round. If the closure check does not run or returns nothing, the fatals stay open.
+4. Add a row to `### Gate log` in the plan doc: `| Round | Date | Check (full / closure) |
+   Open before | Open after | Choices made |`.
+
+**At most two revisions, counted from the `### Gate log`, not from memory.** The count
+belongs to the plan, so a new session does not reset it. A plan that went through the gate
+before this log existed starts with its full pass done and two revisions left. After the
+second, if something is still open, stop dispatching revisions and settle it in this context:
+
+- Fix the plan text yourself, then run one last closure check if a fatal was involved; or
+- if the open items cluster in one separable part, the verdict is NEEDS-SPLIT: move that part
+  to its own plan doc and gate what remains; or
+- if a fatal is still open after that check, stop and ask Ramsey.
+
+**Ask Ramsey only for:**
+
+- money: a paid run, or a higher spending limit than already agreed
+- an action that cannot be undone, or that reaches outside the repo
+- a change to the goal, the done target, or what is in scope, including a fix that replaces
+  the plan's approach
+- accepting or overriding a fatal finding that is still open
+- a fact or credential only Ramsey has
+
+Collect every such question and ask them together, each with a recommendation. Keep closing
+everything that does not depend on the answers. These are never settled by taking the
+recommended option.
+
 ## Output
 
 ```markdown
@@ -298,7 +382,11 @@ One compressed card of ≤3 sentences on the Light path.
 The seven checks, each pass/fail/n-a with one line of evidence.
 
 ### Failure pass
-`fog-advisor` findings, or "skipped — <reason>", or "dispatch failed".
+`fog-advisor` findings with their dispositions, or "skipped — <reason>", or "dispatch failed".
+
+### Revisions
+The `### Gate log` rows from this run, including every recommended option taken. "None" if the
+plan passed first time.
 
 ### What is missing
 Only on REFINED / NEEDS-SPLIT / NOT-READY. Each item concrete enough to act on
@@ -321,27 +409,16 @@ Spawn prompt (execute — fresh session):
 ──────────────────────────────────────
 ```
 
-On **NOT-READY**, close with the revision loop instead — the verdict is not the end of the
-work, and a gate that reports a failure with no way forward is where the pipeline stalls:
+A run that ends anywhere else has used up Stage 5 or needs an answer. Close with the
+questions, not with a prompt to go and revise:
 
 ```
 ──────────────────────────────────────
-Refinement complete. Verdict: NOT-READY
-Next: /proto-plan <slug> — close the items under "What is missing", then re-gate.
-
-Spawn prompt (revise — fresh session):
-┌─────────────────────────────────────
-│ cd <repo-path>
-│ Read <plan-doc-path>
-│ /proto-plan <slug>   # close the "What is missing" items, then /proto-refine
-└─────────────────────────────────────
+Refinement complete. Verdict: <verdict> after <N> revisions
+Open: <each item still open, one line>
+Needs you: <each question, with the recommended answer>
 ──────────────────────────────────────
 ```
-
-**Expect one, at most two, revision passes.** A third means the plan is not being refined
-but redesigned, and the verdict should be NEEDS-SPLIT or the work should go back to
-`/proto-scope`. Iterating a document against a gate until it passes is how a gate becomes
-a formality — the items under "What is missing" are the work, not the document.
 
 Omit the execute spawn prompt on any verdict other than READY. Offering the next step after a
 failed gate is how gates get skipped.
@@ -356,5 +433,9 @@ failed gate is how gates get skipped.
 - **Gating a plan you could not read.** An unreadable target is an error. Reporting
   NOT-READY implies you assessed something.
 - **Dispatching the advisor on everything.** Stage 3 is conditional for a reason.
+- **Chasing an empty pass.** A second full pass is not more rigorous; it grades new prose
+  written to answer the first one. Close the list you have.
+- **Downgrading a fatal to get through.** The loop ends by closing fatals or asking about them,
+  never by relabelling them.
 - **Advancing `Status:` to be helpful.** The state machine is the record of what actually
   passed. Writing READY on a failed gate corrupts the one field downstream skills trust.

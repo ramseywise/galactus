@@ -1,7 +1,9 @@
 # Voice capability parity — real-time voice readiness across galactus/.claude
 
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Date: 2026-08-10
 Prefix: GUA
 
@@ -1021,3 +1023,7 @@ which is why it was decided before writing rather than during.
 _compact: 2026-08-10 16:46_
 
 _compact: 2026-08-10 16:48_
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run.

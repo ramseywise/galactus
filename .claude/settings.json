@@ -14,6 +14,15 @@
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/plan_transition_validate.sh"
           }
         ]
+      },
+      {
+        "matcher": "Bash|Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/hidden_tests_guard.sh"
+          }
+        ]
       }
     ],
     "PostToolUse": [

@@ -1,7 +1,8 @@
 # Claude setup — from a typed pipeline to intent routing
 
-Status: IN_PROGRESS
-From: READY
+Status: SUPERSEDED
+Superseded-by: [`2026-10-30-setup-hygiene.md`](2026-10-30-setup-hygiene.md)
+From: IN_PROGRESS
 Ready-by: Ramsey's go ("ok lets implement this", 2026-11-07); `/proto-refine` not run
 Track: agent
 Date: 2026-11-07
@@ -12,6 +13,9 @@ reached a plan; its F1–F4 findings still stand and are not repeated here)
 Asked 2026-11-07 (Ramsey): the setup is behind guacamayo and kiez. Research → plan → refine
 should not be a sequence the user types. Claude should know when a skill or a subagent is
 worth it, and the main reason is token usage.
+
+> **Superseded 2026-12-17: do not execute from here.** S1 to S5 are built; the S6 measurement never ran. Open items were carried to
+> [`2026-10-30-setup-hygiene.md`](2026-10-30-setup-hygiene.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## Research
 

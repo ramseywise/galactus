@@ -1,8 +1,11 @@
 # ML capability parity — tabular ML readiness across galactus and ai-project-template
 
-Status: IN_PROGRESS
+Status: SUPERSEDED
+Superseded-by: [`2026-08-18-ml-parity-consolidated.md`](2026-08-18-ml-parity-consolidated.md)
 Date: 2026-08-10
 Prefix: GAL
+Describes: partly (Phases A-C landed; Phase D, the ENAM proving run, is open: no `enam/` directory exists in this repo, still blocked on Open Question 8 and real data)
+> **Note 2026-12-17:** Status `IN_PROGRESS` re-checked and still true. Template `ml/` (with `workflows/`) and `review-leakage` in `review/models.py` exist; `ls enam` fails.
 
 <!-- 2026-08-14: corrected PLANNED → IN_PROGRESS, and Prefix GUA → GAL.
 
@@ -41,6 +44,9 @@ Prefix: GAL
      review/tests -q` is green at 88 passed, test_prefix_map.py included. Read the
      Done-when's "ten" as the count at planning time, not as a current target. -->
 
+
+> **Superseded 2026-12-17: do not execute from here.** Phases A to C are done; phase D waits on real data. Open items were carried to
+> [`2026-08-18-ml-parity-consolidated.md`](2026-08-18-ml-parity-consolidated.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## Context
 

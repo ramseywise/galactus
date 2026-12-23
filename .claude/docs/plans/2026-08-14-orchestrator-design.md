@@ -3,9 +3,11 @@
 > A deterministic control plane for probabilistic development agents, with explicit human
 > decision seats and artifact-mediated state transitions.
 
-Status: EXECUTED
-From: IN_PROGRESS
-Review: pending
+Status: COMPLETE
+From: EXECUTED
+Review: passed
+Completed: 2026-12-17
+Describes: partly (accepted as built; steps not re-compared with the code line by line on 2026-12-17)
 Epistemic: NO_CONFLICT
 Epistemic-by: fog-advisor (CROSS, /proto-refine Stage 3)
 Epistemic-at: 2026-08-14
@@ -1717,3 +1719,7 @@ happen in sessions where the hook is silent, and a low `loop_backs` reading coul
 missed edges rather than absent ones. **The step-4 property "accepted edges are recorded"
 is currently guaranteed by the writer's diligence, not by the mechanism** — which is the
 precise ambiguity §7 says HITL cannot paper over, reappearing one level up.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run.

@@ -124,15 +124,24 @@ def census(corpus_root: Path, domain: str) -> Profile:
                 body_sha256=hashlib.sha256(raw).hexdigest(),
             )
         )
+    return _profile(domain, tuple(pages))
+
+
+def _profile(domain: str, pages: tuple[PageProfile, ...]) -> Profile:
     h = hashlib.sha256(NORMALISATION_RULE_HASH.encode())
     for p in sorted(pages, key=lambda p: p.path):
         h.update(f"\n{p.path}\t{p.body_sha256}".encode())
     return Profile(
         domain=domain,
-        pages=tuple(pages),
+        pages=pages,
         normalisation_rule_hash=NORMALISATION_RULE_HASH,
         profile_hash=h.hexdigest(),
     )
+
+
+def first_pages(profile: Profile, n: int) -> Profile:
+    """The first `n` pages, rehashed, so a partial build never carries the full corpus hash."""
+    return _profile(profile.domain, profile.pages[:n])
 
 
 def _price(prices: Mapping[str, ModelPrice], model: str) -> ModelPrice:

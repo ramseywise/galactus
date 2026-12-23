@@ -97,8 +97,11 @@ pipeline at all. Full band, state-machine and tool reference:
 | Where should new work live (run vs repo, AI vs ML) | `/new` (typed) | inline |
 
 **Human seats are never routed around**, by `/proto-build` or anything else: the goal
-question before a plan, the `Track:` question when ambiguous, the `READY` gate, and the
-commit. Everything else between phases is bookkeeping and belongs in a subagent.
+question before a plan, the `Track:` question when ambiguous, the go to execute once a plan
+is `READY`, and the commit. Ramsey can give the go up front (`/proto-build <slug> --to done`);
+it never covers spend, irreversible or external actions, a scope change, or an open fatal
+finding. A plan that is not `READY` is revised and re-checked by `/proto-refine`, not handed
+back. Everything else between phases is bookkeeping and belongs in a subagent.
 
 A small plan doc may use the light header (`Status:`, a one-paragraph `Done target:`,
 steps) and go `RESEARCH → PLANNED` without a research phase. A new plan doc carries no

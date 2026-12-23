@@ -33,20 +33,18 @@ DATA HANDLING
     (`runs/ml/fraud/tests/conftest.py`). Private repo; history exposure accepted.
 
 RUNNING IT
-    The toolkit lives in `ai-project-template` (Phases A/B target that repo), and galactus
-    deliberately declares no ML dependencies — it is not a distributable package. So this
-    script is run against an external interpreter that has `ml` importable:
+    `ml/` and `experiments/` are first-party packages at the repo root:
 
-        ML_PACKAGE_ROOT=/path/containing/ml python runs/ml/lending/src/run.py
+        uv run python runs/ml/lending/src/run.py [--dry-run]
 
-    `ML_PACKAGE_ROOT` is prepended to `sys.path`. Without it the import fails with a
-    message saying so, rather than a bare ImportError.
+    `ML_PACKAGE_ROOT` is an optional override that puts another checkout of the toolkit
+    first on `sys.path`; the run record then fingerprints that tree instead.
 
     `--dry-run` exercises the identical path — guards, grouped split, fit, calibration,
     threshold, report, summary, record — on the seeded synthetic twin: no `data/` read,
     no network, seconds, with the report and record routed to a temp directory so the
-    tracked real report and `runs/_index/` are never touched. It still needs
-    `ML_PACKAGE_ROOT`: dry means no data, not no toolkit.
+    tracked real report and `runs/_index/` are never touched.
+    Dry means no data, not no toolkit.
 
     Real runs write their `RunRecord` to `runs/_index/` via `experiments.io` — see
     `runs/_index/README.md` for the grain and how to read a record diff.
@@ -66,30 +64,33 @@ from pathlib import Path
 POC_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA = POC_ROOT / "data" / "lending_club_2015Q4.csv"
 DEFAULT_REPORT = POC_ROOT / "docs" / "report.html"
-#: runs/_index/ — the committed record index, one file per training execution.
-INDEX_ROOT = POC_ROOT.parents[1] / "_index"
 
 # --- toolkit import ---------------------------------------------------------------
-# Done before the `ml.*` imports so the failure is a sentence, not a stack trace.
+# `ml/`, `experiments/` and `runs/` are packages at the repo root, and `pythonpath` in
+# pyproject.toml is pytest-only, so a plain `python run.py` has to add the root itself.
+# The `remove` puts the root first even when it is already present further down:
+# `runs/ml/` has no __init__.py, so if `runs/` precedes the root it satisfies
+# `import ml` as an empty namespace package.
+_ROOT = Path(__file__).resolve().parents[4]
+if str(_ROOT) in sys.path:
+    sys.path.remove(str(_ROOT))
+sys.path.insert(0, str(_ROOT))
+# Optional override: run against another checkout of the toolkit.
 _ml_root = os.environ.get("ML_PACKAGE_ROOT")
 if _ml_root:
     sys.path.insert(0, _ml_root)
 
 try:
     import experiments.record  # noqa: F401 — proves the rendered tree includes experiments/
-
-    from runs._shared.parity import persist
-
     from ml.reporting.html import write_report
     from ml.workflows.classification import run_classification
+    from runs._shared.parity import INDEX_ROOT, persist, record_destination  # noqa: F401
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
         f"could not import the ML toolkit ({exc}).\n"
-        "The toolkit lives in ai-project-template under\n"
-        "  template/_scaffold/{{ py_project_root }}/ — both `ml` and `experiments` render\n"
-        "as siblings there — and galactus declares no ML dependencies by design. Point\n"
-        "ML_PACKAGE_ROOT at a rendered tree containing both packages, in an environment\n"
-        "with pandas, scikit-learn, catboost and lightgbm installed."
+        "`ml/` and `experiments/` live at the repo root; their libraries are in the `ml`\n"
+        "dependency group. Run `uv sync --group ml`, and unset ML_PACKAGE_ROOT if it\n"
+        "points at a tree that is missing either package."
     ) from exc
 
 # Sibling modules — resolvable because this file's directory is on sys.path (as the
@@ -111,16 +112,6 @@ logger = logging.getLogger("ml_lending.run")
 
 #: The dry-run's model set: venv-available only (no lightgbm in galactus's `ml` group).
 DRY_RUN_MODELS = ["logistic"]
-
-
-def record_destination(*, dry_run: bool, frame_hash: str, now: datetime, report_path: Path) -> Path:
-    """Where a run's record lands: `runs/_index/{utc_timestamp}-{frame_hash[:8]}.json`
-    for real runs (committed, Key Decision 7); the identical format beside the temp
-    report for dry-runs, which never write into the index (Key Decision 5)."""
-    name = f"{now:%Y%m%dT%H%M%SZ}-{frame_hash[:8]}.json"
-    if dry_run:
-        return report_path.parent / name
-    return INDEX_ROOT / name
 
 
 def run_pipeline(
@@ -205,8 +196,9 @@ def main() -> int:
         df = prepare_frame(synthetic.clean_frame(SEED))
         models = args.models if args.models is not None else DRY_RUN_MODELS
         report_path = args.report
-        if report_path == DEFAULT_REPORT:
-            # Never overwrite the tracked real report with synthetic output.
+        if report_path.resolve() == DEFAULT_REPORT.resolve():
+            # Never overwrite the tracked real report with synthetic output, however the
+            # path to it was spelled (relative, `..`, symlink).
             report_path = Path(tempfile.mkdtemp(prefix="lending-dry-run-")) / "report.html"
         logger.info("dry run: synthetic frame, models=%s, report=%s", models, report_path)
     else:

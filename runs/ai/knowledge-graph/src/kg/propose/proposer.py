@@ -18,6 +18,8 @@ class ProposerError(RuntimeError):
 @runtime_checkable
 class Proposer(Protocol):
     name: str
+    live: bool
+    """False only for a fake that calls no model. Undeclared counts as live (see `promote`)."""
     last_usage: Usage | None
     """Usage of the most recent `propose` call, for the runtime meter (A7)."""
 

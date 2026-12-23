@@ -2,7 +2,7 @@
 
 Status: IN_PROGRESS
 From: READY
-Outstanding: B1 gold labelling and ≥20 hand-written retrieval questions (Ramsey); pack approval; spend decision; /proto-review not yet run
+Outstanding: B1 gold labelling and ≥20 hand-written retrieval questions (Ramsey); pack approval; spend decision; precision gate rule and whether a stronger human-only control is wanted (Ramsey); /proto-review round 2 of 3 ran 2026-12-17, verdict insufficient_context, its fixes not re-reviewed (see Review round 2)
 Track: agent
 Epistemic: NO_CONFLICT
 Epistemic-by: fog
@@ -1185,3 +1185,187 @@ column A4 introduces is what A7 flips and B3 mirrors; A5's failure mapping is wh
 `assign` and B2's Jev seat consume; `freshness` is set in A4, re-checked in A7 `verify` and
 B4 `ask`. No contradictions. Verdict READY. Phase A executes first; Phase B starts after the
 A8 review boundary and the spend-decision checklist.
+
+## Review
+
+Review: pending
+
+# Review — knowledge-graph-run-from-ontosmith
+
+Round 1 of 3, 2026-12-17. Scope: `runs/ai/knowledge-graph/`, 95 files, including the
+uncommitted `--limit` and `--force-review` changes. **Coverage is degraded**: above 25 files a
+reporter cannot read everything closely. Sections 1 to 12 describe the code as the reporters saw
+it. Changes made afterwards are under "Fixed after the review" and were not re-reviewed.
+
+## 1. Overall Understanding
+
+The run builds a knowledge graph from Librarian pages: a model proposes triples, code gates check
+each quote, a judge scores them, and a priced router accepts, queues or rejects. SQLite and Neo4j
+sit behind one store protocol, and Claude and Jev behind one judge seat. Everything is tested with
+fakes. No live model call has been made, so there is no quality or cost result yet.
+
+## 2. Review Contract
+
+Read against this plan's steps A1 to A8 and B1 to B6, the spec
+`.claude/docs/specs/2026-11-07-knowledge-graph-run.md`, the repo's six contracts, and
+`runs/ai/knowledge-graph/docs/spend-decision.md`. Reporters were read-only.
+
+## 3. Plan Fidelity
+
+Status is taken from the plan's own step records, the files on disk and the test run.
+
+| Step | Plan said | Code shows | Tests | Status |
+|---|---|---|---|---|
+| A1 | scaffold, pytest registration, settings without a key | present | pass | done |
+| A2 | hash-pinned pack and approval record | built; `packs/eval-v1.json` has no approval file | pass | built, approval owed (SG-002) |
+| A3 | census and four gates | present | pass | done |
+| A4 | store protocol, SQLite, export | present | pass | done |
+| A5 | proposer and judge seat | present, shape-tested only | pass | done, never live |
+| A6 | priced router, review queue | present | pass | done |
+| A7 | build, record, CLI; promote refuses without recorded precision (FA-004) | promote does not check precision | pass | **gap** (IN-001); disclosed in B6 deviation 2 |
+| A8 | gold schema, labelling CLI, eval harness | present | pass | done, dry run |
+| B1 | labelled gold, at least 20 hand-written questions | `evals/gold/eval-v1.jsonl` and `evals/bootstrapped.jsonl` empty; 79 weak-gold questions | none | **open**, Ramsey |
+| B2 | Jev seat | present | pass | done, never live (RT-002) |
+| B3 | Neo4j store with parity | present | 33 skipped here (no `NEO4J_URI`); the plan records two passing runs | done, not re-run |
+| B4 | Librarian baseline, hybrid `ask` | present | pass | done |
+| B5 | retrieval eval | dry run only | pass | live part blocked on a build |
+| B6 | docs, spend record, size report | present; about 5,200 source lines against about 3,000 planned | n/a | done; size was reported, not gated |
+
+## 4. What Looks Strong
+
+- A halted or unpromoted build is not served.
+- Quote checks are done in code, so a model cannot vouch for its own evidence.
+- The correctness, silent-failure and performance reporters reported nothing.
+
+## 5. Blocking Findings
+
+None at blocker level.
+
+## 6. Important Findings
+
+| ID | Finding | Where | Origin |
+|---|---|---|---|
+| IN-001 | A build sent to review can be promoted before the precision check in box 5 is recorded; nothing in `promote` looks for it | `src/kg/build.py`, `docs/spend-decision.md` | this change, plus the A7 gap |
+| SF-001 | A limited build was stored with the full corpus's `profile_hash`, so its rows could read as fresh | `src/kg/build.py` | this change |
+| RT-001 | When the judge fails partway through a page, triples already written stay; after a waiver they are served | `src/kg/build.py` `_one_page` | earlier code |
+| RT-002 | Live Jev calls have no `KG_LIVE` check in the evals and record zero tokens, so their cost is never metered | `evals/run.py:162-169`, `src/kg/judge/jev.py:82` | earlier code |
+| SG-002 | Pack approval is described as a human act, but any non-empty name passes | `src/kg/contract/approve.py:35-45` | earlier code |
+
+## 7. Questions and Hypotheses
+
+- RT-001: the reporter found no filter on page status in retrieval. The store's own queries were
+  not re-read to confirm it.
+- SG-002 is marked supported, not verified: nobody ran the approval as an agent.
+
+## 8. Suggestions and Nits
+
+- SG-001: `evals/run.py:288` prints a fixed "<= 0.40" instead of `settings.band_rate_halt`.
+- AR-002: `docs/case-study.md:26` cites `docs/ADJUDICATION.md`, which exists only in the
+  git-ignored `ontosmith/` clone.
+- TE-001, TE-002, AR-001: two weak tests and a stale line count.
+
+## 9. Testing and Evaluation Assessment
+
+The tests cover the gates, router and store with fakes. They say nothing about extraction quality:
+the gold set is empty, so precision, calibration and retrieval gain are all unmeasured.
+
+## 10. Definition of Done Assessment
+
+| Item | State |
+|---|---|
+| Tests | 519 passed, 36 skipped (33 need Neo4j), after the fixes below. The repo-wide suite was not run |
+| Lint | `ruff check` and `ruff format --check` clean |
+| Doc parity | AR-002 open |
+| Config | SG-001 open |
+| Errors | RT-001 open |
+| Seam conformance | judge and store seams in place; Neo4j parity not re-run |
+| Runnable demo | dry run only |
+| Reversibility | builds are kept apart and flipped by status |
+| Route guards | not applicable, no HTTP surface |
+| Boundary schemas | no finding reported |
+| Rung stated | tested with fakes; nothing live |
+
+## 11. Dimension Dispatch Table
+
+| Dimension | Status | Findings |
+|---|---|---|
+| intent | completed | 1 |
+| correctness | completed | 0 |
+| silent_failure | completed | 0 |
+| testing | completed | 2 |
+| safety | completed | 1 |
+| architecture | completed | 2 |
+| performance | completed | 0 |
+| runtime | completed | 2 |
+| safeguards | completed | 2 |
+| leakage | skipped | no ML import, fit call, or ML path in the changed files |
+| contracts | skipped | no SANYI.md in the repo |
+| plan-fidelity | completed inline | section 3 |
+| lint/tests | completed inline | section 10 |
+
+All 10 findings passed schema validation.
+
+## 12. Merge Verdict
+
+**`insufficient_context`**, as printed by the verdict command.
+
+It comes from the first rung: the injection detector had hits and at least one reporter returned
+nothing. There were 10 hits. Four are planted test fixtures and six are ordinary code lines, such
+as `return []`. No sign of a real injection was found in them. Without that rung the same findings
+give `comment`. The verdict stands as printed; the detector's false positives are a separate fix
+in `review/`.
+
+### Fixed after the review (2026-12-17, not re-reviewed)
+
+- SF-001: a limited build now hashes only the pages it covers; two tests added.
+- TE-001, TE-002, AR-001: fixed.
+- IN-001, wording only: `docs/spend-decision.md` now says that promote does not check box 5 and
+  not to run `kg review` or `kg promote` before it is recorded. **The code gap is open.**
+- Found by the test run, not by a reporter: the live Librarian probe failed now and then because
+  other output reached stdout ahead of its JSON. Library output now goes to stderr, with a
+  test that failed before the change; the live test then passed 6 of 6.
+
+Superseded by round 2 below, which re-raised what was still open.
+
+## Review round 2 (2026-12-17)
+
+Round 2 of 3, same scope as round 1. Verdict computed by `review.cli verdict` on the code **before** the
+fixes listed here: **insufficient_context**. All 14 findings were validated and anchored. As in round 1
+the verdict comes from the injection detector: two ordinary `return []` lines
+(`src/kg/profile/census.py:93`, `tests/test_kg_retrieve.py:283`) alongside one reporter that returned
+nothing. Without those two hits the same findings give `comment`. The verdict stands as printed.
+
+| Reporter | Status | Findings |
+|---|---|---|
+| intent | completed | 2 |
+| correctness | completed | 1 |
+| silent_failure | completed | 1 |
+| testing | completed | 1 |
+| safety | completed | 1 |
+| architecture | completed | 2 |
+| performance | completed | 0 |
+| runtime | completed | 3 |
+| safeguards | completed | 3 |
+| leakage | skipped | no ML import, fit call or ML path in the changed files |
+| contracts | skipped | no SANYI.md in the repo |
+
+### Findings, and what was done (fixes made after the review, not re-reviewed)
+
+| Finding | Severity | Problem | Outcome |
+|---|---|---|---|
+| CR-001, SI-001, RT-003 | important, suggestion, suggestion | verdict counts included judgments on pages later discarded | Fixed in `src/kg/build.py`: a verdict counts as discarded until its triple is written. The report line reads "N sent = V verdicts + D discarded with their page + R judge not_run" |
+| TE-001 | important | no test that a judge without usage figures halts the build | Test added |
+| SF-001 | important | any non-empty `KG_LIVE` selected a live seat in `evals/run.py` | Fixed: both seats need exactly `"1"` |
+| SG-003 | important, pre-existing | `kg review --decisions` ran without a terminal | Fixed: it needs one, like the other approval commands |
+| RT-001, SG-001, AR-002 | important, important, suggestion | the terminal check was described as proof that a person is there | Wording fixed in code, README and `docs/spend-decision.md`: it stops accidental scripting only. **The control itself is unchanged** |
+| SG-002, IN-001 | important, question | promote does not enforce the precision threshold or a minimum sample; a one-triple record unlocks it | Disclosed in `docs/spend-decision.md`. **Not enforced: the rule is Ramsey's** |
+| IN-002 | question | a later precision record replaced an earlier one silently | Fixed: `record-precision` says so, and `promote` prints the record it used and that its value was not checked |
+| RT-002 | suggestion | a comment claimed the writes were one transaction | Comment corrected; not made atomic. A store error leaves rows under a halted build, which cannot be promoted |
+| AR-001 | nit | README source-line count goes stale | Removed |
+
+Evidence: 545 passed, 36 skipped (33 need `NEO4J_URI`); lint and format clean. Breaking each of five
+fixes in turn (counting early, no judge metering, any `KG_LIVE`, no terminal check on review, no
+replace notice) failed 5, 2, 4, 1 and 1 tests.
+
+Open for Ramsey: the precision gate (threshold and minimum sample); whether a stronger human-only
+control is wanted; gold labels; at least 20 hand-written questions; pack approval; spend.

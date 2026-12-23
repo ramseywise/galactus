@@ -101,6 +101,10 @@ generate the corresponding files. Available capabilities:
 | `cap-rlhf.md` | RLHF pipeline |
 | `cap-streaming.md` | Streaming responses |
 | `cap-vision.md` | Vision/multimodal |
+| `cap-matching.md` | Match free text to a catalogue row |
+| `cap-confidence-gate.md` | Decide which results may skip a person |
+| `cap-voice.md` | Agent that acts during a call |
+| `cap-spend-cap.md` | Stop a run before it overspends |
 
 Blank templates for agents that run across sessions or in a loop. Fill them in only when the design calls for one:
 

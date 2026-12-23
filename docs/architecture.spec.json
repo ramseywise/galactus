@@ -1,0 +1,2456 @@
+{
+  "title": "galactus: system design",
+  "eyebrow": "prototyping agent · template · runs",
+  "standfirst": "galactus takes a system from an idea to reviewed, tested code. A person decides the goal and approves the plan; skills, cheap worker agents and hooks do the rest, and the rules that matter are checked by code.",
+  "checked": "commit `bddd318` plus the staged tree, 2026-12-10",
+  "meta": [
+    [
+      "Built",
+      "FRAME, BUILD, REVIEW and CROSS skills; five agents; the review engine; the template; nine runs"
+    ],
+    [
+      "Built, not wired",
+      "The LangGraph prototyper (dry-run only); three guard hooks (not in the repo's settings)"
+    ],
+    [
+      "Not built",
+      "Template reuse inside BUILD; any measurement of what a build costs"
+    ],
+    [
+      "Source of truth",
+      "`DESIGN.md` for purpose and decisions; this page for structure; `CLAUDE.md` for the rules"
+    ]
+  ],
+  "intro": [
+    {
+      "title": "What this page is",
+      "paras": [
+        "A structural view of the repo at four levels: who uses it, what runs, what each part does inside, and where the code lives. Every box carries a state, and every box that is not built links to the row in the [build queue](#queue) that would build it.",
+        "The code plate is computed from the source when the page is rendered. Counts of skills, specs and hooks were read from the tree on the date above and will drift; the tree is the authority."
+      ]
+    },
+    {
+      "title": "The claim",
+      "paras": [
+        "**A prototype is cheaper and safer when the design is written first, the plan is approved by a person, and the rules are enforced by code and not by instruction.** The repo is built to make that the default path. What it has not done is measure the saving: see [not verified](#notverified)."
+      ]
+    }
+  ],
+  "principles": [
+    [
+      "Code counts, the model writes content",
+      "Lengths, sums, plan states and merge verdicts are computed in code. `review/verdict.py` is a pure function; no agent reads the rungs."
+    ],
+    [
+      "A person holds four seats",
+      "The goal, the track when it is ambiguous, the `READY` gate and the commit. Nothing routes around them."
+    ],
+    [
+      "A rule that matters is a hook",
+      "Order of strength: hook, linter, test, tool schema, instruction. `CLAUDE.md` is a table of contents."
+    ],
+    [
+      "The evaluator sits outside the writer",
+      "Review agents are read-only and the verdict is computed outside them."
+    ],
+    [
+      "Abstaining is a result",
+      "A worker returns `NEEDS_HUMAN`; the prototyper writes a gap report when the template cannot render a component."
+    ],
+    [
+      "One canon",
+      "Skills, specs and hooks live once in `.claude/`. The template ships them through symlinks."
+    ]
+  ],
+  "tabs": [
+    {
+      "id": "architecture",
+      "label": "Architecture",
+      "mark": "C1–C2",
+      "plates": [
+        {
+          "id": "context",
+          "num": "01",
+          "title": "System context",
+          "tag": "C1",
+          "toc": "Who uses it and what it touches",
+          "claim": "One person and four outside systems. galactus has no server: it runs inside a Claude Code session opened in this directory.",
+          "figure": {
+            "aria": "System context: the engineer on the left, galactus in the centre, Claude Code, the model provider, GitHub and generated projects on the right.",
+            "cols": 3,
+            "gap": 170,
+            "nodes": [
+              {
+                "id": "eng",
+                "c": 0,
+                "r": 1,
+                "kind": "person",
+                "title": "Engineer",
+                "lines": [
+                  "states the goal",
+                  "approves READY",
+                  "commits"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "sys",
+                "c": 1,
+                "r": 0,
+                "h": 4,
+                "title": "galactus",
+                "lines": [
+                  "skills, agents, hooks",
+                  "specs and plan docs",
+                  "template and runs"
+                ],
+                "state": "built",
+                "link": "containers"
+              },
+              {
+                "id": "cc",
+                "c": 2,
+                "r": 0,
+                "kind": "ext",
+                "title": "Claude Code",
+                "lines": [
+                  "loads skills and agents",
+                  "fires the hooks"
+                ]
+              },
+              {
+                "id": "llm",
+                "c": 2,
+                "r": 1,
+                "kind": "ext",
+                "title": "Model provider",
+                "lines": [
+                  "session model",
+                  "sonnet and haiku workers"
+                ]
+              },
+              {
+                "id": "gh",
+                "c": 2,
+                "r": 2,
+                "kind": "ext",
+                "title": "GitHub",
+                "lines": [
+                  "Actions: 4 workflows",
+                  "public repo"
+                ]
+              },
+              {
+                "id": "proj",
+                "c": 2,
+                "r": 3,
+                "kind": "ext",
+                "title": "Generated projects",
+                "lines": [
+                  "rendered by copier",
+                  "Python or TypeScript"
+                ]
+              }
+            ],
+            "edges": [
+              {
+                "from": "eng",
+                "to": "sys",
+                "label": "request, approvals",
+                "both": true
+              },
+              {
+                "from": "sys",
+                "to": "cc",
+                "label": "skills, hooks"
+              },
+              {
+                "from": "sys",
+                "to": "llm",
+                "label": "model calls"
+              },
+              {
+                "from": "sys",
+                "to": "gh",
+                "label": "push by the engineer"
+              },
+              {
+                "from": "sys",
+                "to": "proj",
+                "label": "copier copy"
+              }
+            ]
+          },
+          "finding": "Everything galactus does happens in a session on the engineer's machine; the only things that leave are model calls and what the engineer pushes.",
+          "caption": "The agents cannot commit or push: those commands are denied in the engineer's settings, and the pipeline stops at `git add`.",
+          "tables": [
+            {
+              "head": [
+                "Actor",
+                "Sends",
+                "Gets back",
+                "State"
+              ],
+              "rows": [
+                [
+                  "Engineer",
+                  "A pain point, a PRD, a bug, a plan to attack; answers at four seats",
+                  "A `DESIGN.md`, an architecture page, a plan doc, staged code with tests, a review verdict",
+                  "@built"
+                ],
+                [
+                  "Claude Code",
+                  "Tool calls, to which hooks answer allow or block",
+                  "Skill text, agent definitions, hook registrations from `.claude/settings.json`",
+                  "@built"
+                ],
+                [
+                  "Model provider",
+                  "Completions",
+                  "Prompts from the session and from workers; no credentials in context",
+                  "@built"
+                ],
+                [
+                  "GitHub",
+                  "CI results",
+                  "Commits pushed by the engineer; reusable workflows other repos call",
+                  "@built"
+                ],
+                [
+                  "Generated projects",
+                  "Nothing",
+                  "A rendered tree with its own skills, hooks and specs as real files",
+                  "@built"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "containers",
+          "num": "02",
+          "title": "Containers",
+          "tag": "C2",
+          "toc": "What runs and what stores",
+          "claim": "Ten parts. Two of them are the agent: the skills pipeline under `.claude/`, which is what is used every day, and a LangGraph agent under `src/prototyper/` that does the design half without a session and has only run dry.",
+          "figure": {
+            "aria": "Containers: plan docs, the skills pipeline, the review engine and the prototyper on the top row; the ML toolkit, runs, run records and the template below; CI at the bottom.",
+            "cols": 4,
+            "gap": 110,
+            "rowgap": 70,
+            "nodes": [
+              {
+                "id": "plans",
+                "c": 0,
+                "r": 0,
+                "kind": "store",
+                "title": "Plan docs",
+                "lines": [
+                  ".claude/docs/plans/",
+                  "Status: state machine",
+                  "one doc per work item"
+                ],
+                "state": "built",
+                "link": "statemachine"
+              },
+              {
+                "id": "pipe",
+                "c": 1,
+                "r": 0,
+                "title": "Skills pipeline",
+                "lines": [
+                  ".claude/skills, agents,",
+                  "specs, hooks",
+                  "runs in Claude Code"
+                ],
+                "state": "built",
+                "link": "pipeline"
+              },
+              {
+                "id": "review",
+                "c": 2,
+                "r": 0,
+                "title": "Review engine",
+                "lines": [
+                  "review/, stdlib CLI",
+                  "7 subcommands",
+                  "pure verdict"
+                ],
+                "state": "built",
+                "link": "reviewc"
+              },
+              {
+                "id": "proto",
+                "c": 3,
+                "r": 0,
+                "title": "Prototyper",
+                "lines": [
+                  "src/prototyper/",
+                  "LangGraph + SQLite",
+                  "dry-run only"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "ml",
+                "c": 0,
+                "r": 1,
+                "title": "ML toolkit",
+                "lines": [
+                  "ml/",
+                  "ingest, features,",
+                  "comparison, monitoring"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "runs",
+                "c": 1,
+                "r": 1,
+                "title": "Runs",
+                "lines": [
+                  "runs/ai, runs/ml",
+                  "working code with tests",
+                  "each has its own docs/"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "exp",
+                "c": 2,
+                "r": 1,
+                "kind": "store",
+                "title": "Run records",
+                "lines": [
+                  "experiments/ writes",
+                  "runs/_index/*.json",
+                  "one per training run"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "tpl",
+                "c": 3,
+                "r": 1,
+                "title": "Template",
+                "lines": [
+                  "template/, copier.yaml",
+                  "tools/template checks",
+                  "Python and TypeScript"
+                ],
+                "state": "built",
+                "link": "canon"
+              },
+              {
+                "id": "ci",
+                "c": 1,
+                "r": 2,
+                "title": "ci.yml",
+                "lines": [
+                  "ruff, pytest",
+                  "template checks"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "render",
+                "c": 3,
+                "r": 2,
+                "title": "test-render.yml",
+                "lines": [
+                  "renders the template",
+                  "and tests the result"
+                ],
+                "state": "built"
+              }
+            ],
+            "edges": [
+              {
+                "from": "pipe",
+                "to": "plans",
+                "label": "Status:",
+                "both": true
+              },
+              {
+                "from": "pipe",
+                "to": "review",
+                "label": "findings"
+              },
+              {
+                "from": "proto",
+                "to": "review",
+                "label": "design gate"
+              },
+              {
+                "from": "pipe",
+                "to": "runs",
+                "label": "writes code and tests"
+              },
+              {
+                "from": "runs",
+                "to": "ml",
+                "label": "imports"
+              },
+              {
+                "from": "runs",
+                "to": "exp",
+                "label": "record"
+              },
+              {
+                "from": "proto",
+                "to": "tpl",
+                "label": "copier render"
+              },
+              {
+                "from": "ci",
+                "to": "runs",
+                "label": "pytest"
+              },
+              {
+                "from": "render",
+                "to": "tpl",
+                "label": "render and test"
+              }
+            ]
+          },
+          "finding": "The pipeline and the template do not meet during a build: BUILD writes a run's code from nothing, and only the prototyper and `/new` render the template.",
+          "caption": "That gap is the first row of the [build queue](#queue). `/new` (not drawn) renders a standalone repo from the template when work should not live under `runs/`.",
+          "tables": [
+            {
+              "head": [
+                "Container",
+                "Technology",
+                "Started by",
+                "Reads",
+                "Writes",
+                "State"
+              ],
+              "rows": [
+                [
+                  "Skills pipeline",
+                  "Markdown skills, agent definitions, bash hooks",
+                  "A slash command or a matching request",
+                  "Specs, plan docs, the code",
+                  "Plan docs, code, review reports",
+                  "@built"
+                ],
+                [
+                  "Plan docs",
+                  "Markdown with a hook-checked header",
+                  "`/proto-plan`, by hand for a light plan",
+                  "",
+                  "Itself; `Status:` moves only along legal edges",
+                  "@built"
+                ],
+                [
+                  "Review engine",
+                  "Python, standard library only",
+                  "`/proto-review`; the prototyper's design gate",
+                  "Findings JSON, changed paths, the ledger",
+                  "A merge decision on stdout",
+                  "@built"
+                ],
+                [
+                  "Prototyper",
+                  "LangGraph, SQLite checkpointer, Pydantic",
+                  "`python -m prototyper run <prd>` with `src` on the path",
+                  "A PRD file, the specs, the template",
+                  "A run directory: requirements, design spec, scaffold, trace",
+                  "@partial:q2 no live run"
+                ],
+                [
+                  "Template",
+                  "copier, Jinja",
+                  "`/new`, `make project`, the prototyper",
+                  "`copier.yaml` answers",
+                  "A new project tree",
+                  "@built"
+                ],
+                [
+                  "Runs",
+                  "Python packages with tests and evals",
+                  "The engineer, or BUILD",
+                  "Their own data",
+                  "Their own outputs",
+                  "@built"
+                ],
+                [
+                  "Run records",
+                  "JSON, one file per execution",
+                  "A training run through `experiments.record`",
+                  "",
+                  "`runs/_index/`",
+                  "@built"
+                ],
+                [
+                  "ML toolkit",
+                  "Python",
+                  "Imported by `runs/ml/*`",
+                  "",
+                  "",
+                  "@built"
+                ],
+                [
+                  "CI",
+                  "GitHub Actions",
+                  "Push, pull request",
+                  "The repo",
+                  "A pass or a fail",
+                  "@built"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pipeline",
+          "num": "03",
+          "title": "From idea to reviewed code",
+          "tag": "MAIN PATH",
+          "toc": "The six steps a work item takes, and who runs each",
+          "claim": "Six steps in three bands. The session that talks to the engineer holds summaries; the reading and the writing happen in worker agents on cheaper models.",
+          "figure": {
+            "aria": "The main path: scope, design and plan on the top row; refine, execute and review on the bottom row, with the plan doc below.",
+            "cols": 3,
+            "gap": 150,
+            "rowgap": 80,
+            "bands": [
+              {
+                "label": "FRAME",
+                "c0": 0,
+                "r0": 0,
+                "c1": 1,
+                "r1": 0
+              },
+              {
+                "label": "BUILD",
+                "c0": 1,
+                "r0": 1,
+                "c1": 2,
+                "r1": 1
+              },
+              {
+                "label": "REVIEW",
+                "c0": 0,
+                "r0": 1,
+                "c1": 0,
+                "r1": 1
+              }
+            ],
+            "nodes": [
+              {
+                "id": "scope",
+                "c": 0,
+                "r": 0,
+                "title": "/proto-scope",
+                "lines": [
+                  "interview, inline",
+                  "writes docs/DESIGN.md"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "design",
+                "c": 1,
+                "r": 0,
+                "title": "/proto-design",
+                "lines": [
+                  "five-layer interview",
+                  "docs/architecture.html"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "plan",
+                "c": 2,
+                "r": 0,
+                "title": "research, plan",
+                "lines": [
+                  "proto-worker, sonnet",
+                  "scouts on haiku"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "refine",
+                "c": 2,
+                "r": 1,
+                "title": "/proto-refine",
+                "lines": [
+                  "only writer of READY",
+                  "the engineer says go"
+                ],
+                "state": "built",
+                "link": "statemachine"
+              },
+              {
+                "id": "exec",
+                "c": 1,
+                "r": 1,
+                "title": "/proto-execute",
+                "lines": [
+                  "proto-worker, sonnet",
+                  "code and tests, step by step"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "rev",
+                "c": 0,
+                "r": 1,
+                "title": "/proto-review",
+                "lines": [
+                  "haiku per dimension",
+                  "verdict in code"
+                ],
+                "state": "built",
+                "link": "reviewc"
+              },
+              {
+                "id": "doc",
+                "c": 1,
+                "r": 2,
+                "kind": "store",
+                "title": "Plan doc",
+                "lines": [
+                  "the only thing passed",
+                  "between phases"
+                ],
+                "state": "built",
+                "link": "statemachine"
+              }
+            ],
+            "edges": [
+              {
+                "from": "scope",
+                "to": "design",
+                "label": "DESIGN.md"
+              },
+              {
+                "from": "design",
+                "to": "plan",
+                "label": "design spec"
+              },
+              {
+                "from": "plan",
+                "to": "refine",
+                "label": "PLANNED"
+              },
+              {
+                "from": "refine",
+                "to": "exec",
+                "label": "READY",
+                "fs": "l",
+                "ts": "r"
+              },
+              {
+                "from": "exec",
+                "to": "rev",
+                "label": "diff, fixes",
+                "both": true,
+                "fs": "l",
+                "ts": "r"
+              },
+              {
+                "from": "exec",
+                "to": "doc",
+                "label": "Status:"
+              }
+            ]
+          },
+          "finding": "Nothing is written to `src/` before a person has read the plan: `READY` has one writer, and it writes only after the engineer says go.",
+          "caption": "`/proto-build` drives the BUILD steps so the engineer does not type each phase. Small requests skip all of this: the routing table in `CLAUDE.md` sends a clear bug or a one-file change straight to an edit.",
+          "tables": [
+            {
+              "head": [
+                "Step",
+                "Runs as",
+                "Writes",
+                "Human seat",
+                "When it cannot go on"
+              ],
+              "rows": [
+                [
+                  "`/proto-scope`",
+                  "Inline; it is a conversation",
+                  "`docs/DESIGN.md`, or a Project Profile at `discovery` depth",
+                  "The goal",
+                  "Asks; it does not guess the problem"
+                ],
+                [
+                  "`/proto-design`",
+                  "Inline",
+                  "A five-layer spec, `docs/architecture.spec.json`, the rendered page",
+                  "",
+                  "The renderer exits 1 on a broken link, an unlabelled arrow, a figure with no finding"
+                ],
+                [
+                  "`/proto-research`, `/proto-plan`",
+                  "`proto-worker` on sonnet; `research-scout` on haiku per angle",
+                  "Research notes, the plan doc",
+                  "`Track:` when ambiguous",
+                  "Returns `NEEDS_HUMAN`"
+                ],
+                [
+                  "`/proto-refine`",
+                  "Inline",
+                  "`REFINED`, then `READY`",
+                  "The `READY` gate",
+                  "The plan stays `PLANNED`"
+                ],
+                [
+                  "`/proto-execute`",
+                  "`proto-worker` on sonnet",
+                  "Code, tests, `IN_PROGRESS` then `EXECUTED`",
+                  "",
+                  "Returns `NEEDS_HUMAN`; the transition hook blocks a false `From:`"
+                ],
+                [
+                  "`/proto-review`",
+                  "`review` on haiku, one per active dimension; `wander` asks questions",
+                  "A report under `.claude/docs/reviews/`",
+                  "The commit",
+                  "A reporter that does not load is an error, not an empty result"
+                ]
+              ]
+            },
+            {
+              "title": "Beside the path",
+              "head": [
+                "Skill",
+                "What it is for",
+                "Touches `Status:`"
+              ],
+              "rows": [
+                [
+                  "`/new`",
+                  "Decides where work lives: a run under `runs/ai` or `runs/ml`, or a standalone repo rendered from the template",
+                  "No"
+                ],
+                [
+                  "`/spike`",
+                  "An afternoon thesis on a `spike/*` branch: no plan doc, one light review at the end",
+                  "No"
+                ],
+                [
+                  "`/assumption-audit`, `/review-defense`, `/fog`",
+                  "Find the guesses in a plan, attack it, ask how it behaves when it does not know",
+                  "No; they write to `.claude/docs/decisions/`"
+                ],
+                [
+                  "`/proto-harden`",
+                  "Bring a run to demo state: seams, runnable demo, safe service surface, falsifiable eval",
+                  "No"
+                ],
+                [
+                  "`/ml-transform`, `/ml-select`, `/new-agent`, `/mcp-builder`, `/template-update`, `/skill-creator`",
+                  "Tools a phase calls when the work needs them",
+                  "No"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "datamodel",
+          "num": "04",
+          "title": "What is stored, and who writes it",
+          "tag": "DATA",
+          "toc": "Every store, its one writer and the rule it holds",
+          "claim": "All state is files in the repo. Each store has one writer, and the two that carry decisions are checked by hooks.",
+          "tables": [
+            {
+              "head": [
+                "Store",
+                "Writer",
+                "Holds",
+                "Rule held whatever the writer does"
+              ],
+              "rows": [
+                [
+                  "`.claude/docs/plans/*.md`",
+                  "`/proto-plan`; `/proto-refine` for `REFINED` and `READY`",
+                  "One work item: header, steps, measured results, `Not verified`",
+                  "`Status:` moves along legal edges only; a new doc carries no `From:`; `Describes:` is required"
+                ],
+                [
+                  "`.claude/docs/decisions/`",
+                  "The CROSS skills",
+                  "Decision records with the user's words quoted and dated",
+                  "Shape in `decision-record-shape.md`; prose only"
+                ],
+                [
+                  "`.claude/docs/reviews/`, `research/`",
+                  "`/proto-review`, `research-scout`",
+                  "Reports",
+                  "None"
+                ],
+                [
+                  "`.claude/notes/handover.md`",
+                  "The session, at its end",
+                  "Where work stopped",
+                  "One file, overwritten; git-ignored"
+                ],
+                [
+                  "`<run>/docs/`",
+                  "`/proto-scope`, `/proto-design`",
+                  "`DESIGN.md`, `architecture.spec.json`, `architecture.html`",
+                  "The page is generated; the renderer's checks are listed in `design-views.md`"
+                ],
+                [
+                  "`runs/_index/*.json`",
+                  "`experiments.record`",
+                  "One record per training execution, with provenance and a fingerprint",
+                  "A field that does not apply is `NotApplicable`, never empty"
+                ],
+                [
+                  "`<run_dir>/checkpoints.sqlite`",
+                  "The prototyper's checkpointer",
+                  "Graph state after every node",
+                  "A killed run resumes from the last node"
+                ],
+                [
+                  "`.claude/specs/*.md`",
+                  "The engineer",
+                  "The conventions every design is read against",
+                  "Edited here only; other repos read them through symlinks"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "trust",
+          "num": "05",
+          "title": "Who may do what",
+          "tag": "TRUST",
+          "toc": "One row per principal, the model included",
+          "claim": "Six principals. Only the engineer can commit, push or move a plan to `READY`; the agents that judge cannot edit.",
+          "tables": [
+            {
+              "head": [
+                "Principal",
+                "May submit",
+                "May read",
+                "May change",
+                "Can cause"
+              ],
+              "rows": [
+                [
+                  "Engineer",
+                  "Anything",
+                  "Everything",
+                  "Everything",
+                  "A commit, a push, a live model run that costs money"
+                ],
+                [
+                  "Session model",
+                  "Tool calls",
+                  "The working tree",
+                  "Files, through `Edit` and `Write`; staged changes",
+                  "Worker dispatches. Not a commit: `git commit` and `git push` are denied in the engineer's settings"
+                ],
+                [
+                  "`proto-worker` (sonnet)",
+                  "One phase per dispatch",
+                  "The tree, the web",
+                  "Files in the tree",
+                  "A `Status:` move its phase owns. Never asks the user: returns `NEEDS_HUMAN`"
+                ],
+                [
+                  "`review`, `wander`, `fog-advisor` (haiku)",
+                  "Findings or questions",
+                  "The files they are given",
+                  "Nothing: no `Edit` or `Write` tool",
+                  "A finding that the engine may reject"
+                ],
+                [
+                  "`research-scout` (haiku)",
+                  "One findings report",
+                  "The tree, the web",
+                  "One report file",
+                  "Nothing else"
+                ],
+                [
+                  "Hooks",
+                  "Allow or block on a tool call",
+                  "The call and the file on disk",
+                  "Nothing",
+                  "A blocked write"
+                ]
+              ]
+            },
+            {
+              "title": "Code decides, the model decides",
+              "head": [
+                "Question",
+                "Decided by",
+                "Where"
+              ],
+              "rows": [
+                [
+                  "Is this `Status:` move legal?",
+                  "Code",
+                  "`plan_status_validate.sh`, `plan_transition_validate.sh`"
+                ],
+                [
+                  "Is this finding well formed?",
+                  "Code",
+                  "`review validate-finding`"
+                ],
+                [
+                  "Which review dimensions are active for these paths?",
+                  "Code",
+                  "`review detect-signals`"
+                ],
+                [
+                  "Does the change merge?",
+                  "Code",
+                  "`review verdict`, five rungs, first match wins"
+                ],
+                [
+                  "Which specs does this design need?",
+                  "Code",
+                  "`src/prototyper/router.py`"
+                ],
+                [
+                  "What does the design say, what does the code do?",
+                  "Model",
+                  "The skills and workers"
+                ],
+                [
+                  "Is the goal right, is the plan ready?",
+                  "Person",
+                  "The four seats"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "failure",
+          "num": "06",
+          "title": "Failure by dependency",
+          "tag": "FAILURE",
+          "toc": "What happens today when each thing fails, and the gap",
+          "claim": "Seven dependencies. Five fail closed. The hooks fail open when the session is opened in the wrong directory, and that is the failure that costs most.",
+          "tables": [
+            {
+              "head": [
+                "What fails",
+                "What happens today",
+                "Gap or decision"
+              ],
+              "rows": [
+                [
+                  "Session rooted outside `galactus/`",
+                  "Hooks resolve to a path that does not exist and none fire. Fails open, silently",
+                  "Stated in `CLAUDE.md`; nothing detects it"
+                ],
+                [
+                  "A guard hook is not registered",
+                  "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are files in `.claude/hooks/` that the repo's `settings.json` does not name. On a clone they do nothing",
+                  "[q3](#q3)"
+                ],
+                [
+                  "A worker cannot finish its phase",
+                  "Returns `NEEDS_HUMAN` with the question; the plan keeps its state. Fails closed",
+                  ""
+                ],
+                [
+                  "A review reporter does not load",
+                  "`review resolve-capability` exits 1, kept apart from a reporter that ran and found nothing",
+                  ""
+                ],
+                [
+                  "A changed file carries text aimed at the reviewer",
+                  "`detect-signals` returns injection hits and rung 0 of the verdict uses them",
+                  "Pattern matching; not measured against a corpus"
+                ],
+                [
+                  "The template cannot render a component",
+                  "The prototyper writes a gap report and exits 3",
+                  ""
+                ],
+                [
+                  "A new test directory is not in `testpaths`",
+                  "pytest collects zero tests there and reports success. Fails open",
+                  "Rule in `CLAUDE.md`; no check"
+                ],
+                [
+                  "Usage quota runs out mid-dispatch",
+                  "Surfaces as `error_max_turns` or an empty result, which reads like an agent failure",
+                  "Noted in the template's shell rules; not detected"
+                ]
+              ]
+            },
+            {
+              "title": "Rules between the parts",
+              "head": [
+                "Rule",
+                "State",
+                "Held by"
+              ],
+              "rows": [
+                [
+                  "A phase reads the plan doc and nothing else from the phase before it",
+                  "@built",
+                  "Each `proto-*` skill; prose"
+                ],
+                [
+                  "A plan is `READY` before any code is written",
+                  "@built",
+                  "`plan_status_validate.sh` legal-edge table; `/proto-refine` is the one writer"
+                ],
+                [
+                  "The declared `From:` matches the state on disk",
+                  "@built",
+                  "`plan_transition_validate.sh`, with tests in `.claude/hooks/tests/`"
+                ],
+                [
+                  "CROSS skills never move `Status:`",
+                  "@built",
+                  "Prose in each skill"
+                ],
+                [
+                  "A shared skill or hook exists once",
+                  "@built",
+                  "Symlinks from `template/.claude/`; `make test` validates the paths"
+                ],
+                [
+                  "A component the template already has is rendered, not rewritten",
+                  "@planned:q1",
+                  "Nothing yet"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "components",
+      "label": "Components",
+      "mark": "C3",
+      "plates": [
+        {
+          "id": "statemachine",
+          "num": "07",
+          "title": "The plan state machine",
+          "tag": "C3 · BUILT",
+          "toc": "Eight states, who writes each, what the hooks refuse",
+          "claim": "A plan doc moves through eight states in one direction. The move that matters, to `READY`, belongs to one skill and one person.",
+          "figure": {
+            "aria": "Plan states: RESEARCH, RESEARCHED, PLANNED and REFINED on the top row; READY, IN_PROGRESS, EXECUTED and COMPLETE on the bottom row, right to left.",
+            "cols": 4,
+            "gap": 110,
+            "rowgap": 80,
+            "nodes": [
+              {
+                "id": "s1",
+                "c": 0,
+                "r": 0,
+                "title": "RESEARCH",
+                "lines": [
+                  "a new plan doc",
+                  "no From:"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s2",
+                "c": 1,
+                "r": 0,
+                "title": "RESEARCHED",
+                "lines": [
+                  "notes linked"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s3",
+                "c": 2,
+                "r": 0,
+                "title": "PLANNED",
+                "lines": [
+                  "steps, test plan,",
+                  "done target"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s4",
+                "c": 3,
+                "r": 0,
+                "title": "REFINED",
+                "lines": [
+                  "open items answered"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s5",
+                "c": 3,
+                "r": 1,
+                "title": "READY",
+                "lines": [
+                  "the engineer said go"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s6",
+                "c": 2,
+                "r": 1,
+                "title": "IN_PROGRESS",
+                "lines": [
+                  "code being written"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s7",
+                "c": 1,
+                "r": 1,
+                "title": "EXECUTED",
+                "lines": [
+                  "steps done,",
+                  "results measured"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "s8",
+                "c": 0,
+                "r": 1,
+                "title": "COMPLETE",
+                "lines": [
+                  "reviewed",
+                  "Describes: revisited"
+                ],
+                "state": "built"
+              }
+            ],
+            "edges": [
+              {
+                "from": "s1",
+                "to": "s2",
+                "label": "research"
+              },
+              {
+                "from": "s2",
+                "to": "s3",
+                "label": "plan"
+              },
+              {
+                "from": "s3",
+                "to": "s4",
+                "label": "refine"
+              },
+              {
+                "from": "s4",
+                "to": "s5",
+                "label": "the engineer's go"
+              },
+              {
+                "from": "s5",
+                "to": "s6",
+                "label": "execute",
+                "fs": "l",
+                "ts": "r"
+              },
+              {
+                "from": "s6",
+                "to": "s7",
+                "label": "done",
+                "fs": "l",
+                "ts": "r"
+              },
+              {
+                "from": "s7",
+                "to": "s8",
+                "label": "review",
+                "fs": "l",
+                "ts": "r"
+              }
+            ]
+          },
+          "finding": "The header is checked twice: after the write for a legal edge, and before the write for a `From:` that matches what is on disk.",
+          "caption": "A small plan may go `RESEARCH → PLANNED` with a light header. `SUPERSEDED` is reachable from any state. The full edge table is in `plan_status_validate.sh`; this figure draws the forward path only.",
+          "tables": [
+            {
+              "head": [
+                "Part",
+                "What it does",
+                "State"
+              ],
+              "rows": [
+                [
+                  "`plan_status_validate.sh` (PostToolUse)",
+                  "Field presence, the legal-edge table, `Describes:`",
+                  "@built"
+                ],
+                [
+                  "`plan_transition_validate.sh` (PreToolUse)",
+                  "Blocks a `From:` that contradicts the file on disk; skipped on `spike/*` branches",
+                  "@built"
+                ],
+                [
+                  "`/proto-refine`",
+                  "The only writer of `REFINED` and `READY`",
+                  "@built"
+                ],
+                [
+                  "`review derive-phases`",
+                  "Reads a doc and returns the BUILD phases still to run; exits 1 when the doc cannot be routed",
+                  "@built"
+                ],
+                [
+                  "`review transition-metrics`",
+                  "Counts loop-backs from the ledger",
+                  "@built"
+                ]
+              ]
+            }
+          ],
+          "callout": {
+            "text": "A `COMPLETE` plan reads as true forever. `Describes:` (`current`, `partly`, `historical`) is the only guard against a reader building on steps the code no longer follows, and it is set by hand.",
+            "warn": true
+          }
+        },
+        {
+          "id": "reviewc",
+          "num": "08",
+          "title": "Review",
+          "tag": "C3 · BUILT",
+          "toc": "Cheap reporters report; code decides",
+          "claim": "A review is several small read-only agents, one per dimension, whose findings pass a schema check before a pure function turns them into a merge decision.",
+          "figure": {
+            "aria": "Review: the diff, signal detection, reporters, finding validation and the verdict in one row, with wander below the reporters.",
+            "cols": 5,
+            "gap": 80,
+            "rowgap": 70,
+            "nodes": [
+              {
+                "id": "diff",
+                "c": 0,
+                "r": 0,
+                "kind": "store",
+                "title": "The diff",
+                "lines": [
+                  "changed paths",
+                  "the plan doc"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "sig",
+                "c": 1,
+                "r": 0,
+                "title": "detect-signals",
+                "lines": [
+                  "active dimensions",
+                  "injection hits"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "rep",
+                "c": 2,
+                "r": 0,
+                "title": "review agents",
+                "lines": [
+                  "haiku, read-only",
+                  "one dimension each"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "val",
+                "c": 3,
+                "r": 0,
+                "title": "validate",
+                "lines": [
+                  "finding schema, evidence",
+                  "exit 1 rejects"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "ver",
+                "c": 4,
+                "r": 0,
+                "title": "verdict",
+                "lines": [
+                  "five rungs",
+                  "first match wins"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "wan",
+                "c": 2,
+                "r": 1,
+                "title": "wander",
+                "lines": [
+                  "3 to 5 questions",
+                  "not findings"
+                ],
+                "state": "built"
+              }
+            ],
+            "edges": [
+              {
+                "from": "diff",
+                "to": "sig",
+                "label": "paths"
+              },
+              {
+                "from": "sig",
+                "to": "rep",
+                "label": "active"
+              },
+              {
+                "from": "rep",
+                "to": "val",
+                "label": "JSON"
+              },
+              {
+                "from": "val",
+                "to": "ver",
+                "label": "kept"
+              },
+              {
+                "from": "sig",
+                "to": "wan",
+                "label": "the same diff",
+                "fs": "b",
+                "ts": "l"
+              }
+            ]
+          },
+          "finding": "No agent decides whether a change merges: the reporters only report, and `compute_verdict` takes the injection hits as a required argument.",
+          "caption": "Dimension files live in `.claude/skills/review-shared/dimensions/` (twelve files on the date above). The same engine is the prototyper's design gate.",
+          "tables": [
+            {
+              "head": [
+                "Part",
+                "File",
+                "What it does",
+                "State"
+              ],
+              "rows": [
+                [
+                  "Signals",
+                  "`review/signals.py`",
+                  "Maps changed paths to dimensions; flags text aimed at the reviewer",
+                  "@built"
+                ],
+                [
+                  "Finding schema",
+                  "`review/models.py`, `review/validate.py`",
+                  "Rejects a finding without evidence or with an unknown field",
+                  "@built"
+                ],
+                [
+                  "Phases",
+                  "`review/phases.py`",
+                  "Track detection and the phases a plan still owes",
+                  "@built"
+                ],
+                [
+                  "Transitions",
+                  "`review/transitions.py`",
+                  "The loop-back count from the ledger",
+                  "@built"
+                ],
+                [
+                  "Verdict",
+                  "`review/verdict.py`",
+                  "Pure function: findings, dispatch log, injection hits, validation failures in; merge decision out",
+                  "@built"
+                ],
+                [
+                  "CLI",
+                  "`review/cli.py`",
+                  "Seven subcommands on `argparse`; exit codes carry routing outcomes",
+                  "@built"
+                ],
+                [
+                  "Limits",
+                  "",
+                  "The check is that a quote exists where the finding says. It does not score the reasoning or what the reporters missed, and the reporters share one model and one brief. A finding with no line is kept and counted apart as unverified",
+                  "@partial:q8 evidence only"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "prototyper",
+          "num": "09",
+          "title": "The prototyper graph",
+          "tag": "C3 · NOT WIRED",
+          "toc": "PRD in, reviewed design and rendered scaffold out, two stops for a person",
+          "claim": "The same design half as FRAME, as a LangGraph program: a PRD file goes in, and requirements, a reviewed five-layer design and a rendered copier scaffold come out, with a person stopping it twice. It has run only with scripted model answers.",
+          "figure": {
+            "aria": "The prototyper graph: intake, route, requirements and the first gate on the top row; track resolution and the checkpoint store on the second; design, review, the second gate and the scaffold on the third, right to left.",
+            "cols": 4,
+            "gap": 110,
+            "rowgap": 70,
+            "nodes": [
+              {
+                "id": "intake",
+                "c": 0,
+                "r": 0,
+                "title": "intake_prd",
+                "lines": [
+                  "reads the PRD file"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "route",
+                "c": 1,
+                "r": 0,
+                "title": "route_track",
+                "lines": [
+                  "AI, ML or hybrid",
+                  "decided in code"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "reqs",
+                "c": 2,
+                "r": 0,
+                "title": "draft_requirements",
+                "lines": [
+                  "technical requirements"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "g1",
+                "c": 3,
+                "r": 0,
+                "kind": "person",
+                "title": "requirements_gate",
+                "lines": [
+                  "interrupt 1",
+                  "approve, revise, stop"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "cp",
+                "c": 0,
+                "r": 1,
+                "kind": "store",
+                "title": "checkpoints.sqlite",
+                "lines": [
+                  "state after every node"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "resolve",
+                "c": 1,
+                "r": 1,
+                "title": "resolve_track",
+                "lines": [
+                  "only when ambiguous"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "dd",
+                "c": 3,
+                "r": 2,
+                "title": "draft_design",
+                "lines": [
+                  "five-layer spec",
+                  "specs picked by router"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "rd",
+                "c": 2,
+                "r": 2,
+                "title": "review_design",
+                "lines": [
+                  "deterministic checks",
+                  "review/ as the gate"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "g2",
+                "c": 1,
+                "r": 2,
+                "kind": "person",
+                "title": "design_gate",
+                "lines": [
+                  "interrupt 2",
+                  "before any scaffold"
+                ],
+                "state": "partial",
+                "link": "q2"
+              },
+              {
+                "id": "sc",
+                "c": 0,
+                "r": 2,
+                "title": "render_scaffold",
+                "lines": [
+                  "copier render",
+                  "or a gap report"
+                ],
+                "state": "partial",
+                "link": "q2"
+              }
+            ],
+            "edges": [
+              {
+                "from": "intake",
+                "to": "route",
+                "label": "PRD"
+              },
+              {
+                "from": "route",
+                "to": "reqs",
+                "label": "track"
+              },
+              {
+                "from": "reqs",
+                "to": "g1",
+                "label": "draft"
+              },
+              {
+                "from": "route",
+                "to": "resolve",
+                "label": "ambiguous"
+              },
+              {
+                "from": "intake",
+                "to": "cp",
+                "label": "checkpoint"
+              },
+              {
+                "from": "g1",
+                "to": "dd",
+                "label": "approved"
+              },
+              {
+                "from": "dd",
+                "to": "rd",
+                "label": "draft, redo",
+                "both": true,
+                "fs": "l",
+                "ts": "r"
+              },
+              {
+                "from": "rd",
+                "to": "g2",
+                "label": "passed",
+                "fs": "l",
+                "ts": "r"
+              },
+              {
+                "from": "g2",
+                "to": "sc",
+                "label": "approved",
+                "fs": "l",
+                "ts": "r"
+              }
+            ]
+          },
+          "finding": "It stops where the skills pipeline starts: it renders a scaffold and writes no implementation code.",
+          "caption": "Not drawn: `resolve_track` returns to `draft_requirements`; either gate can send the work back one node or end the run. Exit codes: 0 complete, 10 paused at a gate, 3 render failed, 4 abandoned, 2 the live guard refused.",
+          "tables": [
+            {
+              "head": [
+                "Part",
+                "File",
+                "What it does",
+                "State"
+              ],
+              "rows": [
+                [
+                  "Graph and checkpointer",
+                  "`graph.py`, `state.py`",
+                  "Nine nodes, four conditional edges, SQLite on `<run_dir>/checkpoints.sqlite`",
+                  "@partial:q2 scripted answers only"
+                ],
+                [
+                  "Nodes",
+                  "`nodes/`",
+                  "Intake, track, requirements, design, review, gates, scaffold",
+                  "@partial:q2 scripted answers only"
+                ],
+                [
+                  "Spec router",
+                  "`router.py`",
+                  "Picks the convention specs a design needs, in code",
+                  "@built"
+                ],
+                [
+                  "Checks and gap map",
+                  "`checks.py`, `gapmap.py`",
+                  "Citations resolve, numbers have a source; what the template cannot render",
+                  "@built"
+                ],
+                [
+                  "Spend",
+                  "`meter.py`, `prices.py`",
+                  "Price estimate before a run; the live guard refuses without approval",
+                  "@built"
+                ],
+                [
+                  "Eval kit",
+                  "`evalkit/`, `baseline.py`, `evals/prototyper/`",
+                  "Seven gold PRDs with labels; a dry-run baseline",
+                  "@partial:q2 no live scores"
+                ]
+              ]
+            }
+          ],
+          "callout": {
+            "text": "The module does not start with `python -m prototyper` from the repo root: `src` is on the path for pytest only. `PYTHONPATH=src uv run python -m prototyper --help` works.",
+            "warn": true
+          }
+        },
+        {
+          "id": "canon",
+          "num": "10",
+          "title": "Canon and template",
+          "tag": "C3 · BUILT",
+          "toc": "One copy of every skill, spec and hook; the template ships it",
+          "claim": "A skill, spec or hook is written once, under `.claude/`. The template points at it with a symlink and copier turns the link into a real file in the generated project.",
+          "figure": {
+            "aria": "Canon and template: the root .claude directory, the template's symlinks, copier and the generated project in one row, with the user-level refs below the canon.",
+            "cols": 4,
+            "gap": 120,
+            "rowgap": 70,
+            "nodes": [
+              {
+                "id": "root",
+                "c": 0,
+                "r": 0,
+                "title": ".claude/",
+                "lines": [
+                  "skills, specs, hooks",
+                  "edited here only"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "tlink",
+                "c": 1,
+                "r": 0,
+                "title": "template/.claude/",
+                "lines": [
+                  "symlinks to the root",
+                  ".jinja only for a path"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "cop",
+                "c": 2,
+                "r": 0,
+                "title": "copier",
+                "lines": [
+                  "copier.yaml answers",
+                  "follows symlinks"
+                ],
+                "state": "built"
+              },
+              {
+                "id": "gen",
+                "c": 3,
+                "r": 0,
+                "kind": "ext",
+                "title": "Generated project",
+                "lines": [
+                  "real files",
+                  "its own CLAUDE.md"
+                ]
+              },
+              {
+                "id": "refs",
+                "c": 0,
+                "r": 1,
+                "kind": "ext",
+                "title": "~/.claude/refs",
+                "lines": [
+                  "symlinks into specs/",
+                  "read by other repos"
+                ]
+              }
+            ],
+            "edges": [
+              {
+                "from": "tlink",
+                "to": "root",
+                "label": "symlink"
+              },
+              {
+                "from": "tlink",
+                "to": "cop",
+                "label": "render"
+              },
+              {
+                "from": "cop",
+                "to": "gen",
+                "label": "copy"
+              },
+              {
+                "from": "refs",
+                "to": "root",
+                "label": "symlink"
+              }
+            ]
+          },
+          "finding": "There is no second copy to drift: replacing a template symlink with a file is the one edit that breaks this.",
+          "caption": "`make test` validates template paths and the catalog; `make lint-render` and `test-render.yml` render the template and test the result.",
+          "tables": [
+            {
+              "head": [
+                "Part",
+                "Path",
+                "What it does",
+                "State"
+              ],
+              "rows": [
+                [
+                  "Questions",
+                  "`copier.yaml`",
+                  "Language, agent framework, components, cloud",
+                  "@built"
+                ],
+                [
+                  "Tree",
+                  "`template/`",
+                  "Jinja files, `_scaffold/`, `llm_kit/`, `mcp_servers/`, lifecycle docs",
+                  "@built"
+                ],
+                [
+                  "Checks",
+                  "`tools/template/`, `Makefile`",
+                  "`validate_paths.py`, `check-versions.sh`, `preview_defaults.py`",
+                  "@built"
+                ],
+                [
+                  "Shipped skills",
+                  "`template/.claude/skills/`",
+                  "The shared skills, plus `proto-design` since 2026-12-10",
+                  "@partial:q6 its agent specs do not ship"
+                ],
+                [
+                  "Reuse in BUILD",
+                  "",
+                  "A design manifest that classes each component render, adapt or write",
+                  "@planned:q1"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "hooks",
+          "num": "11",
+          "title": "Enforcement",
+          "tag": "C3",
+          "toc": "Each hook, the event it answers and whether the repo registers it",
+          "claim": "Seven hooks are registered in the repo's settings and three guards are not. Two of the ten have tests.",
+          "tables": [
+            {
+              "head": [
+                "Hook",
+                "Event",
+                "What it does",
+                "Registered in the repo",
+                "State"
+              ],
+              "rows": [
+                [
+                  "`plan_transition_validate.sh`",
+                  "PreToolUse, Write or Edit",
+                  "Blocks a false `From:`",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`plan_status_validate.sh`",
+                  "PostToolUse, Write or Edit",
+                  "Plan header fields and legal edges",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`docs_hygiene.sh`",
+                  "PostToolUse, Write or Edit",
+                  "Doc rules on files under `.claude/docs/`",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`docs_drift_warn.sh`",
+                  "PostToolUse, Write or Edit",
+                  "Warns when code changes under a doc that describes it",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`function_complexity_warning.sh`",
+                  "PostToolUse, Write or Edit",
+                  "Warns on a long or deeply nested function",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`todo_write_nudge.sh`",
+                  "PostToolUse, Bash",
+                  "Nudges toward a task list on long work",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`task_complete_check.sh`",
+                  "Stop",
+                  "Checks before the session reports done",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`pip_guard.sh`",
+                  "",
+                  "Blocks `pip install`",
+                  "No",
+                  "@partial:q3 file exists, not registered here"
+                ],
+                [
+                  "`secrets_scan.sh`",
+                  "",
+                  "Scans a write for secrets",
+                  "No",
+                  "@partial:q3 file exists, not registered here"
+                ],
+                [
+                  "`destructive_cmd_guard.sh`",
+                  "",
+                  "Blocks destructive shell commands",
+                  "No",
+                  "@partial:q3 file exists, not registered here"
+                ]
+              ]
+            }
+          ],
+          "callout": {
+            "text": "Hooks are registered as `$CLAUDE_PROJECT_DIR/.claude/hooks/<name>`. A session opened one directory up resolves that to a path that does not exist, and no hook fires.",
+            "warn": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "label": "Code",
+      "mark": "C4",
+      "plates": [
+        {
+          "id": "codemap",
+          "num": "12",
+          "title": "Code map",
+          "tag": "C4 · COMPUTED",
+          "toc": "The two agent packages file by file, the rest by directory",
+          "claim": "Python lives in five places at the top level, and no test holds an import rule between them.",
+          "prose": [
+            "This table is computed from the source when the page is rendered. The prototyper and the review engine are read file by file; `experiments/`, `ml/` and `tools/` are counted by directory. Runs are not on this plate: each run has its own page under its `docs/`.",
+            "Import rule: not enforced. By convention `review/` imports nothing else in the repo, `src/prototyper/` may import `review/`, and runs may import `ml/`, `experiments/` and `runs/_shared/`. The layer column shows what the code does today."
+          ],
+          "inventory": {
+            "src": [
+              "../src/prototyper",
+              "../review",
+              "../experiments",
+              "../ml",
+              "../tools"
+            ],
+            "tests": [
+              "../tests",
+              "../review/tests",
+              "../experiments/tests"
+            ],
+            "mode": "both",
+            "include": [
+              "src/prototyper",
+              "review"
+            ],
+            "rollup": 1,
+            "rollup_purpose": {
+              "experiments": "Run record shape, provenance, fingerprint; writes `runs/_index/`",
+              "ml": "Shared ML toolkit: ingest, features, clustering, comparison, evaluation, monitoring, API",
+              "tools": "Template validation scripts used by `make` and CI",
+              "src": "The LangGraph prototyper",
+              "review": "The deterministic review engine"
+            }
+          },
+          "tables": [
+            {
+              "title": "The top level",
+              "head": [
+                "Path",
+                "Holds",
+                "Tracked"
+              ],
+              "rows": [
+                [
+                  "`README.md`, `CLAUDE.md`",
+                  "What the repo is; the rules and the routing table",
+                  "Yes"
+                ],
+                [
+                  "`docs/`",
+                  "This design: `DESIGN.md`, `architecture.spec.json`, `architecture.html`",
+                  "Yes"
+                ],
+                [
+                  "`.claude/`",
+                  "The agent: `skills/`, `agents/`, `specs/`, `hooks/`, `settings.json`, and its working docs under `docs/`",
+                  "Yes; `notes/` is ignored"
+                ],
+                [
+                  "`src/prototyper/`",
+                  "The LangGraph agent",
+                  "Yes"
+                ],
+                [
+                  "`review/`, `experiments/`, `ml/`",
+                  "The review engine, the run-record library, the ML toolkit",
+                  "Yes"
+                ],
+                [
+                  "`template/`, `copier.yaml`, `versions.toml`, `tools/template/`",
+                  "The project template and its checks",
+                  "Yes"
+                ],
+                [
+                  "`runs/ai/`, `runs/ml/`",
+                  "Working systems built with the pipeline, each with `src/`, `tests/`, `evals/`, `docs/`",
+                  "Yes"
+                ],
+                [
+                  "`runs/_index/`, `runs/_shared/`",
+                  "Run records; code shared between runs",
+                  "Yes"
+                ],
+                [
+                  "`evals/`, `tests/`",
+                  "Evals and tests for the agent itself, not for a run",
+                  "Yes"
+                ],
+                [
+                  "`DESIGN-PROCESS.md`, `TEMPLATE.md`",
+                  "How the repo is built, layer by layer; the template's manual",
+                  "Yes; see [q5](#q5)"
+                ],
+                [
+                  "`designs/`, `worktrees/`, `ontosmith/`",
+                  "Private decks, git worktrees, a vendored study",
+                  "No, git-ignored"
+                ]
+              ]
+            },
+            {
+              "title": "Where a new file goes",
+              "head": [
+                "Adding",
+                "Goes in",
+                "And then"
+              ],
+              "rows": [
+                [
+                  "A new system to build",
+                  "`runs/ai/<name>/` or `runs/ml/<name>/`, or its own repo: `/new` decides",
+                  "Add its `tests/` to `testpaths` in `pyproject.toml`, or pytest collects nothing"
+                ],
+                [
+                  "A run's design and page",
+                  "`runs/<kind>/<name>/docs/`",
+                  "Render the page; never edit the HTML"
+                ],
+                [
+                  "A run's README",
+                  "`runs/<kind>/<name>/README.md`",
+                  "One line in the root README's runs table"
+                ],
+                [
+                  "A convention every design is read against",
+                  "`.claude/specs/`",
+                  "Index it in `agent-architecture.md` or `specs/README.md`"
+                ],
+                [
+                  "A skill, an agent, a hook",
+                  "`.claude/skills/<name>/SKILL.md`, `.claude/agents/`, `.claude/hooks/`",
+                  "Symlink it from `template/.claude/` if projects need it; register a hook in `settings.json`"
+                ],
+                [
+                  "A plan, a decision, a review report",
+                  "`.claude/docs/plans/`, `decisions/`, `reviews/`",
+                  "The hooks check the plan header"
+                ],
+                [
+                  "Code the agent itself runs",
+                  "`src/prototyper/`, `review/`",
+                  "Tests under `tests/prototyper/`, `review/tests/`"
+                ],
+                [
+                  "A design of galactus itself",
+                  "`docs/`",
+                  "Not `.claude/docs/`, which is the pipeline's working directory"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roadmap",
+      "label": "Roadmap",
+      "mark": "Δ",
+      "plates": [
+        {
+          "id": "queue",
+          "num": "13",
+          "title": "Build queue",
+          "tag": "Δ",
+          "toc": "Twelve rows in priority order: prove the output, then tighten assurance, then build more",
+          "claim": "Twelve rows, in priority order; the P number is a name, not a rank. Proving that the output is correct comes before more orchestration. Only [P9](#q9) is built.",
+          "tables": [
+            {
+              "head": [
+                "Id",
+                "Today",
+                "The change",
+                "The cost",
+                "State"
+              ],
+              "rows": [
+                {
+                  "id": "q8",
+                  "cells": [
+                    "P8",
+                    "Nothing shows that what galactus builds is correct. The one eval (`evals/prototyping`, 2026-11-04) scores plan documents, on eight cases, with judges marked experimental",
+                    "A benchmark of 10 to 15 specs. Each has acceptance tests the builder never sees and defects seeded for the reviewers. Every run records model calls, tokens, cost, time and human interventions, and an unaided session builds the same specs. It reports acceptance pass rate, defects that escaped review, interventions, and cost and time per accepted build; the seeded defects also compare all reporters, one reporter and a human sample",
+                    "The largest item here: the tasks and hidden tests have to be written, and both arms spend on models. Needs a plan doc and the engineer's goal",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q7",
+                  "cells": [
+                    "P7",
+                    "No number exists for what a build costs: tokens, worker turns, or time from idea to `COMPLETE`",
+                    "The first slice of [P8](#q8) and step 1 of the scaffold plan: `tools/template/reuse_report.py` over past runs gives tokens, worker turns and files written per build",
+                    "Small; it is a read of files that exist",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q9",
+                  "cells": [
+                    "P9",
+                    "A finding whose location has no start line still passes `_check_quoted_span`, because a missing file has no line to cite. It no longer passes silently",
+                    "Done 2026-12-10: `review.cli verdict` returns an `evidence` count (anchored, unanchored, the unanchored ids), `validate-finding` returns the anchor state, and `/proto-review` lists unanchored findings as unverified. The merge decision is unchanged",
+                    "Three tests. Rejecting was the alternative; it loses findings about a missing file or a whole module",
+                    "@built"
+                  ]
+                },
+                {
+                  "id": "q3",
+                  "cells": [
+                    "P3",
+                    "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are not named in the repo's `settings.json`; `CLAUDE.md` says `pip_guard` enforces the uv rule",
+                    "Register the three in `.claude/settings.json`, with a test each",
+                    "Small; a false block on a legitimate command is the risk",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q10",
+                  "cells": [
+                    "P10",
+                    "A plan carries steps and a done target. No requirement has an id, so nothing links a requirement to the step, the test and the finding that cover it. `compute_verdict` takes findings; a test run is not one of its inputs",
+                    "Requirement ids in `DESIGN.md`, carried into plan steps and test names; a check that fails when a requirement has no test; tests, types and lint run as their own gate before the reporters, and their result is an input to the verdict",
+                    "A change to the design doc and the plan header; every existing plan predates it",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q11",
+                  "cells": [
+                    "P11",
+                    "Docs end with a `Not verified` list written by hand. The commit seat sees the verdict and the findings, not what went unreviewed",
+                    "A generated report before the commit: each claim marked verified, supported, hypothesis, unknown or blocked, with the files and requirements no reporter read",
+                    "Needs [P10](#q10) for the list of claims",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q12",
+                  "cells": [
+                    "P12",
+                    "`test-render.yml` renders Python, TypeScript and mixed projects and runs `copier update`. No job was found that runs a rendered project with this repository absent",
+                    "A CI job that renders into a clean directory with no path back here, then runs that project's hooks and tests",
+                    "Small; CI minutes",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q1",
+                  "cells": [
+                    "P1",
+                    "BUILD writes every file of a run from nothing; the template is rendered only by `/new` and the prototyper",
+                    "A design manifest classes each component render, adapt or write, per file; a scaffold command renders what the template has and writes a lock; plan and execute start from the lock, and a hook holds workers to the named seams. Plan: `.claude/docs/plans/2026-12-10-design-to-scaffold-build.md`, `RESEARCH`",
+                    "Eight plan steps with a stop after each of four; two new hooks; a second build of one run for a controlled comparison. No new agent or phase. Open questions wait on the engineer",
+                    "@planned"
+                  ]
+                },
+                {
+                  "id": "q2",
+                  "cells": [
+                    "P2",
+                    "The prototyper has run with scripted answers only",
+                    "One priced live run on the gold PRDs, scored against `evals/prototyper/labels.json`",
+                    "Model spend, estimated by `meter.py` before the run; needs approval",
+                    "@planned"
+                  ]
+                },
+                {
+                  "id": "q6",
+                  "cells": [
+                    "P6",
+                    "`proto-design` ships in the template; the `agent-*.md` specs its interview cites do not",
+                    "Ship the agent specs, or make the skill degrade when they are absent",
+                    "Open question 5 in the scaffold plan",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q4",
+                  "cells": [
+                    "P4",
+                    "Python packages sit at `src/prototyper/`, `review/`, `experiments/`, `ml/` and `tools/`; `src/` holds one of five",
+                    "Either move all four under `src/`, or move `prototyper/` to the top level and delete `src/`. One rule, and a test that holds the import direction",
+                    "Every import, `pythonpath`, `testpaths`, the ruff per-file rules and CI paths change in one commit",
+                    "@gap"
+                  ]
+                },
+                {
+                  "id": "q5",
+                  "cells": [
+                    "P5",
+                    "`DESIGN-PROCESS.md` and `TEMPLATE.md` sit at the root; the first carries counts of hooks, skills, specs and agents that no longer match the tree and says there is no CI. Three product designs sit in `.claude/docs/` as `DESIGN-*.md`",
+                    "Move the two into `docs/`, replace the counts with pointers to the tree, move `DESIGN-prototyping-agent.md` beside the code it describes",
+                    "Links in six live docs; inbound links from other repos are unknown",
+                    "@gap"
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "Claims checked and not adopted",
+              "head": [
+                "Claim",
+                "Outcome"
+              ],
+              "rows": [
+                [
+                  "The prototyper should replace the `/proto-*` skills",
+                  "Declined in its design (2026-11-10): it covers the design half and writes no implementation code"
+                ],
+                [
+                  "`review/`, `ml/` and `experiments/` should move under `src/`",
+                  "Tried on 2026-11-10; the half-finished move broke imports and was reverted. Deferred to its own step with a test gate: [q4](#q4)"
+                ],
+                [
+                  "Every `/proto-*` skill should ship in the template",
+                  "Not adopted; `proto-design` is the one exception, by the engineer's decision of 2026-12-10"
+                ],
+                [
+                  "More pipeline before the output is measured (external review, 2026-12-10)",
+                  "Adopted as the order of this queue: [P8](#q8) and the assurance rows sit above scaffold reuse ([P1](#q1)). The engineer confirmed the order on 2026-12-10"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "decisions",
+          "num": "14",
+          "title": "Decisions",
+          "tag": "ADR",
+          "toc": "Seven decisions with their cost and what reopens them",
+          "claim": "Seven decisions. Each names what it costs and what would reopen it.",
+          "tables": [
+            {
+              "head": [
+                "Id",
+                "Decision",
+                "Why",
+                "Cost",
+                "Reopens when"
+              ],
+              "rows": [
+                [
+                  "D1",
+                  "The agent is skills in a Claude Code session, not a hosted service",
+                  "The engineer is already in the session with the code open; nothing to deploy or secure",
+                  "One user, one machine; hooks depend on where the session is rooted",
+                  "A second person needs to run it"
+                ],
+                [
+                  "D2",
+                  "The plan doc is the only thing passed between phases",
+                  "A worker starts with no context; a file is the cheapest thing to hand it and the easiest to audit",
+                  "Everything a phase needs must be written down, so plans are long",
+                  "Phases need more than a doc can carry"
+                ],
+                [
+                  "D3",
+                  "Bounded work runs on sonnet and haiku workers; the session holds summaries",
+                  "Reading and writing are the bulk of the tokens and do not need the largest model",
+                  "A worker's mistake arrives as a confident summary; detail is lost at each handoff",
+                  "Review findings trace back to lost detail"
+                ],
+                [
+                  "D4",
+                  "The merge verdict is computed, never judged",
+                  "The same findings must give the same decision",
+                  "A rule the ladder does not hold cannot be argued for; it has to be coded",
+                  "The ladder blocks changes a person would pass"
+                ],
+                [
+                  "D5",
+                  "One canon, shipped to the template by symlink",
+                  "Two copies drift",
+                  "Symlinks are easy to replace by accident; Windows checkouts are untested",
+                  "Someone needs a project-specific version of a shared skill"
+                ],
+                [
+                  "D6",
+                  "Prototypes live in this repo under `runs/` until they earn their own",
+                  "A run can use the toolkit, the hooks and CI on day one",
+                  "One test suite for everything; a repo that reads as several projects",
+                  "A run gets users, or its dependencies conflict"
+                ],
+                [
+                  "D7",
+                  "The prototyper stays dry-run until a priced live run is approved",
+                  "An unmetered agent loop is a bill",
+                  "Its quality is unknown",
+                  "The engineer approves the estimate"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "coverage",
+          "num": "15",
+          "title": "What it promises, and the evidence",
+          "tag": "COVERAGE",
+          "toc": "Each promise, where it is met, what shows it holds",
+          "claim": "Ten promises. Four are held by code, four in part, and two, that what it builds is correct and that it saves money, by nothing yet.",
+          "tables": [
+            {
+              "head": [
+                "Promise",
+                "Met in",
+                "Evidence",
+                "State"
+              ],
+              "rows": [
+                [
+                  "R0 What it builds meets its requirements",
+                  "",
+                  "No acceptance tests held outside the builder; no benchmark",
+                  "@gap:q8"
+                ],
+                [
+                  "R1 A design exists before code",
+                  "[Main path](#pipeline)",
+                  "Six of nine runs have `docs/DESIGN.md`; two have a rendered page. The three oldest runs predate the rule",
+                  "@partial:q5 three runs have no design doc"
+                ],
+                [
+                  "R2 A person approves the plan",
+                  "[State machine](#statemachine)",
+                  "`plan_status_validate.sh`, `plan_transition_validate.sh` and their tests",
+                  "@built"
+                ],
+                [
+                  "R3 The reviewer cannot edit what it reviews",
+                  "[Trust](#trust)",
+                  "Tool lists in `.claude/agents/review.md`, `wander.md`, `fog-advisor.md`",
+                  "@built"
+                ],
+                [
+                  "R4 The verdict is reproducible",
+                  "[Review](#reviewc)",
+                  "`review/tests/`; `verdict.py` has no I/O",
+                  "@built"
+                ],
+                [
+                  "R5 A generated project carries the same rules",
+                  "[Canon](#canon)",
+                  "`make test`, `test-render.yml`",
+                  "@built"
+                ],
+                [
+                  "R6 Shell and secrets guards are on",
+                  "[Enforcement](#hooks)",
+                  "Files exist; not registered in the repo",
+                  "@partial:q3 not registered here"
+                ],
+                [
+                  "R7 The cheapest route is taken",
+                  "`CLAUDE.md` routing table",
+                  "Prose; agent models are set in frontmatter",
+                  "@partial:q7 not measured"
+                ],
+                [
+                  "R8 It costs less than writing the system unaided",
+                  "",
+                  "No baseline, no comparison",
+                  "@gap:q7"
+                ],
+                [
+                  "R9 A finding's evidence is real",
+                  "[Review](#reviewc)",
+                  "Quoted span matched against the cited lines. A finding with no line is kept, and the verdict output counts it apart as unverified (`anchor_state` in `review/validate.py`)",
+                  "@partial:q8 reasoning not scored"
+                ]
+              ]
+            },
+            {
+              "title": "Targets",
+              "head": [
+                "Quality",
+                "Target",
+                "Measured"
+              ],
+              "rows": [
+                [
+                  "Acceptance pass rate of built systems; defects escaping review",
+                  "Not set",
+                  "Not measured"
+                ],
+                [
+                  "Tests in the repo",
+                  "All pass in CI",
+                  "2,417 collected on 2026-12-10; not run for this page"
+                ],
+                [
+                  "Renderer on this page",
+                  "0 errors, 0 warnings",
+                  "See the render output"
+                ],
+                [
+                  "Tokens or worker turns per build",
+                  "Not set",
+                  "Not measured"
+                ],
+                [
+                  "Prototyper design quality on gold PRDs",
+                  "Not set",
+                  "Dry-run baseline only"
+                ],
+                [
+                  "Plan quality (`evals/prototyping`, 2026-11-04)",
+                  "Not set",
+                  "8 cases, experimental judges: 235 of 282 claims supported (83.3%), 42 ungradable; 287 of 449 numbers unsourced (63.9%); 2.0 extra components per case"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "notverified",
+          "num": "16",
+          "title": "Not verified",
+          "tag": "HONESTY",
+          "toc": "What this page claims that nobody has run or checked",
+          "claim": "Eleven things this page states and nobody has checked.",
+          "tables": [
+            {
+              "head": [
+                "Claim",
+                "Why it is unchecked"
+              ],
+              "rows": [
+                [
+                  "That what the pipeline builds is correct",
+                  "Tests are written inside the build that they check; nothing independent scores the result"
+                ],
+                [
+                  "That review findings are right, or complete",
+                  "The engine checks a finding's shape and its quote. Reasoning and coverage are unscored, and no run has compared the reporters with a single reviewer or a person"
+                ],
+                [
+                  "That a rendered project works without this repository",
+                  "CI renders and updates projects; whether any job runs one in isolation was not established"
+                ],
+                [
+                  "That the pipeline saves money or time",
+                  "Nothing measures it. It is the design's intent, not a result"
+                ],
+                [
+                  "That the three guard hooks are unregistered everywhere",
+                  "Only the repo's `settings.json` and one user-level file were searched; the hooks' own behaviour was not run"
+                ],
+                [
+                  "What each warning hook checks",
+                  "Described from its name and header, not from a run"
+                ],
+                [
+                  "The forward path of the state machine",
+                  "Drawn from `pipeline.md`; the edge table in the hook was not read line by line"
+                ],
+                [
+                  "That agents cannot commit",
+                  "The deny rules are in the engineer's settings, not in this repo"
+                ],
+                [
+                  "The test count",
+                  "Collected, not run, for this page"
+                ],
+                [
+                  "The prototyper's exit codes and gates",
+                  "Read from `cli.py` and `graph.py`; no run was made"
+                ],
+                [
+                  "The page in light mode, and in a browser other than Chrome",
+                  "Not opened"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 
 <!-- 2026-08-14: corrected READY → EXECUTED. The doc's own Step 10 carries an
      execute-time deviation record ("Executed 2026-08-09") and Steps 7/8/9 carry
@@ -932,3 +934,7 @@ Suite: 92 passed (was 88), `ruff` clean.
 
 Resolve SG-001 (a ladder-semantics decision) and IN-001/IN-002 (scope and the
 unconsumed `Track:` field). The doc-drift blockers are already closed.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance, given with these loose ends open: findings SG-001, IN-001, IN-002 and PF-001 unfixed, and spec ambiguity #2 undecided.

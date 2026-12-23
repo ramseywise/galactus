@@ -26,15 +26,15 @@ DATA HANDLING
     distributional detail derived from real records.
 
 RUNNING IT
-    The toolkit lives in `ai-project-template` (branch `AIT-67-ml-workflows-classification`,
-    pinned at commit `0f8b2cf` — see plan F8), and galactus deliberately declares no ML
-    dependencies. This script is run against an external interpreter that has `ml`
-    importable:
+    `ml/` and `experiments/` are first-party packages at the repo root:
 
-        ML_PACKAGE_ROOT=/path/containing/ml python runs/ml/fraud/src/run.py
+        uv run python runs/ml/fraud/src/run.py [--dry-run]
 
-    `ML_PACKAGE_ROOT` is prepended to `sys.path`. Without it the import fails with a
-    message saying so, rather than a bare ImportError.
+    `--dry-run` uses a seeded synthetic frame and, unless `--report` says otherwise, writes
+    the report and run record to a temp directory. `ML_PACKAGE_ROOT` is an optional
+    override that puts another checkout of the toolkit first on `sys.path`.
+
+    A real run writes its `RunRecord` to `runs/_index/`.
 """
 
 from __future__ import annotations
@@ -44,6 +44,8 @@ import json
 import logging
 import os
 import sys
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Relative to this run's own directory, not spelled out from the repo root. The
@@ -56,7 +58,16 @@ DEFAULT_DATA = RUN_ROOT / "data" / "dataset.csv"
 DEFAULT_REPORT = RUN_ROOT / "docs" / "report.html"
 
 # --- toolkit import ---------------------------------------------------------------
-# Done before the `ml.*` imports so the failure is a sentence, not a stack trace.
+# `ml/`, `experiments/` and `runs/` are packages at the repo root, and `pythonpath` in
+# pyproject.toml is pytest-only, so a plain `python run.py` has to add the root itself.
+# The `remove` puts the root first even when it is already present further down:
+# `runs/ml/` has no __init__.py, so if `runs/` precedes the root it satisfies
+# `import ml` as an empty namespace package.
+_ROOT = Path(__file__).resolve().parents[4]
+if str(_ROOT) in sys.path:
+    sys.path.remove(str(_ROOT))
+sys.path.insert(0, str(_ROOT))
+# Optional override: run against another checkout of the toolkit.
 _ml_root = os.environ.get("ML_PACKAGE_ROOT")
 if _ml_root:
     sys.path.insert(0, _ml_root)
@@ -64,18 +75,19 @@ if _ml_root:
 try:
     import numpy as np
     import pandas as pd
+
     from ml.evaluation.splitting import make_splitter
     from ml.workflows.classification import run_classification
+    from runs._shared.parity import persist, record_destination
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
         f"could not import the ML toolkit ({exc}).\n"
-        "The toolkit lives in ai-project-template under\n"
-        "  template/_scaffold/{{ py_project_root }}/{{ ml_source_root }}/\n"
-        "and galactus declares no ML dependencies by design. Point ML_PACKAGE_ROOT at a\n"
-        "directory containing an importable `ml` package, in an environment with\n"
-        "pandas, scikit-learn, catboost and lightgbm installed."
+        "`ml/` and `experiments/` live at the repo root; their libraries are in the `ml`\n"
+        "dependency group. Run `uv sync --group ml`, and unset ML_PACKAGE_ROOT if it\n"
+        "points at a tree that is missing either package."
     ) from exc
 
+from fraud_record import assemble_fraud_record  # noqa: E402
 from report import write_fraud_report  # noqa: E402
 from sufficiency import MIN_POSITIVES_PER_FOLD, assess_sufficiency  # noqa: E402
 
@@ -202,7 +214,7 @@ def summarise(result, verdict, *, out: Path) -> dict:
             "n_splits": result.split_plan.n_splits if result.split_plan else None,
         },
         "skipped": result.skipped,
-        "beats_baseline": result.beats_baseline,
+        "beats_baseline": result.beats_baseline(),
         "models": [],
         "report": str(out),
         "headline_metric": "average_precision",
@@ -289,7 +301,11 @@ def main() -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
+    report_path = args.report
     if args.dry_run:
+        if report_path.resolve() == DEFAULT_REPORT.resolve():
+            # Never overwrite the real report with synthetic output.
+            report_path = Path(tempfile.mkdtemp(prefix="fraud-dry-run-")) / "report.html"
         df = build_synthetic_frame(n_rows=args.n_rows, n_positives=args.n_positives, seed=SEED)
         logger.info("dry-run: synthetic frame %d rows, %d positives", args.n_rows, args.n_positives)
     else:
@@ -325,10 +341,21 @@ def main() -> int:
     # transformer outside its pipeline, every CV score above is inflated.
     result.assert_no_transform_outside_pipeline()
 
-    summary = summarise(result, verdict, out=args.report)
+    summary = summarise(result, verdict, out=report_path)
     write_fraud_report(
-        result, summary, args.report, title="ml/fraud proving run — lebanese-blonde sample"
+        result, summary, report_path, title="ml/fraud proving run — lebanese-blonde sample"
     )
+
+    record = assemble_fraud_record(
+        result, df, seed=SEED, n_splits=args.n_splits, verdict=verdict, dry_run=args.dry_run
+    )
+    target = record_destination(
+        dry_run=args.dry_run,
+        frame_hash=record.data.frame_hash,
+        now=datetime.now(UTC),
+        report_path=report_path,
+    )
+    logger.info("run record: %s", persist(record, dry_run=args.dry_run, target=target))
 
     if args.summary_json:
         args.summary_json.write_text(json.dumps(summary, indent=1, default=str), encoding="utf-8")

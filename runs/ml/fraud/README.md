@@ -88,8 +88,7 @@ data left it via `cp`, nothing was ever written back.
 
 ## Dependency
 
-The ML toolkit lives in `ai-project-template`, not in this repo — galactus declares no ML
-dependencies by design. `src/run.py` imports it via an `ML_PACKAGE_ROOT` environment
-variable, following the pattern established in [`ml-lending/src/run.py`](../lending/src/run.py).
-Pinned at commit `0f8b2cf` on branch `AIT-67-ml-workflows-classification` (unmerged as of
-this writing — see that repo's history for status).
+The ML toolkit is in this repo (`ml/` and `experiments/` at the root), with its
+dependencies in the `ml` group: `uv sync --group ml`. `ML_PACKAGE_ROOT` is optional and
+points at a different checkout of the toolkit. The first run, described above, used
+`ai-project-template` at commit `0f8b2cf`, before the toolkit moved here.

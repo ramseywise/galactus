@@ -49,6 +49,7 @@ class AnthropicProposer:
     """Proposes candidate triples for one page per call."""
 
     name = "anthropic"
+    live = True  # spends money; a build records this so `promote` can require box 5
 
     def __init__(
         self,

@@ -166,6 +166,9 @@ class Usage(_Strict):
     model: str = Field(min_length=1)
     input_tokens: int = Field(ge=0, default=0)
     output_tokens: int = Field(ge=0, default=0)
+    unmetered: bool = False
+    """True when the call spent money the seat cannot count (the provider's usage shape is
+    unverified). Zero tokens here mean "unknown", never "free"."""
 
 
 class Verdict(_Strict):

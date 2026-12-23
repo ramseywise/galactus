@@ -49,6 +49,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import copier_defaults
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -57,29 +59,42 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = REPO_ROOT / "template"
 COPIER_YAML = REPO_ROOT / "copier.yaml"
 
-# Variable defaults used for static path resolution.
-# These mirror the copier.yaml defaults for the "happy path" render.
-# Override-aware: we substitute each variable with its default value so
-# {{ py_project_root }}/{{ ai_source_root }}/... resolves to a real template path.
-VAR_DEFAULTS: dict[str, str] = {
-    "py_project_root": "backend",
-    "ai_source_root": "src",
-    "ml_source_root": "ml",
-    "run_registry_root": "experiments",
-    "eval_root": "evals",
-    "ts_project_root": "my-project",
-    "ts_source_root": "src",
-    "lg_agent_dir": "lg_agent",
-    "adk_agent_dir": "adk_agent",
-    "ts_agent_dir": "chat_agent",
-    "mcp_server_slug": "my-mcp-server",
+# Variable defaults used for static path resolution: each name is substituted with
+# the value Copier resolves for it, so {{ py_project_root }}/{{ ai_source_root }}/...
+# maps to a real template path. The values are derived from copier.yaml by Copier
+# itself (copier_defaults.resolve), not copied here by hand: a hand-copied table had
+# drifted on four names (lg_agent_dir and the three MCP slugs) without any check
+# noticing. If Copier cannot be imported the validator exits non-zero; it does not
+# fall back to a table.
+_NAMES = (
+    "py_project_root",
+    "ai_source_root",
+    "ml_source_root",
+    "run_registry_root",
+    "eval_root",
+    "ts_project_root",
+    "ts_source_root",
+    "lg_agent_dir",
+    "adk_agent_dir",
+    "ts_agent_dir",
+    "mcp_server_slug",
     # py_mcp_server_slug/ts_mcp_server_slug default to mcp_server_slug when the
-    # matching language is chosen, else mcp_server_slug + '__unchosen_*'.
-    # We track both the "chosen" default and the "unchosen" suffix form so
-    # reverse-substitution maps concrete unchosen paths back to the {{ var }} name.
-    "py_mcp_server_slug": "my-mcp-server",
-    "ts_mcp_server_slug": "my-mcp-server__unchosen_ts",
+    # matching language is chosen, else mcp_server_slug + '__unchosen_*'. Python is
+    # the chosen language below, so the ts value carries the suffix.
+    "py_mcp_server_slug",
+    "ts_mcp_server_slug",
+)
+
+# The "happy path" the static checks assume: python backend, LangGraph chat agent,
+# python MCP server, and a project name whose slug is `my-project`.
+HAPPY_PATH_ANSWERS: dict[str, str] = {
+    "project_name": "My Project",
+    "primary_backend_language": "python",
+    "primary_chat_agent": "lg_agent",
+    "mcp_server_language": "python",
 }
+
+VAR_DEFAULTS: dict[str, str] = copier_defaults.resolve(_NAMES, HAPPY_PATH_ANSWERS)
 
 # Staging dirs that are legitimately ephemeral — they exist at render time but
 # are moved/deleted by _tasks, so their absence in a rendered output is expected.

@@ -17,21 +17,27 @@ Gate-1a config (confirmed with the operator):
 
 Still open, and deliberately not defaulted:
 
-    label horizon   `default` has no stated window. BLOCKING for the threshold.
     splitter        gate 1b — needs the EDA answer on recurrence/time structure
     cost ratio      a *direction* was given, not a ratio; see COST_FN/COST_FP
 
+The frame itself (source, licence, horizon, column decisions) is `credit_frame.py`.
+
 Run:  uv run python runs/ml/credit/src/run.py [--models logistic,catboost]
+      --frame standin   the archived 800-row sample; prints only, writes nothing
+      --dry-run         synthetic frame; summary and record go to a temp directory
+
+A real run on the UCI frame writes `docs/summary.json` and one record in `runs/_index/`.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
-
-import pandas as pd
 
 # `pythonpath` in pyproject.toml is pytest-only, so a plain `python run.py` cannot see
 # `ml/` at the repo root. Same convention as the other runs here
@@ -53,36 +59,34 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE in sys.path:
     sys.path.remove(_HERE)
 sys.path.insert(0, str(_ROOT))
+# The sibling `credit_*` modules, appended so nothing here can shadow the root packages.
+sys.path.append(_HERE)
 
-from ml.evaluation.splitting import make_splitter  # noqa: E402
+import credit_synthetic  # noqa: E402
+from credit_frame import (  # noqa: E402
+    DOI,
+    HORIZON,
+    HORIZON_SOURCE,
+    LICENSE,
+    TARGET,
+    load_frame,
+    load_standin,
+    prepare_frame,
+    provenance,
+)
+from credit_record import assemble_credit_record  # noqa: E402
+from credit_summary import summarise  # noqa: E402
+from ml.evaluation.splitting import RANDOM_STATE, make_splitter  # noqa: E402
 from ml.workflows.classification import run_classification  # noqa: E402
+from runs._shared.parity import persist, record_destination  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-8s %(message)s")
 logger = logging.getLogger("credit")
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "uci_default_of_credit_card_clients.csv"
-SEP = ","
-TARGET = "default"
-
-# UCI header is `ID, X1..X23, Y` — renamed at load to match the variables table.
-# The real column names from UCI's variables table, used after renaming.
-UCI_COLUMN_MAP = {
-    "ID": "ID", "X1": "LIMIT_BAL", "X2": "SEX", "X3": "EDUCATION", "X4": "MARRIAGE",
-    "X5": "AGE", "X6": "PAY_0", "X7": "PAY_2", "X8": "PAY_3", "X9": "PAY_4",
-    "X10": "PAY_5", "X11": "PAY_6", "X12": "BILL_AMT1", "X13": "BILL_AMT2",
-    "X14": "BILL_AMT3", "X15": "BILL_AMT4", "X16": "BILL_AMT5", "X17": "BILL_AMT6",
-    "X18": "PAY_AMT1", "X19": "PAY_AMT2", "X20": "PAY_AMT3", "X21": "PAY_AMT4",
-    "X22": "PAY_AMT5", "X23": "PAY_AMT6", "Y": "default",
-}
-
-# Identifier, not a feature. UCI's `ID` is a sequential integer.
-ID_COLS = ["ID"]
-
-# Leakage exclusion list — September 2005 payment/billing columns are the leak
-# candidates against an October label. Authored fresh for UCI's schema.
-LEAKAGE_CANDIDATES = ["BILL_AMT1", "PAY_AMT1", "PAY_0"]
+SUMMARY_PATH = Path(__file__).resolve().parents[1] / "docs" / "summary.json"
 
 MODELS = ["logistic", "random_forest", "catboost"]
+DRY_RUN_MODELS = ["logistic"]
 
 # --- Gate 1b: unresolved, and the run says so ------------------------------
 # The operator flagged that a subject may recur — pay off one loan, then take
@@ -103,54 +107,35 @@ COST_FP: float | None = None
 COST_FN: float | None = None
 
 
-def load(path: Path = DATA) -> pd.DataFrame:
-    """Read the UCI frame, rename columns, drop ID and unlabelled rows.
-
-    The UCI file uses `X1..X23, Y` as headers — renamed to the real names from
-    the variables table so downstream code reads `LIMIT_BAL`, not `X1`.
-    """
-    if not path.exists():
-        raise FileNotFoundError(
-            f"{path} not found — it is gitignored (*.csv). Download from:\n"
-            "  https://archive.ics.uci.edu/static/public/350/data.csv\n"
-            "  and save as runs/ml/credit/data/uci_default_of_credit_card_clients.csv"
-        )
-
-    df = pd.read_csv(path, sep=SEP)
-
-    # Rename UCI's cryptic headers to real column names
-    rename = {k: v for k, v in UCI_COLUMN_MAP.items() if k in df.columns and k != v}
-    if rename:
-        df = df.rename(columns=rename)
-        logger.info("renamed %d UCI columns to real names", len(rename))
-
-    # Drop duplicates (35 known in UCI frame)
-    n_before = len(df)
-    df = df.drop_duplicates(subset=[c for c in df.columns if c not in ID_COLS])
-    n_dupes = n_before - len(df)
-    if n_dupes:
-        logger.info("dropped %d duplicate row(s)", n_dupes)
-
-    labelled = df[~df[TARGET].isna()].copy()
-    dropped = len(df) - len(labelled)
-    if dropped:
-        logger.info("dropped %d unlabelled row(s) of %d", dropped, len(df))
-
-    return labelled.drop(columns=[c for c in ID_COLS if c in labelled.columns])
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv: list[str] | None = None) -> Path | None:
+    """Run the comparison. Returns the record path, or `None` for the stand-in."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--frame", choices=["uci", "standin"], default="uci")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="synthetic UCI-shaped frame, outputs to a temp path"
+    )
     parser.add_argument(
         "--models",
-        default=",".join(MODELS),
-        help=f"comma-separated candidate list (default: {','.join(MODELS)})",
+        default=None,
+        help=f"comma-separated candidate list (default: {','.join(MODELS)}; "
+        f"dry run: {','.join(DRY_RUN_MODELS)})",
     )
     parser.add_argument("--n-splits", type=int, default=5)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.dry_run and args.frame == "standin":
+        parser.error("--dry-run uses the synthetic UCI twin; it cannot be combined with standin")
 
-    df = load()
-    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    if args.dry_run:
+        df = prepare_frame(credit_synthetic.raw_frame(RANDOM_STATE))
+    elif args.frame == "standin":
+        df = load_standin()
+    else:
+        df = load_frame()
+    default_models = DRY_RUN_MODELS if args.dry_run else MODELS
+    models = args.models.split(",") if args.models else default_models
+    models = [m.strip() for m in models if m.strip()]
 
     positives = int(df[TARGET].sum())
     per_fold = positives / args.n_splits
@@ -188,24 +173,52 @@ def main() -> None:
         calibrate=True,
         cost_fp=COST_FP,
         cost_fn=COST_FN,
+        seed=RANDOM_STATE,
     )
+    result.assert_no_transform_outside_pipeline()
 
-    report(result)
+    report(result, frame="synthetic" if args.dry_run else args.frame)
+    if args.frame == "standin":
+        logger.info("stand-in frame: no summary or record written")
+        return None
+
+    summary_path = SUMMARY_PATH
+    frame_block = provenance()
+    if args.dry_run:
+        summary_path = Path(tempfile.mkdtemp(prefix="credit-dry-run-")) / "summary.json"
+        frame_block = {"name": "synthetic"}
+    summary = summarise(result, frame=frame_block, n_positives=positives)
+    summary_path.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+
+    record = assemble_credit_record(
+        result, df, seed=RANDOM_STATE, n_splits=args.n_splits, dry_run=args.dry_run
+    )
+    written = persist(
+        record,
+        dry_run=args.dry_run,
+        target=record_destination(
+            dry_run=args.dry_run,
+            frame_hash=record.data.frame_hash,
+            now=datetime.now(UTC),
+            report_path=summary_path,
+        ),
+    )
+    logger.info("summary: %s", summary_path)
+    logger.info("run record: %s", written)
+    return written
 
 
-def report(result) -> None:
+def report(result, *, frame: str = "uci") -> None:
     """Print the comparison, then the three things that decide whether it means
-    anything: the margin against fold variance, the positives-per-fold count,
-    and the leakage assertion."""
+    anything: the margin over the baseline, the class balance, and the open gates."""
     print(f"\n{'model':<16}{'PR-AUC':>18}{'ROC-AUC':>10}{'Brier':>9}  calibration")
     print("-" * 72)
     for run in result.models:
         metrics = run.metrics
-        pr = f"{run.headline:.3f}" if run.headline is not None else "—"
-        spread = f" ±{run.headline_std:.3f}" if getattr(run, "headline_std", None) else ""
-        roc = f"{metrics.roc_auc:.3f}" if metrics and metrics.roc_auc is not None else "—"
-        brier = f"{metrics.brier:.4f}" if metrics and metrics.brier is not None else "—"
-        cal = getattr(run, "calibration", None)
+        pr = f"{metrics.average_precision:.3f}" if metrics.average_precision is not None else "—"
+        roc = f"{metrics.roc_auc:.3f}" if metrics.roc_auc is not None else "—"
+        brier = f"{metrics.brier:.4f}" if metrics.brier is not None else "—"
+        cal = run.calibration
         if cal:
             # `improved` is the honest field: calibration is not guaranteed to help,
             # and a report that only ever says "calibrated" teaches nothing.
@@ -214,7 +227,7 @@ def report(result) -> None:
         else:
             cal_note = "none"
         flag = "  [baseline]" if run.is_baseline else ""
-        print(f"{run.name:<16}{pr + spread:>18}{roc:>10}{brier:>9}  {cal_note}{flag}")
+        print(f"{run.name:<16}{pr:>18}{roc:>10}{brier:>9}  {cal_note}{flag}")
 
     for name, why in result.skipped.items():
         print(f"{name:<16}{'skipped':>18}  {why}")
@@ -222,11 +235,12 @@ def report(result) -> None:
     baseline, best = result.baseline, result.best
     print()
     if baseline and best:
-        margin = (best.headline or 0) - (baseline.headline or 0)
-        print(f"best: {best.name} (PR-AUC {best.headline:.3f})")
+        best_pr = best.metrics.average_precision
+        margin = best_pr - baseline.metrics.average_precision
+        print(f"best: {best.name} (PR-AUC {best_pr:.3f})")
         print(f"margin over baseline: {margin:+.4f}")
         print(
-            f"beats baseline by more than noise: {result.beats_baseline}"
+            f"beats baseline by more than noise: {result.beats_baseline()}"
             "   (tolerance 0.01 — a smaller margin is a coin flip, not a finding)"
         )
     else:
@@ -240,7 +254,13 @@ def report(result) -> None:
     if COST_FP is None or COST_FN is None:
         print("threshold:     NOT REPORTED — cost ratio unknown; direction is FN > FP.")
         print("               A 0.5 cutoff is a convention, not a decision.")
-    print("label horizon: ONE MONTH (UCI variables table: 'default payment next month')")
+    if frame == "uci":
+        print(f"label horizon: {HORIZON} ({HORIZON_SOURCE})")
+        print(f"data:          UCI, {LICENSE}, DOI {DOI}")
+    elif frame == "synthetic":
+        print("data:          SYNTHETIC — no score here is a finding")
+    else:
+        print("label horizon: not stated for the stand-in; no score here is a finding")
 
 
 if __name__ == "__main__":

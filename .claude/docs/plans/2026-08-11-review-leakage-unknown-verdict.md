@@ -1,7 +1,9 @@
 # review-leakage: unrun scan and excluded group key
 
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Issue: #3
 Branch: `GAL-3-review-leakage-unknown-verdict` (based on `origin/spike/consolidate-claude-setup`)
 
@@ -203,3 +205,7 @@ from Rule 1 cannot gate a merge**, because `evidence_state: question` is capped 
 `blocker` at [models.py:196-206](../../../review/models.py#L196-L206). Making an unrun scan
 merge-blocking is a `models.py` change affecting all ten reporters. Not filed as an issue
 (operator declined); if it is wanted later, this paragraph is the description.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run.

@@ -14,6 +14,8 @@ from review.models import (
     ReviewFinding,
 )
 
+_CLEAN_STATUSES = frozenset({"completed", "skipped"})
+
 
 def compute_verdict(
     findings: list[ReviewFinding],
@@ -39,7 +41,17 @@ def compute_verdict(
         return MergeDecision.INSUFFICIENT_CONTEXT
 
     # Rung 1 — the review did not actually run.
-    if any(e.status in {"failed", "dropped"} for e in dispatch):
+    #
+    # An empty dispatch table means no reporter is on record; a clean diff still
+    # has a row per dimension. It sits here, above the findings rungs, so that
+    # adding a finding to an unreviewed diff can never loosen the verdict.
+    if not dispatch:
+        return MergeDecision.INSUFFICIENT_CONTEXT
+    # Only `completed` and `skipped` are clean. The test is "not known clean",
+    # never "known bad": `status` is a bare string off stdin, so a `timeout`,
+    # `error`, `pending` or empty value must read as a reporter that did not
+    # report, not as one that found nothing.
+    if any(e.status not in _CLEAN_STATUSES for e in dispatch):
         return MergeDecision.INSUFFICIENT_CONTEXT
     if validation_failures >= 2:
         return MergeDecision.INSUFFICIENT_CONTEXT

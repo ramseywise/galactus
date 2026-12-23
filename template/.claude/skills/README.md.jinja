@@ -20,6 +20,11 @@ each phase. The map — phases, gates, handoffs, and which skill drives each —
 | `design-product` | Initiative is framed, need a PRD | PM + EM + Designer: produces deliverables, requirements, constraints, quality ladder |
 | `design-system` | PRD ratified, need an architecture | Architect: produces tabbed HTML design of record + deep component specs |
 | `design-roadmap` | Design agreed, need GitHub issues | EM: files milestones and issues with acceptance criteria, dependency wiring |
+| `proto-design` | Code exists (or a whiteboard does) and you want the architecture page | Layer-by-layer design interview, then `docs/architecture.html` rendered from a spec plus a code inventory of `src/` and tests (`.claude/specs/design-views.md` holds the format) |
+
+`design-system` and `proto-design` both end in an HTML page. `design-system` writes the
+design of record before a build, from the PRD. `proto-design` renders the page from a
+spec file and from the code as it stands, so it can be re-run after every change.
 
 ### Code skills
 
@@ -55,3 +60,8 @@ Workflow skills (`/workflow-plan`, `/workflow-build`, `/workflow-review`) and gi
 skills live in guacamayo; prototyping skills (`/proto-*`, `/new-agent`) live in
 galactus — the repos that own those stages of work — not in the template. If your project needs them, invoke from the owning
 repo or vendor them in.
+
+Conflict — resolved (CLAUDE.md order, step 1): `proto-design` is the one `/proto-*` skill
+that ships, by Ramsey's decision of 2026-12-10 ("yes add proto-design to the template").
+The rest of the 2026-08-27 demotion stands. Its interview cites `.claude/specs/agent-*.md`,
+which this project does not carry; only `design-views.md` ships with it.

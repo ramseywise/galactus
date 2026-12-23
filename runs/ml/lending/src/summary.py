@@ -1,7 +1,7 @@
 """Aggregate summary of a classification result — never a row, an index, or an identifier.
 
 Toolkit-free: consumes the result object structurally (`getattr` over metric fields), so
-it imports nothing from `ml.*` and is unit-testable without `ML_PACKAGE_ROOT`.
+it imports nothing from `ml.*` and is unit-testable without the toolkit.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def summarise(result, *, out: Path) -> dict:
             "n_splits": result.split_plan.n_splits if result.split_plan else None,
         },
         "skipped": result.skipped,
-        "beats_baseline": result.beats_baseline,
+        "beats_baseline": result.beats_baseline(),
         "models": [],
         "report": str(out),
     }

@@ -1,0 +1,89 @@
+"""Named not-applicable reasons for the benchmark record.
+
+A value that cannot be computed is one of these strings, never 0: lower is better,
+so an empty or failed measurement must not read as the best score. Each constant's
+value is its own name.
+"""
+
+NO_MATCHING_RECORDS = "NO_MATCHING_RECORDS"
+NO_HUMAN_TURN_IN_WINDOW = "NO_HUMAN_TURN_IN_WINDOW"
+USAGE_FIELDS_MISSING = "USAGE_FIELDS_MISSING"
+NOT_ACCEPTED = "NOT_ACCEPTED"
+LINES_SKIPPED = "LINES_SKIPPED"
+CWD_MISSING = "CWD_MISSING"
+TOOL_USE_UNRESOLVED = "TOOL_USE_UNRESOLVED"
+NO_ASSISTANT_RECORD_IN_WINDOW = "NO_ASSISTANT_RECORD_IN_WINDOW"
+FILE_UNREADABLE = "FILE_UNREADABLE"
+
+# Phase 2: why the harness or the review scorer returned no score (acceptance / seeded_defects).
+HIDDEN_TESTS_NOT_READABLE = "HIDDEN_TESTS_NOT_READABLE"
+HIDDEN_SUITE_EMPTY = "HIDDEN_SUITE_EMPTY"
+JUNIT_UNUSABLE = "JUNIT_UNUSABLE"
+GUARD_NOT_ARMED = "GUARD_NOT_ARMED"
+GUARD_FAULT = "GUARD_FAULT"
+TIMEOUT = "TIMEOUT"
+COLLECTION_ERROR = "COLLECTION_ERROR"
+SCORE_INCONSISTENT = "SCORE_INCONSISTENT"
+SCRATCH_NOT_REMOVED = "SCRATCH_NOT_REMOVED"
+BUILD_NOT_FOUND = "BUILD_NOT_FOUND"
+SEEDS_EMPTY = "SEEDS_EMPTY"
+REVIEW_INCOMPLETE = "REVIEW_INCOMPLETE"
+
+# Phase 3: why a cost or an acceptance is absent, and why seeded defects were not run.
+UNPRICED_MODEL = "UNPRICED_MODEL"
+CACHE_RATE_MISSING = "CACHE_RATE_MISSING"
+ACCEPTANCE_NOT_RUN = "ACCEPTANCE_NOT_RUN"
+SEEDED_DEFECTS_NOT_RUN = "SEEDED_DEFECTS_NOT_RUN"
+
+# Phase 4: a run's own output held no usable number for a metric.
+RUN_OUTPUT_UNREADABLE = "RUN_OUTPUT_UNREADABLE"
+
+ALL_REASONS = frozenset(
+    {
+        NO_MATCHING_RECORDS,
+        NO_HUMAN_TURN_IN_WINDOW,
+        USAGE_FIELDS_MISSING,
+        NOT_ACCEPTED,
+        LINES_SKIPPED,
+        CWD_MISSING,
+        TOOL_USE_UNRESOLVED,
+        NO_ASSISTANT_RECORD_IN_WINDOW,
+        FILE_UNREADABLE,
+        HIDDEN_TESTS_NOT_READABLE,
+        HIDDEN_SUITE_EMPTY,
+        JUNIT_UNUSABLE,
+        GUARD_NOT_ARMED,
+        GUARD_FAULT,
+        TIMEOUT,
+        COLLECTION_ERROR,
+        SCORE_INCONSISTENT,
+        SCRATCH_NOT_REMOVED,
+        BUILD_NOT_FOUND,
+        SEEDS_EMPTY,
+        REVIEW_INCOMPLETE,
+        UNPRICED_MODEL,
+        CACHE_RATE_MISSING,
+        ACCEPTANCE_NOT_RUN,
+        SEEDED_DEFECTS_NOT_RUN,
+        RUN_OUTPUT_UNREADABLE,
+    }
+)
+
+# The thirteen reasons a harness or scorer result may carry in place of a score.
+SCORING_REASONS = frozenset(
+    {
+        HIDDEN_TESTS_NOT_READABLE,
+        HIDDEN_SUITE_EMPTY,
+        JUNIT_UNUSABLE,
+        GUARD_NOT_ARMED,
+        GUARD_FAULT,
+        TIMEOUT,
+        COLLECTION_ERROR,
+        SCORE_INCONSISTENT,
+        SCRATCH_NOT_REMOVED,
+        BUILD_NOT_FOUND,
+        SEEDS_EMPTY,
+        REVIEW_INCOMPLETE,
+        SEEDED_DEFECTS_NOT_RUN,
+    }
+)

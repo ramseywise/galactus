@@ -73,6 +73,10 @@ SPEND_REFUSAL = (
     "refused: live evaluation is a separate decision; see docs/spend-decision.md "
     "(--judge claude spends money; set KG_LIVE=1 after the spend decision)"
 )
+UNMETERED_NOTE = (
+    "spend is UNMETERED for seat {seat!r}: the provider's usage shape is unverified, so no "
+    "cost is reported (not $0, not free); check the provider dashboard"
+)
 AGREEMENT_NOTE = (
     "agreement is not precision (F4): a repeatable or agreeing judge can still accept "
     "unsupported triples, so read precision on the hard-negative pool, not agreement."
@@ -154,12 +158,14 @@ def select_seat(
             _refuse("refused: the scripted seat measures nothing real; use it with --dry-run")
         return DryRunSeat()
     if args.judge == "claude":
-        if not os.environ.get("KG_LIVE"):
+        if os.environ.get("KG_LIVE") != "1":
             _refuse(SPEND_REFUSAL)
         from kg.judge.claude import ClaudeSeat  # lazy: only the live path needs it
 
         seat: JudgeSeat = ClaudeSeat(settings)
     else:  # jev
+        if jev_client is None and os.environ.get("KG_LIVE") != "1":
+            _refuse(SPEND_REFUSAL.replace("--judge claude", "--judge jev"))
         try:
             settings.require_openrouter_key()
         except ConfigError as exc:
@@ -257,9 +263,15 @@ def _not_here(key: str, seat: str, reason: str, threshold: str) -> dict[str, Any
 
 
 def seat_metrics(
-    cal: SeatCalibration, repeats: Sequence[Sequence[Obs]], split: str
+    cal: SeatCalibration,
+    repeats: Sequence[Sequence[Obs]],
+    split: str,
+    band_rate_halt: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Every Measurement-table row, for one seat."""
+    """Every Measurement-table row, for one seat. `band_rate_halt` is the build's halt
+    setting (default `Settings.band_rate_halt`); the band-rate threshold text names it."""
+    if band_rate_halt is None:
+        band_rate_halt = Settings.load(use_dotenv=False).band_rate_halt
     s = cal.seat
     primary = [o for o in repeats[0] if o.split == split]
     scored = [(o.score, o.gold == "positive") for o in primary if o.label and o.score is not None]
@@ -285,7 +297,7 @@ def seat_metrics(
             "review_band_rate_at_floor",
             s,
             band,
-            threshold="<= 0.40 or the build halts",
+            threshold=f"<= {band_rate_halt:.2f} or the build halts",
             detail=band_detail,
         ),
         _metric("tpr", s, cal.tpr),
@@ -339,9 +351,15 @@ def build_report(
     path: Path,
     source: str,
     repeats: list[list[Obs]],
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
+    settings = settings if settings is not None else Settings.load(use_dotenv=False)
     split = "test" if args.split == "all" else args.split
     cal = calibrate({seat.name: repeats}, split=split)[seat.name]
+    unmetered = bool(getattr(seat, "unmetered", False))
+    notes = [AGREEMENT_NOTE]
+    if unmetered:
+        notes.append(UNMETERED_NOTE.format(seat=seat.name))
     return {
         "mode": "dry-run" if args.dry_run else "live",
         "judge": seat.name,
@@ -363,8 +381,9 @@ def build_report(
             "tn": cal.confusion.tn,
             "not_run": cal.confusion.not_run,
         },
-        "notes": [AGREEMENT_NOTE],
-        "metrics": seat_metrics(cal, repeats, split),
+        "spend": {"metered": not unmetered},
+        "notes": notes,
+        "metrics": seat_metrics(cal, repeats, split, settings.band_rate_halt),
     }
 
 
@@ -382,6 +401,8 @@ def render_text(rep: dict[str, Any]) -> str:
         f"  by label {g['by_label']}  by split {g['by_split']}",
         f"split scored: {rep['split']} (n={rep['n_scored']}), repeats: {rep['repeats']}",
     ]
+    if not rep["spend"]["metered"]:
+        lines.append("spend: UNMETERED (cost not counted; see note below)")
     if rep["split"] == "all":
         lines.append(
             "  split=all pools train/dev/test: dry-run plumbing check only, never a calibration"
@@ -407,7 +428,8 @@ def render_text(rep: dict[str, Any]) -> str:
             continue
         lines.append(row)
     lines += ["", "hard-negative precision (reported separately, F3):", f"  {hard}", ""]
-    lines.append(f"note: {AGREEMENT_NOTE}")
+    for note in rep["notes"]:
+        lines.append(f"note: {note}")
     return "\n".join(lines)
 
 
@@ -900,7 +922,7 @@ def main(argv: list[str] | None = None, *, jev_client: httpx.AsyncClient | None 
     repeats = asyncio.run(_judge_all(seat, rows, windows, args.repeats, args.split == "all"))
     if store is not None:
         store.close()
-    rep = build_report(args, seat, rows, path, source, repeats)
+    rep = build_report(args, seat, rows, path, source, repeats, settings)
     print(json.dumps(rep, indent=2) if args.json else render_text(rep))
     return 0
 

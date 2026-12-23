@@ -9,7 +9,7 @@ The four guards of the MVP set (Key Decision 6 semantics: a violation raises
                                        at the moment the folds are computed
     (d) `final_metric_alarm`         — a near-perfect *model* after the fit is a leak too
 
-Toolkit-free: pandas + scikit-learn only, importable without `ML_PACKAGE_ROOT`, so every
+Toolkit-free: pandas + scikit-learn only, no `ml` or `experiments` import, so every
 guard has unit tests that always run.
 """
 
@@ -61,9 +61,14 @@ def single_feature_auc_alarm(
     threshold: float = 0.95,
     allowlist: tuple[str, ...] = (),
 ) -> None:
-    """Guard (b): a single numeric column that nearly separates the label is a leak.
+    """Guard (b): a single column that nearly separates the label is a leak.
 
-    Per-column ROC-AUC over rank-comparable (numeric, non-constant) columns. A column
+    Two passes. First, per-column ROC-AUC over rank-comparable (numeric, non-constant)
+    columns, scored on the rows where the column is present. Second, for every column of
+    any type, ROC-AUC of *whether the value is missing*: a field filled in only after the
+    outcome separates the label by its gaps, which the first pass drops before scoring.
+
+    The allowlist names columns, and exempts a column from both passes. A column
     over `threshold` that is not allowlisted aborts — the allowlist friction is the
     feature: overriding the alarm requires naming the column and arguing it in review.
     """
@@ -83,6 +88,14 @@ def single_feature_auc_alarm(
         auc = max(auc, 1.0 - auc)
         if auc >= threshold and col not in allowlist:
             offenders.append((col, round(float(auc), 4)))
+    for col in df.columns.drop(target):
+        missing = df[col].isna()
+        if missing.all() or not missing.any() or y.nunique() < 2 or col in allowlist:
+            continue
+        auc = roc_auc_score(y, missing.astype(int))
+        auc = max(auc, 1.0 - auc)
+        if auc >= threshold:
+            offenders.append((f"{col} (missingness)", round(float(auc), 4)))
     if offenders:
         raise GuardError(
             f"single-feature AUC alarm (threshold {threshold}): {offenders}. "

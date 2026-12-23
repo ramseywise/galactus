@@ -2,8 +2,7 @@
 
 Named `run_record`, not `record`: the tests put this run's `src/` on `sys.path`, and a
 module called `record` would shadow `experiments.record` the moment anything imported
-it flat. Toolkit-coupled — imports `experiments.*`, so it rides `ML_PACKAGE_ROOT` like
-`splits.py`.
+it flat. Toolkit-coupled — imports `experiments.*`, like `splits.py`.
 
 Per Key Decision 2 the registry shape is consumed as-is: a `NotApplicable` for seed or
 folds in *this* record is a bug — a classification run has both — and the dataclasses'
@@ -14,14 +13,9 @@ local writer would de-facto define the format (Key Decision 3).
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 from experiments.fingerprint import fingerprint_frame
-from experiments.io import _NOT_APPLICABLE_KEY
 from experiments.provenance import capture_code_state
-from experiments.record import ExecutionConfig, NotApplicable, RunRecord
-
+from experiments.record import ExecutionConfig, RunRecord
 from frame import (
     COST_FN,
     COST_FP,
@@ -36,41 +30,9 @@ from frame import (
     SEED,
     TARGET,
 )
-
-#: .../galactus/runs/ml/lending/src/run_record.py → parents[4] is the repo root.
-GALACTUS_ROOT = Path(__file__).resolve().parents[4]
+from runs._shared.parity import GALACTUS_ROOT, toolkit_code_state
 
 _METRIC_FIELDS = (("pr_auc", "average_precision"), ("roc_auc", "roc_auc"), ("brier", "brier_score"))
-
-
-def _tagged(value: str | NotApplicable) -> object:
-    """`resolved_config` is a plain-JSON pass-through in `experiments.io` — a raw
-    `NotApplicable` instance nested inside it would fail `write_record` (which coerces
-    nothing, by design). Encode it here in the registry's own tagged form so the
-    toolkit entry round-trips like every top-level optional field does."""
-    if isinstance(value, NotApplicable):
-        return {_NOT_APPLICABLE_KEY: {"reason": value.reason}}
-    return value
-
-
-def _toolkit_code_state() -> dict[str, object]:
-    """The What-Breaks-First mitigation (F7): a second `capture_code_state` call pointed
-    at the toolkit tree, so the record carries what fraud had to write by hand in prose.
-    `capture_code_state` already returns `NotApplicable` for a non-repo path — zero new
-    registry code."""
-    toolkit_root = os.environ.get("ML_PACKAGE_ROOT")
-    if toolkit_root:
-        state = capture_code_state(repo=Path(toolkit_root))
-        return {"root": toolkit_root, "git_sha": _tagged(state.git_sha), "dirty": state.dirty}
-    # ml/ and experiments/ are first-party packages at the repo root — fingerprint
-    # the repo itself rather than returning None (which test_record.py:74 rightly
-    # rejects: a record must always name a fingerprintable tree).
-    state = capture_code_state(repo=GALACTUS_ROOT)
-    return {
-        "root": str(GALACTUS_ROOT / "ml"),
-        "git_sha": _tagged(state.git_sha),
-        "dirty": state.dirty,
-    }
 
 
 def assemble_run_record(result, fitted_df, args) -> RunRecord:
@@ -105,7 +67,7 @@ def assemble_run_record(result, fitted_df, args) -> RunRecord:
         "models_arg": args.models,
         "models_run": [m.name for m in result.models],
         "sampling_applied": result.sampling,
-        "toolkit": _toolkit_code_state(),
+        "toolkit": toolkit_code_state(),
     }
 
     metrics: dict[str, float] = {"prevalence_floor": float(fitted_df[TARGET].mean())}

@@ -237,10 +237,11 @@ def test_meter_halt_after_accepts_serves_nothing(env: Env) -> None:
     r = env.run(proposer, ScriptedSeat(rule))
     assert r.status == "halted" and "runtime meter" in (r.halted_reason or "")
     stats = env.store.stats("b1")
-    assert stats.status == "halted" and stats.triples == {"accept": 1}  # accepts were written
+    # the cut-off page's triples are not written at all (page writes are all-or-nothing, RT-001)
+    assert stats.status == "halted" and stats.triples == {}
     assert env.store.hops({"grader"}, 1) == []
     assert env.store.passages({"grader"}, 1) == []
-    assert len(env.store.hops({"grader"}, 1, build_id="b1")) == 1
+    assert env.store.hops({"grader"}, 1, build_id="b1") == []
     assert "pages/normal.md" in {p for p, _ in r.not_run}  # never reached
     assert "pages/injected.md" in {p for p, _ in r.not_run}  # cut off mid-page
     assert not r.promotable

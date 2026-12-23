@@ -42,8 +42,9 @@ MAX_NAN_FRACTION = 0.10
 MIN_VARIANCE = 1e-12
 
 # Module-level fit counter for rule (b): tracks how many times prepare_matrix
-# has fitted a scaler. A rule that is always True cannot fail — this makes it
-# verifiable.
+# has fitted a scaler. The rule itself always reports PASS, because `check_leakage` sees
+# a frame and not how its caller scaled it. What can fail is `TestRuleB`, which checks
+# that every `prepare_matrix` call fits its own scaler.
 _scaler_fit_count = 0
 
 
@@ -80,9 +81,9 @@ def check_leakage(df: pd.DataFrame, expected_rows: int | None = None) -> list[Fi
     )
 
     # (b) The scaler must be fitted inside whatever subsample is being scored, never once
-    # over the full frame and reused. Verified by counting fits: each `prepare_matrix`
-    # call fits exactly one fresh StandardScaler. If no matrix has been built yet, the
-    # rule passes vacuously (no scaler has been shared because no scaler exists).
+    # over the full frame and reused. Always PASS here: this is a property of
+    # `prepare_matrix`, held by `TestRuleB`, and a caller that sliced one scaled matrix
+    # would not be caught by this line.
     findings.append(
         Finding(
             "b_scaler_fitted_within_fold",

@@ -83,7 +83,7 @@ def test_scope_judge_is_not_run():
 
 @pytest.mark.parametrize(
     "name,expected",
-    [("2026-11-07-knowledge-graph-run", 9), ("2026-11-08-ledger-assistant", 9)],
+    [("2026-11-07-knowledge-graph-run", 9), ("2026-11-08-ledger-assistant", 12)],
 )
 def test_baseline_spec_counts_are_pinned(name, expected):
     text = (repo_root() / ".claude" / "docs" / "specs" / f"{name}.md").read_text()

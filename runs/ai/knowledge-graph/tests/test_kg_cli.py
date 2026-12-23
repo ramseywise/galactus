@@ -15,6 +15,13 @@ from kg import cli
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+class Tty:
+    """A stdin that is a terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
+
 def argv(e: Env, *cmd: str) -> list[str]:
     return [
         *cmd,
@@ -99,7 +106,7 @@ def test_approve_dry_run_writes_nothing(
 
 def test_approve_records_the_decision(env: Env, tmp_path: Path) -> None:
     (tmp_path / "eval-v1.approval.json").unlink()
-    assert cli.main([*argv(env, "approve", "eval"), "--by", "ramsey"]) == 0
+    assert cli.main([*argv(env, "approve", "eval"), "--by", "ramsey"], stdin=Tty()) == 0
     assert (tmp_path / "eval-v1.approval.json").exists()
     (row,) = kb.read_decisions(env.decisions, "approvals")
     assert row["kind"] == "approval" and row["by"] == "ramsey"
@@ -168,7 +175,10 @@ def test_review_decisions_are_recorded_outside_the_store(
     key = ["ece", "measures", "calibration", "pages/normal.md"]
     f = tmp_path / "dec.jsonl"
     f.write_text(json.dumps({"key": key, "decision": "accept"}) + "\n", encoding="utf-8")
-    assert cli.main([*argv(env, "review", rid), "--decisions", str(f)]) == 0
+    refused = cli.main([*argv(env, "review", rid), "--decisions", str(f)], stdin=object())
+    assert refused == cli.EXIT_REFUSED
+    assert not [e for e in kb.read_decisions(env.decisions, rid) if e["kind"] == "review"]
+    assert cli.main([*argv(env, "review", rid), "--decisions", str(f)], stdin=Tty()) == 0
     (row,) = [e for e in kb.read_decisions(env.decisions, rid) if e["kind"] == "review"]
     assert row["decision"] == "accept" and row["key"] == key
     env.store.db_path.unlink()

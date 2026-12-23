@@ -23,7 +23,7 @@ is what this run builds.
 | Profile before spend | corpus census and cost estimate | `kg profile`; a build is refused before any call when the domain is empty or the estimate exceeds the ceiling |
 | Priced routing | thresholds on judge score | two thresholds, accept / review / reject, from route prices (below) |
 | Conformance record | per-build record of what passed | `kg/conformance.py`, written as an `experiments.record` RunRecord |
-| Adjudication protocol | `docs/ADJUDICATION.md` | the protocol is the model for gold labelling (`evals/gold/README.md`); not yet encoded beyond the entry-time gates in `kg/label.py`, and its domain-specific seam rulings were not taken |
+| Adjudication protocol | `ADJUDICATION.md` in the upstream OntoSmith repo (`ontosmith/docs/ADJUDICATION.md`, a git-ignored clone: not in this repository, so the link does not resolve from here) | the protocol is the model for gold labelling (`evals/gold/README.md`); not yet encoded beyond the entry-time gates in `kg/label.py`, and its domain-specific seam rulings were not taken |
 
 ## Not taken
 

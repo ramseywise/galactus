@@ -2,6 +2,8 @@
 
 Status: PLANNED
 Date: 2026-11-04
+Describes: partly (Phases A-C are built and have results sections; Phase D is open: no `evals/prototyping/after-*.json` and no `## Results` table exist, D3 deferred by Ramsey; Status stays PLANNED because the gate was waived and only /proto-refine may write READY)
+> **Note 2026-12-17:** Librarian is wired in `.mcp.json` and in `proto-design`, `proto-execute`, `proto-research`, `proto-review` SKILL.md; `evals/prototyping/` holds only baseline, improvements and preflight files dated 2026-11-04.
 Issue: — (none yet)
 Epistemic: CONFLICTED
 Epistemic-by: fog-advisor (via /proto-refine, Phase B gate)
@@ -549,3 +551,26 @@ should not start until the A3b baseline file exists. D1 is the last step.
   evidence of improvement. Eight cases show direction, not significance.
 - **Cross-repo writes from one session.** Each agent stages only in its own repo by explicit
   path; nothing commits.
+
+## Carried in on 2026-12-17
+
+From `2026-11-04-prototyping-improvements-before-d1.md`. Its steps 1 to 6 ran and the result was
+negative: deferred items per plan rose from 1.6 to 7.2, while extras fell from 3.4 to 1.4.
+
+- PI1. Decide whether to spend on one more skill edit and run before D1.
+- PI2. Accept or reject the step 4e change to `agent-context.md`.
+- PI3. Whether D1 includes the no-grounding arm.
+- PI4. 7 of 31 claim-support failures are real misattributions, not judge errors.
+- PI5. The baseline's line citations have drifted and its base commit was not recorded, so the 73.5%
+  baseline is not comparable with a new run.
+- PI6. The Librarian index was stale when this was measured. Rebuild before D1.
+
+Still open in this plan: B1 (approve the Librarian MCP server at a terminal), C1 (home for eval
+templates), C2 (remaining refs, the review pass, the licence question), C3 (`agent-runtime.md` has no
+course link), D1 (spend and go), whether `extra_components` becomes the primary metric, and whether to
+add a code-stage eval. In Librarian: the `practice/manifest.yaml` gap in `read_page`, and 102 of 187
+manifest entries with `verified_by: none`.
+
+## Not verified
+
+- A1, A2 and D2: no evidence found either way.

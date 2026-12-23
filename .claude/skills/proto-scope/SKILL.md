@@ -367,7 +367,9 @@ process), and what must the AI beat, by how much, to justify itself?]
 ## System Context (C4 Level 1)
 
 [One paragraph or lightweight mermaid diagram: people + systems + connections.
-Don't draw what doesn't exist yet. Containers and components come later, when you're building.
+Don't draw what doesn't exist yet. Containers, components and the code tree (C4 levels 2 to 4)
+are drawn by `/proto-design` (its Stage 0e), not here; `design-views.md` rule 13 says what each
+level must carry.
 Mark anything that already exists as built and everything else as proposed; the two must not
 read alike. See `.claude/specs/design-views.md` rule 4.]
 

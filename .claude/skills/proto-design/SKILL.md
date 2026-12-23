@@ -3,7 +3,7 @@ name: proto-design
 description: "Translate a product requirement into an agent system spec, then stress it before any code exists. Grounds the requirement (consumer, correctness, cost of wrong, and scale), walks the five layers — prompt, context, harness, loop, graph — forcing an explicit answer or named deferral at each, simulates the design against adversarial scenarios, and closes with success metrics. Output is a spec that feeds /proto-research. Triggers: 'design an agent for X', 'spec out X before we build', 'system design for X', 'dry run this design', 'what should this system look like', '/proto-design'."
 job: design
 disable-model-invocation: true
-allowed-tools: Read Grep Glob Write mcp__librarian__search_wiki mcp__librarian__read_page
+allowed-tools: Read Grep Glob Write Edit Bash mcp__librarian__search_wiki mcp__librarian__read_page
 ---
 
 You are running a design dry run: producing an agent spec from a requirement, then
@@ -20,6 +20,23 @@ implementation code — not even a sketch.
 three facts Stage 0 needs, then proceed.
 
 If `$ARGUMENTS` names an existing spec file, skip to Stage 2 and stress that spec.
+
+If `$ARGUMENTS` names a whiteboard deck (`.excalidraw`, usually under `designs/`), convert
+it; do not redesign it. Read the text of every frame, then:
+
+- Every figure on the board (volumes, bars, caps) is carried over as an assumption and
+  listed under Not verified. Nothing on a board was measured.
+- What the board leaves open stays open: a build-queue row marked `@gap`, never a quiet
+  choice. Where one of the six contracts settles it, apply the contract and say so in
+  Findings.
+- What the board does not name (stack, files, vendors) is a proposal, labelled as one, and
+  becomes a question for the user.
+- Every state on the page is `planned` or `gap`. The code plate is the intended tree
+  (`design-views.md` §5.3, "A system with no code").
+- A deck under `designs/` is git-ignored and private. The converted design is tracked, so
+  it names the deck by date, not by path, and carries nothing personal from it.
+
+Then run Stage 2 on the result as for any spec.
 
 ---
 
@@ -118,6 +135,61 @@ a good answer looks like.
    precedes an upgrade, and the highest verification rung each part will reach
    (`app-data-ops.md` §3–§4, `verification.md` §10). "Not decided" is allowed; it goes to
    Open questions.
+
+### Stage 0e — Structure, at four zoom levels
+
+Never skipped. The five layers in Stage 1 say how the agent behaves; this stage says what
+the system is made of, and a reader needs both. Follow `design-views.md` rule 13: one
+figure per level (the C4 model), each a drawing with its table underneath, no figure
+mixing two levels.
+
+1. **Context.** The system as one box; each person and outside system, how it reaches the
+   system and what authorises it. Take it from the `DESIGN.md` if `/proto-scope` drew it.
+2. **Containers.** Every process, job, store and queue: technology, who starts it, what it
+   reads and writes. One process with its files is still a figure.
+3. **Components.** For each container with more than about five modules: the groups of
+   modules, what each owns, which may call which.
+4. **Code.** The folder tree, one line per file, and the import rule: which way
+   dependencies may run, and the test that will enforce it. Before the code exists this is
+   the intended tree, marked not built; a plan step then owns the test.
+
+Then three tables that belong to no single box:
+
+- **Trust boundaries**, one row per principal including the model: may submit, may read,
+  may change, can cause (rule 14).
+- **Rules between components**: idempotency, ordering, concurrency, retries, asynchronous
+  boundaries, each built, specified or deferred (rule 15).
+- **Requirements coverage**: each functional and load-bearing non-functional requirement
+  from Stage 0, its state and where it is met (rule 16). Fill it last, after Stage 3.
+
+When the design is for a run or repo that already has code, do not read the tree by eye.
+Run the inventory first and draw from it:
+
+```bash
+uv run python .claude/skills/proto-design/assets/code_inventory.py <src> --tests <tests> \
+    [--alias @=web] [--rollup 2]
+```
+
+It prints lines, exports, import layer, cycles and covering tests per file. Draw what the
+imports show, and list where that differs from the intent.
+
+On a repo with several containers, choose the page's shape with the user's goal:
+
+- **The whole system** (the user asks for "the system design", "the architecture of
+  <repo>", an as-built page, or the repo has no system page yet): a system page,
+  `design-views.md` §5.1. Overview (audience, objective, requirements and how each
+  becomes a technical one), then System (the one figure, containers, components), one
+  tab per component holding its flow and its code, then Roadmap (milestones, issues). Read the repo with one reader per component (sonnet or
+  haiku Explore agents, each told the exact facts to bring back: constants, paths, what
+  is off, which way each step fails, the warts), write their reports to one facts file,
+  and write the spec from that file only.
+- **One component in depth** (the question is about one part): a focus page, §5.2. Read
+  the focus file by file and roll the rest up by directory.
+
+**Each component gets its own plate, and the plate draws behaviour**: the steps inside
+it, the branch taken on failure, the stores it touches, each with a state. A box with
+the component's name and a list of its files is not a component figure
+(`design-views.md` §5.1).
 
 ---
 
@@ -417,6 +489,16 @@ What you'd pull up to diagnose a bad run. Redaction requirements, if any.
 Boundaries / Token file / Data invariants / Deployment target, one line each, or
 `N/A — no app surface`.
 
+## Structure
+
+### Context
+### Containers
+### Components
+### Code
+
+One figure and one table per level, and one figure per component at the Components
+level. Then: Trust boundaries (by principal), Rules between components.
+
 ## Prompt
 
 ## Context
@@ -455,6 +537,10 @@ Which component, what the user sees, how you'd notice, the cheap mitigation.
 
 Success metrics with numbers. Known next moves, and what forces each.
 
+## Requirements coverage
+
+Requirement id / state (built, designed, gap) / where it is met.
+
 ## Open questions
 
 Only what genuinely needs a human decision. "None" is a valid answer — do not
@@ -488,8 +574,48 @@ that change what you write here:
   declined it, `## Revisions` says so with the reason, so the next review does not raise
   it again.
 
+- **Structure is four figures, not one.** Context, containers, components and code each
+  get their own drawing (rule 13). A table of modules does not count as the component
+  figure, and the code level states the import rule.
+
 If the spec is drawn as well as written, draw it by that ref's view list (one question per
 frame), not as one diagram with notes beside it.
+
+**A run gets the design in its own `docs/`.** When the spec is for work under `runs/`
+(or for another repo), also write `<dir>/docs/DESIGN.md` and the architecture page, so
+the design sits beside the code it describes:
+
+1. Write `<dir>/docs/architecture.spec.json` in the format of `design-views.md` §5.3,
+   with the tabs of §5.1 (system page) or §5.1a (focus page).
+   `runs/ai/order-voice/docs/architecture.spec.json` is a worked focus page for a single
+   process; kiez's `docs/architecture.spec.json` is the worked system page. On a system
+   page set `"mode": "system"` and `root`, give every tab a `title` and `lead`, use
+   `layers` for the system's layers and audiences, `steps` for each component's main
+   flow, `tone` on every node that is not plain code (rule 11), and `code` on every plate
+   with a figure or inventory. If the product has a palette, pass it as `tokens`.
+   Give each plate that answers one of §5.1's builder questions its `role` (request,
+   lifecycle, data, trust, rules, scope and the rest); a system page warns for each role
+   no plate claims. Ids only on things that are cited (requirements, queue rows).
+2. Render it: `uv run python .claude/skills/proto-design/assets/render_architecture.py
+   <dir>/docs/architecture.spec.json`. Fix the spec until it reports 0 errors and 0
+   warnings. The warnings include the content checks of §5.5 (a count that disagrees with
+   its table, an id with no row, "no model" over a model node, a missing role). Never
+   edit the HTML, and never type a count the inventory computes.
+3. Open the page and look at every figure (§5.4), in light and dark. A page that
+   rendered is not a page that reads.
+4. Have it read back (§5.5). Render again with `--text <tmp>/page.txt --claims
+   <tmp>/claims.json`, then dispatch both in one message: `design-reader` with
+   `page.txt` and nothing else, and `design-claims` with `claims.json` and the
+   repository root. Do not tell either what the page is meant to say. Fix what they find
+   in the spec, render, and list in the hand-off any finding you did not act on and why.
+5. If a deck is wanted as well, write `asbuilt_<name>.py` from the same facts file, in
+   the page's tab order, and build it with `frames.py` (§4).
+6. In `DESIGN.md`, point at the plates by name (`architecture.html#matcher`); never
+   ASCII boxes in markdown, and no second copy of a figure's table.
+
+The spec under `.claude/docs/specs/` stays the record of the design conversation; the
+run's copy is the one kept current, with a "Checked against" line naming the commit and
+date.
 
 Hand off with: `/proto-research` to investigate the open questions, or
 `/proto-plan` directly if there are none.

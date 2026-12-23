@@ -33,7 +33,10 @@ def approval_path(pack_path: Path) -> Path:
 
 
 def approve(pack_path: Path, approved_by: str, *, now: datetime | None = None) -> ApprovalRecord:
-    """Validate the pack and write its approval record. `approved_by` names a person."""
+    """Validate the pack and write its approval record. `approved_by` names a person.
+
+    This function cannot tell a person from a script: the terminal check is on the CLI path
+    (`kg.cli._require_tty`), the only caller that should reach it as a human act."""
     if not approved_by.strip():
         raise ValueError("approved_by must name the person approving the pack")
     pack = load_pack(pack_path)

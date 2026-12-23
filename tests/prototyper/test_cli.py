@@ -5,6 +5,7 @@ import pytest
 
 from prototyper import cli as cli_mod
 from prototyper.graph import checkpoint_state, open_checkpointer
+from prototyper.prices import SOURCE_DATE
 from prototyper.runfs import default_run_dir, make_slug
 from tests.prototyper.conftest import PRD_AGENT
 from tests.prototyper.graph_helpers import APPROVE, events, run_cli, write_prd
@@ -68,7 +69,7 @@ def test_dry_run_prints_an_estimate_and_pauses_at_gate_1_with_json_on_stdout(
 ):
     res = _start(prd, tmp_path / "run", fake_copier)
     assert res.code == 10, res.err
-    assert "USD" in res.err and "nominal" in res.err and "2026-10-06" in res.err
+    assert "USD" in res.err and "nominal" in res.err and SOURCE_DATE in res.err
     payload = res.json  # stdout is exactly one JSON object
     assert payload["gate"] == "requirements"
     assert "track" in payload and "open_questions" in payload

@@ -1,0 +1,29 @@
+{
+  "accepted": false,
+  "accepted_by": "operator-flag",
+  "build_id": "old1",
+  "headline_metric": "human_turns_to_accept",
+  "metrics": {
+    "cache_creation_tokens": 60,
+    "cache_read_tokens": 80,
+    "calls": 2,
+    "input_tokens": 20,
+    "output_tokens": 40
+  },
+  "not_applicable": {
+    "human_turns_to_accept": "NOT_ACCEPTED"
+  },
+  "schema": "benchmark-record/1",
+  "since": "2026-12-10T10:00:00+00:00",
+  "until": "2026-12-10T11:00:00+00:00",
+  "window": {
+    "cwd_count": 1,
+    "files_unreadable": 0,
+    "first_timestamp": "2026-12-10T10:01:00+00:00",
+    "last_timestamp": "2026-12-10T10:04:00+00:00",
+    "lines_skipped": 0,
+    "records_without_cwd": 0,
+    "sessions": 1,
+    "tool_results_unresolved": 0
+  }
+}

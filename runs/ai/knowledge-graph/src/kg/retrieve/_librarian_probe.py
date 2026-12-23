@@ -11,6 +11,7 @@ in-process time of the search call alone so latency excludes `uv run` startup (f
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import time
@@ -24,13 +25,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--expand", action="store_true")
     args = ap.parse_args(argv)
 
-    from librarian.retrieval.ranking import search_rows
+    # Librarian logs warnings to stdout by default; stdout here carries only the JSON object.
+    with contextlib.redirect_stdout(sys.stderr):
+        from librarian.retrieval.ranking import search_rows
 
-    t0 = time.perf_counter()
-    rows, degraded = search_rows(
-        args.query, domain=args.domain, limit=args.limit, tool="kg_baseline", expand=args.expand
-    )
-    ms = (time.perf_counter() - t0) * 1000
+        t0 = time.perf_counter()
+        rows, degraded = search_rows(
+            args.query, domain=args.domain, limit=args.limit, tool="kg_baseline", expand=args.expand
+        )
+        ms = (time.perf_counter() - t0) * 1000
     json.dump(
         {"rows": [list(r) for r in rows], "degraded": list(degraded), "retrieval_ms": ms},
         sys.stdout,

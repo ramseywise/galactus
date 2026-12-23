@@ -15,6 +15,7 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from kg import build as kb
 from kg.config import ConfigError, Settings
@@ -35,6 +36,7 @@ COMMANDS = (
     "inspect",
     "review",
     "promote",
+    "record-precision",
     "unpromote",
     "verify",
     "repeat",
@@ -80,6 +82,15 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--write-record", action="store_true", help="also write report+record on a dry run"
     )
+    p.add_argument(
+        "--limit", type=int, default=None, metavar="N",
+        help="build only the first N pages (a subset: never promotable)",
+    )  # fmt: skip
+    p.add_argument(
+        "--force-review",
+        action="store_true",
+        help="route every verdict to human review; nothing is auto-accepted",
+    )
     add("inspect", "show a build's stats and report").add_argument("build_id")
     p = add("review", "show the review queue, or apply a decisions file")
     p.add_argument("build_id")
@@ -88,6 +99,14 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("build_id")
     p.add_argument("--waive", action="append", default=[], metavar="PAGE")
     p.add_argument("--reason", default=None)
+    p = add(
+        "record-precision",
+        "record the box-5 accept-tier precision counts for a build (a human act)",
+    )
+    p.add_argument("build_id")
+    p.add_argument("--checked", type=int, default=None, help="accepted triples checked")
+    p.add_argument("--correct", type=int, default=None, help="of those, how many were correct")
+    p.add_argument("--by", default=None, help="the person who checked")
     add("unpromote", "demote a build and restore the previous promoted one").add_argument(
         "build_id"
     )
@@ -137,6 +156,16 @@ def _store(args: argparse.Namespace, settings: Settings) -> SqliteStore:
     return SqliteStore(db, corpus_root=settings.corpus_root)
 
 
+def _require_tty(stdin: Any, what: str) -> None:
+    """Refuse a human act when stdin is not a terminal.
+
+    This stops a piped or scripted call made by accident. It does not prove a person is there:
+    a process that allocates a pseudo-terminal passes it."""
+    isatty = getattr(stdin, "isatty", None)
+    if not callable(isatty) or not isatty():
+        raise RefusedError(f"{what} needs a terminal: a person runs it by hand")
+
+
 def _require_live(command: str) -> None:
     if os.environ.get("KG_LIVE") != "1":
         raise RefusedError(
@@ -150,20 +179,26 @@ def main(
     *,
     proposer: Proposer | None = None,
     seat: JudgeSeat | None = None,
+    stdin: Any = None,
 ) -> int:
-    """Entry point. `proposer` / `seat` inject fakes for tests; the live guard still applies."""
+    """Entry point. `proposer` / `seat` inject fakes for tests; the live guard still applies.
+    `stdin` (default `sys.stdin`) is checked for a terminal by the human-act commands."""
     args, extra = make_parser().parse_known_args(argv)
     if extra and args.command != "label":
         make_parser().error(f"unrecognised arguments: {' '.join(extra)}")
     try:
-        return _dispatch(args, extra, proposer, seat)
+        return _dispatch(args, extra, proposer, seat, sys.stdin if stdin is None else stdin)
     except (RefusedError, BuildRefused, NotApproved, ConfigError, BaselineError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return EXIT_REFUSED
 
 
 def _dispatch(
-    args: argparse.Namespace, extra: list[str], proposer: Proposer | None, seat: JudgeSeat | None
+    args: argparse.Namespace,
+    extra: list[str],
+    proposer: Proposer | None,
+    seat: JudgeSeat | None,
+    stdin: Any,
 ) -> int:
     cmd = args.command
     if cmd == "label":
@@ -190,6 +225,7 @@ def _dispatch(
         if args.dry_run:
             print(f"dry run: would approve {path.name} (sha256 {h}) as {args.by}; nothing written")
             return 0
+        _require_tty(stdin, "approve")
         rec = approve(path, args.by)
         kb.append_decision(
             args.decisions_dir,
@@ -222,6 +258,7 @@ def _dispatch(
         if args.decisions is None:
             print(render_table(_review_rows(store, args.build_id)))
             return 0
+        _require_tty(stdin, "review --decisions")
         n = apply_decisions(store, args.build_id, args.decisions)
         for line in args.decisions.read_text(encoding="utf-8").splitlines():
             if line.strip():
@@ -242,6 +279,39 @@ def _dispatch(
             reason=args.reason,
         )
         print(f"promoted {args.build_id}" + (f" (waived: {', '.join(waived)})" if waived else ""))
+        prec = kb.accept_precision(args.decisions_dir, args.build_id)
+        if prec is not None:
+            n_rows = kb.accept_precision_count(args.decisions_dir, args.build_id)
+            print(
+                f"accept-tier precision on record: {prec.correct}/{prec.checked} by {prec.by} "
+                f"(record {n_rows} of {n_rows}); neither its value nor its sample size was checked"
+            )
+        return 0
+    if cmd == "record-precision":
+        if args.checked is None or args.correct is None or not args.by:
+            raise RefusedError("record-precision needs --checked, --correct and --by")
+        if args.dry_run:
+            print(
+                f"dry run: would record {args.correct} correct of {args.checked} checked for "
+                f"{args.build_id} as {args.by}; nothing written"
+            )
+            return 0
+        _require_tty(stdin, "record-precision")
+        rec = kb.record_accept_precision(
+            args.decisions_dir,
+            args.build_id,
+            checked=args.checked,
+            correct=args.correct,
+            by=args.by,
+        )
+        lo, hi = rec.wilson95
+        print(
+            f"recorded accept-tier precision for {args.build_id}: {rec.correct}/{rec.checked} = "
+            f"{rec.precision:.3f} (Wilson 95% {lo:.3f}..{hi:.3f}); the pass threshold is undecided"
+        )
+        n_rows = kb.accept_precision_count(args.decisions_dir, args.build_id)
+        if n_rows > 1:
+            print(f"this replaces {n_rows - 1} earlier record(s) for the build, kept in the file")
         return 0
     if cmd == "unpromote":
         restored = kb.unpromote(store, args.build_id, decisions_dir=args.decisions_dir)
@@ -352,6 +422,8 @@ def _build(
                 pack_path=pack_path,
                 dry_run=True,
                 records_dir=records,
+                limit=args.limit,
+                force_review=args.force_review,
             )
         )
         print(report.render())
@@ -374,6 +446,8 @@ def _build(
             pack_path=pack_path,
             dry_run=False,
             records_dir=records,
+            limit=args.limit,
+            force_review=args.force_review,
         )
     )
     print(report.render())
@@ -398,6 +472,7 @@ class _NoModel:
     """Stands in for a proposer or seat on a dry run; any call is a bug."""
 
     name = "dry-run"
+    live = False
     last_usage = None
 
     def available(self) -> tuple[bool, str]:

@@ -1352,6 +1352,9 @@ _tasks:
   # ships. Demoted skills (workflow-*, git-*, docs-check, new-agent, etc.) were
   # removed from the template 2026-08-27 — they live in the repo that owns
   # their stage (guacamayo for production, galactus for prototyping).
+  # Conflict — resolved (CLAUDE.md order, step 1): proto-design ships again as a
+  # symlink (with .claude/specs/design-views.md), Ramsey 2026-12-10: "yes add
+  # proto-design to the template". The other proto-* skills stay demoted.
   - >-
     {{ 'true' if global_skills_source == 'vendored' else 'rm -rf ' ~
     _copier_conf.dst_path ~ '/.claude/skills/code-refactor ' ~

@@ -58,6 +58,8 @@ def build_body(candidate: Candidate, window: str) -> dict[str, Any]:
 
 class JevSeat:
     name = "jev"
+    unmetered = True
+    """Spend is never counted: the API's usage fields are unverified. Reports say so."""
 
     def __init__(
         self,
@@ -79,7 +81,7 @@ class JevSeat:
         ok, why = self.available()
         if not ok:
             return NotRun(reason=f"unavailable: {why}")
-        usage = Usage(model=MODEL)
+        usage = Usage(model=MODEL, unmetered=True)  # response shape unverified
         headers = {"Authorization": f"Bearer {self._settings.require_openrouter_key()}"}
         self.calls += 1
         try:

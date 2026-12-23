@@ -18,94 +18,132 @@ set -euo pipefail
 
 source "$(dirname "$0")/lib.sh"
 
-path=$(claude_path)
+# Pre-write: a payload this hook cannot read must BLOCK, not pass. lib.sh's jq helpers
+# abort the shell with a non-blocking code (jq exits 5 on a non-JSON payload) and an
+# empty payload yields an empty path, which reads as "not a plan doc" below. Both are
+# the check-that-cannot-run case, so this hook opts in to blocking here, in this file
+# only; lib.sh is shared with hooks whose payload handling must not change.
+# Valid JSON for a file that is not a plan doc (including `null` and `{}`) still
+# passes silently below.
+# A regex match, not `${_HOOK_INPUT//[[:space:]]/}`: on macOS bash 3.2 that global
+# substitution is quadratic in the payload (measured 2026-12-23: 27 s for 8 KB, minutes
+# for a whole-file Write of a plan doc), which hung the hook on every large write.
+if ! [[ "$_HOOK_INPUT" =~ [^[:space:]] ]]; then
+  block "plan_transition_validate: empty hook payload — the validator cannot tell which file is being written, so the write is blocked"
+fi
+path=$(claude_path 2>/dev/null) || block "plan_transition_validate: hook payload is not readable JSON — the validator cannot tell which file is being written, so the write is blocked"
 [ -z "$path" ] && exit 0
 echo "$path" | grep -q '/\.claude/docs/plans/.*\.md$' || exit 0
 on_spike_branch "$path" && exit 0
 
 # The fragment being written. Write carries .content, Edit carries .new_string;
 # claude_content() coalesces both (verified against lib.sh:27).
-fragment=$(claude_content)
+fragment=$(claude_content 2>/dev/null) || block "plan_transition_validate: could not read the fragment from the hook payload for $path — write blocked"
 [ -z "$fragment" ] && exit 0
 
 # Deliberate divergence from plan_status_validate.sh:9, which exits 0 when the file
 # does not exist. Here a missing file is the ORIGIN case, and an origin write that
 # declares a `From:` is claiming a prior state that never existed — exactly the lie
-# this hook exists to catch. It is handled in Python as an empty prior, not skipped.
-prior_doc=""
-[ -f "$path" ] && prior_doc=$(cat "$path")
+# this hook exists to catch. The Python block reads the prior doc itself (bytes, so
+# invalid UTF-8 or NUL cannot be mangled by a shell variable); a missing file is an
+# empty prior there, not a skip.
 
 # The Python block goes to a temp file rather than a heredoc inside `$(...)`.
 # Same reason recorded at plan_status_validate.sh:14-18: command substitution
 # processes backticks as legacy command substitution *before* the quoted heredoc
 # protects them, which mangles the fence regexes below into a syntax error.
-_py=$(mktemp -t plan_transition_validate) || exit 0
+_py=$(mktemp -t plan_transition_validate) || {
+  log_event "plan_transition_validate" 2 "validator could not run (mktemp): $path"
+  block "plan_transition_validate: the validator could not run (no temp file) for $path — write blocked"
+}
 trap 'rm -f "$_py"' EXIT
 cat > "$_py" <<'PY'
 import os
-import re
 import sys
 
-# Read prior doc and fragment as a NUL-delimited pair on stdin. Not argv: a
-# fragment is arbitrarily long and can contain anything, including NUL-adjacent
-# binary from a botched write.
-raw = sys.stdin.read()
-prior_doc, _, fragment = raw.partition("\0")
+# Fence filter, field regex, line splitting, BOM handling and the state vocabulary are
+# shared with plan_status_validate.sh (plan_header.py): a transition validator that
+# disagreed with the field validator about what a `Status:` line *is* would be a new
+# class of defect — one hook blocking a write the other considers well-formed.
+sys.path.insert(0, os.environ["PLAN_HEADER_DIR"])
+from plan_header import (  # noqa: E402
+    STATES, decode, duplicate_issues, field_values, first_token, has_valid_describes,
+    split_lines, unfenced,
+)
+
+path = sys.argv[1]
+doc_name = os.path.basename(path)
 
 
-def unfenced(src):
-    """Drop fenced code blocks before any field scan.
-
-    Copied verbatim from plan_status_validate.sh:37-69, deliberately. A
-    transition validator that disagreed with the field validator about what a
-    `Status:` line *is* would be a new class of defect — one hook blocking a
-    write the other considers well-formed.
-
-    Fences are matched by marker and width, not a bare toggle: a 4-backtick
-    block wrapping a 3-backtick one toggles four times under a boolean and
-    leaks the inner content as front matter.
-    """
-    out = []
-    opener = None
-    fence_re = re.compile(r"^[ \t]*(`{3,}|~{3,})")
-    for ln in src:
-        m = fence_re.match(ln)
-        if m:
-            marker = m.group(1)
-            if opener is None:
-                opener = marker
-                continue
-            if marker[0] == opener[0] and len(marker) >= len(opener):
-                opener = None
-                continue
-            # A shorter or different-marker fence is content inside the block.
-        if opener is None:
-            out.append(ln)
-    return out
+def reject(title, *body):
+    sys.stderr.write(f"\nplan_transition_validate: {title}\n\n")
+    for ln in body:
+        sys.stderr.write(f"  {ln}\n")
+    sys.exit(10)
 
 
-def field_value(lines, name):
-    """First-match-wins scan for `Field:`, tolerant of bold markers.
+# The fragment arrives on stdin as bytes (not argv: it is arbitrarily long). Strict
+# decode: invalid UTF-8 in what is about to be written is a rejection, not a crash.
+try:
+    fragment = decode(sys.stdin.buffer.read())
+except UnicodeDecodeError as exc:
+    reject(
+        "the fragment is not valid UTF-8",
+        doc_name,
+        f"byte offset {exc.start} cannot be decoded, so the header cannot be read.",
+    )
 
-    Same tolerant form as plan_status_validate.sh — `**Status**: X` and
-    `Status: X` are the same declaration, and a hook that accepted one but not
-    the other would reject docs the other hook wrote.
-    """
-    pat = re.compile(r"^[ \t]*(?:\*\*)?" + name + r"(?:\*\*)?:[ \t]*(.*)$")
-    for ln in lines:
-        m = pat.match(ln)
-        if m:
-            v = m.group(1).strip()
-            # One token, matching the field validator: `READY (pending)` is not READY.
-            return v.split()[0] if v.split() else ""
-    return None
+# The prior doc is only OBSERVED, never validated here, so decode it leniently: a
+# strict decode would make a corrupt doc unfixable by a whole-file Write. A missing
+# file is the ORIGIN case — an empty prior.
+try:
+    with open(path, "rb") as fh:
+        prior_doc = decode(fh.read(), "replace")
+except FileNotFoundError:
+    prior_doc = ""
 
 
-frag_lines = unfenced(fragment.splitlines(keepends=True))
-prior_lines = unfenced(prior_doc.splitlines(keepends=True))
+def state_value(lines, name):
+    vals = field_values(lines, name)
+    return first_token(vals[0]) if vals else None
 
-to = field_value(frag_lines, "Status")
-declared = field_value(frag_lines, "From")
+
+frag_lines = unfenced(split_lines(fragment))
+prior_lines = unfenced(split_lines(prior_doc))
+
+# One header field, one line: two Status:/From: lines in the fragment are ambiguous
+# (first-match-wins would never read the second). Same rule as plan_status_validate.sh.
+dups = duplicate_issues(frag_lines, ("Status", "From"))
+if dups:
+    reject("the fragment declares a header field more than once", doc_name, *[d.strip() for d in dups])
+
+to = state_value(frag_lines, "Status")
+declared = state_value(frag_lines, "From")
+
+# Same canonical-token rule as plan_status_validate.sh: `planned` is not PLANNED.
+for label, tok in (("Status", to), ("From", declared)):
+    if tok is not None and tok not in STATES:
+        reject(
+            f"{label}: '{tok}' is not a canonical state",
+            doc_name,
+            f"expected one of: {', '.join(sorted(STATES))}",
+        )
+
+observed = state_value(prior_lines, "Status")
+
+# ORIGIN WRITE: a new doc (no file / empty file), or one that had no `Status:` and is
+# being given one. It must say what it describes. Existing docs being edited are NOT
+# checked (about 60 predate the rule) — this is the only hook that can tell an origin
+# from an edit, so the rule lives here and nowhere else. `Describes:` may sit in the
+# fragment or already in the prior doc.
+if not observed and (not prior_doc.strip() or to is not None):
+    if not has_valid_describes(frag_lines + prior_lines):
+        reject(
+            "a new plan doc must carry a Describes: line",
+            doc_name,
+            "add `Describes: current`, `Describes: partly (<what differs>)` or",
+            "`Describes: historical` to the header (CLAUDE.md, Routing).",
+        )
 
 # THE FRAGMENT RULE. The single most load-bearing branch in this hook: it is what
 # keeps the two-Edit `Status:`/`Review:` pair legal (plan_status_validate.sh:164
@@ -122,14 +160,13 @@ declared = field_value(frag_lines, "From")
 if not to or not declared:
     sys.exit(0)
 
-observed = field_value(prior_lines, "Status")
 
 # ORIGIN. No file, or a file with no `Status:`, is an origin write. Declaring a
 # `From:` there claims a prior state that never existed.
 if not observed:
     sys.stderr.write(
         "\nplan_transition_validate: origin write declares a prior state\n\n"
-        f"  {os.path.basename(sys.argv[1] if len(sys.argv) > 1 else 'doc')}\n"
+        f"  {doc_name}\n"
         f"  declares  From: {declared}\n"
         "  but the doc has no prior Status: on disk — there is no state to come from.\n\n"
         "  An origin write (new doc, or one with no Status:) must not carry From:.\n"
@@ -187,13 +224,22 @@ verdict=""
 # `|| status=$?` on the *substitution*, not inside it — a `$(...)` runs in a
 # subshell, so an assignment made in there is discarded when it exits. This exact
 # bug made plan_status_validate.sh log every rejection as a pass.
-verdict=$(printf '%s\0%s' "$prior_doc" "$fragment" | python3 "$_py" "$path") || status=$?
+# The fragment goes on stdin; Python reads the prior doc itself. `-I` keeps the temp
+# file's directory and the cwd off sys.path (plan_header.py is added explicitly).
+verdict=$(printf '%s' "$fragment" | PLAN_HEADER_DIR="$(cd "$(dirname "$0")" && pwd)" python3 -I "$_py" "$path") || status=$?
 
 if [ "$status" -eq 10 ]; then
   # Exit 2 is the blocking code for PreToolUse as well as PostToolUse: stderr is fed
   # back so the writer sees the reason. Matches lib.sh's block() convention.
   log_event "plan_transition_validate" 2 "reject: $path"
   exit 2
+fi
+# Only an explicit success code is a pass. A Python crash (exit 1) or a missing
+# python3 (127) means the check did not run, and a pre-write hook that cannot run
+# must block rather than widen access.
+if [ "$status" -ne 0 ]; then
+  log_event "plan_transition_validate" 2 "validator error rc=$status: $path"
+  block "plan_transition_validate: the validator could not run (exit $status) for $path — write blocked. Check the hook install (python3, plan_header.py beside this hook)."
 fi
 
 # Drop a per-write token when — and only when — this run actually compared a

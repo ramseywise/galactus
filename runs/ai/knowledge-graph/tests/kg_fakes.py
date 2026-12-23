@@ -27,6 +27,7 @@ class ScriptedProposer:
     """
 
     name = "scripted"
+    live = False
 
     def __init__(
         self,

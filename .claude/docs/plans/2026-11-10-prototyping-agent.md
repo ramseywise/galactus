@@ -1,8 +1,10 @@
 # Prototyping agent — a LangGraph graph from PRD to reviewed design and scaffold
 
-Status: EXECUTED
-From: IN_PROGRESS
-Review: pending
+Status: COMPLETE
+From: EXECUTED
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Epistemic: NO_CONFLICT
 Epistemic-by: fog (fog-advisor, one dispatch; 12 findings, 11 closed by the plan's "Refinement amendments", 1 sub-finding declined with reason)
 Epistemic-at: 2026-11-10
@@ -633,3 +635,7 @@ Open after review:
 - Gold labels in `evals/prototyper/gold/labels.json` are provisional until Ramsey reviews them.
 
 Checks at exit: `uv run pytest tests/prototyper -q` 443 passed, 4 deselected; slow suite 4 passed; whole repo 2076 passed, 42 skipped; ruff clean; eval dry run and `--compare` exit 0 with every model-dependent metric `not_run (reason: dry run)`. No paid model call was made. Staged, not committed.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance, given with these loose ends open: AR-002, AR-004, the `_doc_scan` false positives, provisional gold labels, no priced live run, and the marketing-comms Dockerfile `--no-default-groups` question.

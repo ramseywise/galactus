@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,7 @@ from experiments.record import (
     NotApplicable,
     RunRecord,
 )
-from runs._shared.parity import INDEX_ROOT, _tagged, persist, toolkit_code_state
+from runs._shared.parity import INDEX_ROOT, _tagged, persist, record_destination, toolkit_code_state
 
 
 def _sample_record() -> RunRecord:
@@ -105,3 +105,14 @@ class TestNamingContract:
         persist(record, dry_run=False, target=target)
         loaded = read_record(target)
         assert loaded.data.frame_hash == record.data.frame_hash
+
+
+def test_record_destination_keeps_dry_runs_beside_their_report(tmp_path):
+    common = {
+        "frame_hash": "b" * 64,
+        "now": datetime(2026, 12, 17, 9, 30, 0, tzinfo=UTC),
+        "report_path": tmp_path / "report.html",
+    }
+    name = "20261217T093000Z-bbbbbbbb.json"
+    assert record_destination(dry_run=True, **common) == tmp_path / name
+    assert record_destination(dry_run=False, **common) == INDEX_ROOT / name

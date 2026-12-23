@@ -661,3 +661,27 @@ failure mode the #13 rollback discussion was built around does not arise here.
 - The seven `disable-model-invocation` flags are still set; `git diff` shows no frontmatter change
 - The ledger reader classifies forward/backward/lateral and counts loop-backs, with tests
 - ~~The parity defect (V1) is filed as its own issue~~ — dropped; repaired 2026-08-15 20:13
+
+## Carried in on 2026-12-17
+
+Nothing in this plan is built. Its bands now conflict with `pipeline.md` (FRAME, BUILD, REVIEW, CROSS),
+and `/proto-build` already routes between phases. **Decide first whether this is still wanted.**
+
+From `2026-08-15-fast-loop-borrowables.md`:
+
+- FB1. M1 and M6, one decision: a phase-level status other processes can read, and stages that stay
+  inert until their gate opens.
+- FB2. M2: the "audit, don't assert" paragraph.
+- FB3. M3: confirmations carry a proposed answer; `human_approval` is never derived.
+- FB4. M4: the router, the largest part not built.
+- FB5. M5: record backward transitions.
+- FB6. Q3: how a non-blocking band 2 fits with human gates.
+- FB7. Q5: budgets for bands 3 and 4 have never been measured.
+- FB8. A declared cap on folds and models as the default.
+
+Already decided there: bands sit over `Status:` (Q1), routing uses `Workflow` (Q2), the gate owner (Q4).
+From `2026-08-15-gal-23-hitl-gradient.md`: its L4 arm waits on this plan.
+
+## Not verified
+
+- Whether the six open findings in the header still apply to the current pipeline.

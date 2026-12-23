@@ -1,10 +1,11 @@
 """Run-agnostic record helpers — written once, consumed by every run.
 
-Three things, each here because it was otherwise duplicated or advisory:
+Four things, each here because it was otherwise duplicated or advisory:
 
 - `_tagged` — `NotApplicable` → JSON-native tagged dict, needed inside
   `resolved_config` (which `experiments.io` passes through without coercion).
 - `_toolkit_code_state` — provenance of the ML toolkit tree.
+- `record_destination` — where a run's record lands, and under what name.
 - `persist` — the single enforcing chokepoint into `runs/_index/`. A dry-run
   never writes there; enforced against the resolved target so no caller can
   opt out by constructing its own path.
@@ -13,6 +14,7 @@ Three things, each here because it was otherwise duplicated or advisory:
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from pathlib import Path
 
 from experiments.io import _NOT_APPLICABLE_KEY, write_record
@@ -52,6 +54,16 @@ def toolkit_code_state() -> dict[str, object]:
         "git_sha": _tagged(state.git_sha),
         "dirty": state.dirty,
     }
+
+
+def record_destination(*, dry_run: bool, frame_hash: str, now: datetime, report_path: Path) -> Path:
+    """Where a run's record lands.
+
+    `runs/_index/{utc_timestamp}-{frame_hash[:8]}.json` for real runs; the identical
+    name beside the (temporary) report for dry runs, which never write into the index.
+    """
+    name = f"{now:%Y%m%dT%H%M%SZ}-{frame_hash[:8]}.json"
+    return (report_path.parent if dry_run else INDEX_ROOT) / name
 
 
 def persist(record: RunRecord, *, dry_run: bool, target: Path) -> Path:

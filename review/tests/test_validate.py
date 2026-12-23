@@ -129,3 +129,23 @@ def test_unknown_violation_code_rejected():
     ok, reason, _ = validate_finding(data, repo_root=str(REPO_ROOT))
     assert not ok
     assert reason == "sanyi"
+
+
+def test_unanchored_finding_is_kept_and_marked_not_verified():
+    """No start line means check 4 has nothing to match. The finding passes,
+    because a missing file has no line to cite, and `anchor_state` says the
+    quote was never compared, so "accepted" is not read as "verified"."""
+    from review.models import ReviewFinding
+    from review.validate import anchor_state
+
+    data = load("finding_valid")
+    assert anchor_state(ReviewFinding.model_validate(data)) == "anchored"
+
+    for loc in data["location"]["files"]:
+        loc.pop("start_line", None)
+        loc.pop("end_line", None)
+    data["quoted_span"] = "text that appears nowhere in the file"
+
+    ok, reason, _ = validate_finding(data, repo_root=str(REPO_ROOT))
+    assert ok and reason == ""
+    assert anchor_state(ReviewFinding.model_validate(data)) == "unanchored"

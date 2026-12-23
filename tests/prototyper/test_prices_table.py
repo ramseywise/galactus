@@ -1,0 +1,31 @@
+"""The shipped price table, one hand-computed dollar figure per model."""
+
+from __future__ import annotations
+
+import pytest
+
+from prototyper.prices import PRICES, cost_micro_usd
+
+# 1M input, 100K output, 1M cache write (1-hour rate), 10M cache read.
+USAGE = {
+    "input_tokens": 1_000_000,
+    "output_tokens": 100_000,
+    "cache_creation_tokens": 1_000_000,
+    "cache_read_tokens": 10_000_000,
+}
+
+EXPECTED_MICRO_USD = {
+    "claude-haiku-5-5": 450_000,  # 0.10 + 0.05 + 0.20 + 0.10
+    "claude-sonnet-5-5": 8_000_000,  # 2 + 1 + 4 + 1
+    "claude-opus-5-5": 16_000_000,  # 4 + 2 + 8 + 2
+    "claude-fable-5-2": 30_000_000,  # 8 + 4 + 16 + 2
+}
+
+
+@pytest.mark.parametrize("model", sorted(EXPECTED_MICRO_USD))
+def test_cost_of_a_fixed_usage(model: str) -> None:
+    assert cost_micro_usd(model, USAGE) == EXPECTED_MICRO_USD[model]
+
+
+def test_every_listed_model_has_an_expected_figure() -> None:
+    assert set(PRICES) == set(EXPECTED_MICRO_USD)

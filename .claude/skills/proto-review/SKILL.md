@@ -321,8 +321,15 @@ All eleven dimensions get a row every run, including the skipped ones — an ele
 what Stage 7 reports, and rung 1 reads `status` across every row. `validation_failures` is
 a **count**, not a list; passing a list crashes the CLI rather than being rejected cleanly.
 
-It returns `{"merge_decision": "..."}`. That value is the verdict. Write it into the
-report as returned.
+It returns `{"merge_decision": "...", "evidence": {"anchored": N, "unanchored": M,
+"unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into the report as
+returned.
+
+`evidence` says how many findings had their quote matched against a cited line. An
+unanchored finding (no start line, such as one about a missing file) is kept, but nothing
+checked its quote: list each `unanchored_ids` entry in the report as **unverified
+evidence**, apart from the anchored findings, and never describe the review's evidence as
+checked without that count beside it.
 
 **Do not reimplement the ladder in prose here, and do not adjust its output.** The rungs
 live in `review/verdict.py` as a pure function precisely so the decision is reproducible

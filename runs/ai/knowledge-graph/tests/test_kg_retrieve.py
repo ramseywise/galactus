@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from kg.retrieve import (
     effective_k,
     run_baseline,
 )
-from kg.retrieve.librarian_baseline import PROBE, build_command
+from kg.retrieve.librarian_baseline import PROBE, build_command, parse_probe_output
 from kg.store import SqliteStore
 
 PAGE = "eval/p.md"
@@ -267,3 +268,29 @@ def test_live_probe_returns_rows(tmp_path: Path) -> None:
     assert r.retrieval_ms >= 0
     assert isinstance(r.degraded, tuple)
     assert all(isinstance(x, Row) for x in r.rows)
+
+
+def test_probe_keeps_library_output_off_stdout(tmp_path: Path) -> None:
+    """Librarian logs to stdout by default; a warning there must not corrupt the JSON."""
+    pkg = tmp_path / "librarian" / "retrieval"
+    pkg.mkdir(parents=True)
+    (tmp_path / "librarian" / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "ranking.py").write_text(
+        "print('2026-01-01 import-time warning')\n"
+        "def search_rows(query, **kw):\n"
+        "    print('2026-01-01 retrieval_degraded')\n"
+        "    return [], ['x']\n",
+        encoding="utf-8",
+    )
+    code = (
+        "import runpy, sys; sys.path.insert(0, sys.argv[1]); "
+        "sys.argv = [sys.argv[2], '--query', 'q']; "
+        "runpy.run_path(sys.argv[0], run_name='__main__')"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path), str(PROBE)],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert parse_probe_output(proc.stdout).degraded == ("x",)
+    assert "retrieval_degraded" in proc.stderr

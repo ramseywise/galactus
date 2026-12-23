@@ -11,8 +11,10 @@ Human decisions (approvals, review decisions, waivers, promotions) append to
 `<decisions_dir>/<build_id>.jsonl`, outside the store, so deleting or rebuilding the store
 cannot lose them (fog FA-005).
 
-Phase-B note: promotion will additionally require a measured accept-tier precision on live
-proposer output in the decisions file (fog FA-004). Not enforced in Phase A.
+Promotion of a build that used a live proposer requires a recorded, measured accept-tier
+precision in the decisions file (fog FA-004; `record_accept_precision`). The precision is
+computed here from counts a human entered; the pass threshold is the owner's undecided
+rule, so promotion checks only that the record exists and never compares it to a number.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from kg.profile import (
     Profile,
     census,
     estimate_cost,
+    first_pages,
     iter_pages,
     refuse_if_empty,
     refuse_if_over,
@@ -100,7 +103,8 @@ class BuildReport:
     gate_passed: int = 0
     duplicates: int = 0
     judged_candidates: int = 0  # kept after dedupe: what the judge was asked about
-    verdicts: int = 0
+    verdicts: int = 0  # verdicts written to the store with their page
+    verdicts_discarded: int = 0  # judged, but the page went not_run so nothing was written
     judge_not_run: int = 0
     tiers: dict[str, int] = field(default_factory=lambda: {"accept": 0, "review": 0, "reject": 0})
     band_rate: Rate = field(default_factory=lambda: NotApplicable("no judged candidates"))
@@ -112,6 +116,9 @@ class BuildReport:
     halted_reason: str | None = None
     promotable: bool = False
     reasons: list[str] = field(default_factory=list)
+    limit: int | None = None  # build only the first N pages (a subset, never promotable)
+    force_review: bool = False  # every verdict routed to review; nothing auto-accepted
+    live_proposer: bool = True  # False only if the proposer declares it; gates promote
 
     @property
     def accepted(self) -> int:
@@ -137,12 +144,17 @@ class BuildReport:
             f"gates passed {self.gate_passed} = {self.duplicates} duplicate + "
             f"{self.judged_candidates} sent to the judge",
             f"judged: {self.judged_candidates} sent = {self.verdicts} verdicts + "
+            f"{self.verdicts_discarded} discarded with their page + "
             f"{self.judge_not_run} judge not_run",
             f"tiers (of {self.verdicts} verdicts): accept {self.tiers['accept']}, "
             f"review {self.tiers['review']}, reject {self.tiers['reject']}",
             f"band rate: {_ratio(self.tiers['review'], self.verdicts, self.band_rate)}"
             " of verdicts routed to review",
         ]
+        if self.limit is not None:
+            lines.append(f"LIMITED: first {self.limit} page(s) of the domain only")
+        if self.force_review:
+            lines.append("force-to-review: every verdict routed to review, none auto-accepted")
         if self.gate_failures_by_gate:
             lines.append(
                 "gate failures: "
@@ -247,6 +259,11 @@ def read_decisions(decisions_dir: Path, build_id: str | None = None) -> list[dic
 def usage_usd(usage: Usage | None) -> float:
     """Dollars for one metered call. Zero tokens cost nothing even for an unpriced model
     (scripted fakes); any tokens on an unpriced model halt rather than count as free."""
+    if usage is not None and usage.unmetered:
+        raise BuildHalted(
+            f"model {usage.model!r} spend is unmetered (its usage shape is unverified): "
+            "the ceiling cannot be enforced, halting"
+        )
     if usage is None or (usage.input_tokens == 0 and usage.output_tokens == 0):
         return 0.0
     price = PRICES.get(usage.model)
@@ -292,11 +309,23 @@ async def abuild(
     records_dir: Path | None = None,
     build_id: str | None = None,
     on_page: Callable[[str], None] | None = None,
+    limit: int | None = None,
+    force_review: bool = False,
 ) -> BuildReport:
-    """Run one build. `store` may be None only for a dry run (nothing is written)."""
+    """Run one build. `store` may be None only for a dry run (nothing is written).
+
+    `limit` builds only the first N pages in corpus order; the estimate, the ceiling check
+    and the report cover those pages only, and the build is never promotable. `force_review`
+    routes every verdict to review (nothing auto-accepted) and skips the band-rate halt,
+    since a band rate of 1.0 is then the design, not a signal.
+    """
+    if limit is not None and limit < 1:
+        raise BuildRefused(f"--limit must be at least 1, got {limit}")
     corpus_root = settings.corpus_root
     profile = census(corpus_root, domain)
     refuse_if_empty(profile)
+    if limit is not None:
+        profile = first_pages(profile, limit)
     estimate = estimate_cost(
         profile, proposer_model=settings.proposer_model, judge_model=settings.judge_model
     )
@@ -325,6 +354,9 @@ async def abuild(
         estimate_usd=estimate.usd,
         estimate_basis=estimate.basis,
         pages_total=profile.page_count,
+        limit=limit,
+        force_review=force_review,
+        live_proposer=getattr(proposer, "live", True) is not False,
     )
 
     if dry_run:
@@ -347,17 +379,31 @@ async def abuild(
     report.cost_basis = f"metered usage x kg.profile.prices_table (as of {SOURCE_DATE})"
     all_tiers: list[Tier] = []
     pages = list(iter_pages(corpus_root, domain))
+    if limit is not None:
+        pages = pages[:limit]
     done: set[str] = set()
     try:
         for page in pages:
             await _one_page(
-                page, pack, proposer, seat, store, build_id, report, meter, all_tiers, t_lo, t_hi
+                page,
+                pack,
+                proposer,
+                seat,
+                store,
+                build_id,
+                report,
+                meter,
+                all_tiers,
+                t_lo,
+                t_hi,
+                force_review,
             )
             done.add(page.path)
             if on_page:
                 on_page(page.path)
         report.band_rate = band_rate(all_tiers)
-        halt_if_over(report.band_rate, settings.band_rate_halt)
+        if not force_review:
+            halt_if_over(report.band_rate, settings.band_rate_halt)
     except BuildHalted as exc:
         report.halted_reason = str(exc)
         report.band_rate = band_rate(all_tiers)
@@ -401,6 +447,7 @@ async def _one_page(
     all_tiers: list[Tier],
     t_lo: float,
     t_hi: float,
+    force_review: bool = False,
 ) -> None:
     with span(OP_PROPOSE, getattr(proposer, "model", None) or "proposer", page=page.path):
         result = await proposer.propose(page, pack)
@@ -434,7 +481,14 @@ async def _one_page(
     for t, g in passed:
         by_key.setdefault(t.key, (t, g))
 
+    # Judge every candidate before writing any triple, so a judge failing partway leaves
+    # nothing of this page in the store to be served after a waiver (RT-001). An exception
+    # from the judge (a halt) likewise precedes every write. The writes themselves are not one
+    # transaction: a store error partway leaves rows under a build that is marked halted,
+    # which cannot be promoted. A verdict counts as discarded until its triple is written, so
+    # the tier counts `assess` reads never include one the store does not hold.
     judge_failures: list[str] = []
+    pending: list[tuple[Triple, Any, Verdict, Tier]] = []
     for triple in kept.kept:
         _, g = by_key[triple.key]
         report.judged_candidates += 1
@@ -445,16 +499,20 @@ async def _one_page(
             report.judge_not_run += 1
             judge_failures.append(out.reason)
             continue
-        report.verdicts += 1
-        tier = assign(out, t_lo, t_hi)
-        all_tiers.append(tier)
-        report.tiers[tier] += 1
-        store.write_triple(build_id, triple, ev, _judgement(seat, out), tier)
+        report.verdicts_discarded += 1
+        tier: Tier = "review" if force_review else assign(out, t_lo, t_hi)
+        pending.append((triple, ev, out, tier))
 
     if judge_failures:
         reason = f"judge not_run for {len(judge_failures)} candidate(s): {judge_failures[0]}"
         _mark_not_run(store, build_id, report, page.path, reason)
         return
+    for triple, ev, out, tier in pending:
+        store.write_triple(build_id, triple, ev, _judgement(seat, out), tier)
+        report.verdicts_discarded -= 1
+        report.verdicts += 1
+        report.tiers[tier] += 1
+        all_tiers.append(tier)
     store.write_page_result(build_id, result)
     report.pages_proposed += 1
 
@@ -489,10 +547,29 @@ def _finish(report: BuildReport, *, store: GraphStore | None, records_dir: Path 
         write_conformance(report, records_dir)
 
 
-def assess(report: BuildReport, waived: set[str]) -> tuple[bool, list[str]]:
+def assess(
+    report: BuildReport, waived: set[str], accepted_now: int | None = None
+) -> tuple[bool, list[str]]:
     """Whether `report` may be promoted, and why not. `waived` names not_run pages a human
-    accepted losing; no other refusal is waivable."""
+    accepted losing; no other refusal is waivable.
+
+    `accepted_now` is the store's current accept-tier count. A force-to-review build routed
+    everything to review, so the report's own count says nothing about it: it is judged on
+    the count after review decisions, and refused until one is supplied.
+    """
     reasons: list[str] = []
+    accepted = report.accepted
+    if report.force_review:
+        if accepted_now is None:
+            reasons.append(
+                "force-to-review build: promotable only after review decisions accept triples"
+            )
+        else:
+            accepted = accepted_now
+    if report.limit is not None:
+        reasons.append(
+            f"limited build (first {report.limit} of the domain's pages): a subset is not promotable"
+        )
     if report.dry_run:
         reasons.append("dry run: nothing was proposed or judged")
     if report.status != "complete":
@@ -501,7 +578,7 @@ def assess(report: BuildReport, waived: set[str]) -> tuple[bool, list[str]]:
     if open_pages:
         names = ", ".join(p for p, _ in open_pages)
         reasons.append(f"{len(open_pages)} page(s) not_run: {names}")
-    if report.pages_total and report.accepted == 0:
+    if report.pages_total and accepted == 0 and not (report.force_review and accepted_now is None):
         reasons.append(f"zero accepted triples over {report.pages_total} page(s)")
     if report.pages_total and report.pages_no_candidates * 2 > report.pages_total:
         reasons.append(
@@ -530,6 +607,85 @@ def current_promoted(decisions_dir: Path) -> str | None:
     return stack[-1] if stack else None
 
 
+ACCEPT_PRECISION = "accept_precision"
+Z95 = 1.959963984540054
+
+
+@dataclass(frozen=True)
+class AcceptPrecision:
+    """A human's count of accept-tier triples checked against the source, and how many were
+    correct. The precision and its Wilson interval are computed here, never typed in."""
+
+    build_id: str
+    checked: int
+    correct: int
+    by: str
+
+    @property
+    def precision(self) -> float:
+        return self.correct / self.checked
+
+    @property
+    def wilson95(self) -> tuple[float, float]:
+        n, p = self.checked, self.precision
+        denom = 1 + Z95**2 / n
+        centre = (p + Z95**2 / (2 * n)) / denom
+        half = Z95 * ((p * (1 - p) / n + Z95**2 / (4 * n**2)) ** 0.5) / denom
+        return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def record_accept_precision(
+    decisions_dir: Path, build_id: str, *, checked: int, correct: int, by: str
+) -> AcceptPrecision:
+    """Append the box-5 record (counts only) for `build_id`. A later record replaces an
+    earlier one; the earlier rows stay in the file (`accept_precision_count`). Validates the
+    counts; it does not judge whether the precision is good enough or the sample large enough
+    (both are the owner's undecided rule).
+
+    This function cannot tell a person from a script: the terminal check is on the CLI path
+    (`kg.cli._require_tty`)."""
+    if not by.strip():
+        raise BuildRefused("an accept-tier precision record must name the person who checked")
+    if checked < 1:
+        raise BuildRefused("checked must be at least 1: there is no precision over zero triples")
+    if not 0 <= correct <= checked:
+        raise BuildRefused(f"correct must be between 0 and checked ({checked}), got {correct}")
+    rec = AcceptPrecision(build_id, checked, correct, by.strip())
+    append_decision(
+        decisions_dir,
+        build_id,
+        {"kind": ACCEPT_PRECISION, "build_id": build_id, "checked": checked,
+         "correct": correct, "by": rec.by},
+    )  # fmt: skip
+    return rec
+
+
+def _accept_precision_rows(decisions_dir: Path, build_id: str) -> list[AcceptPrecision]:
+    """Every well-formed accept-precision record for `build_id`, oldest first."""
+    rows: list[AcceptPrecision] = []
+    for ev in read_decisions(decisions_dir, build_id):
+        if ev.get("kind") != ACCEPT_PRECISION:
+            continue
+        c, k, by = ev.get("checked"), ev.get("correct"), ev.get("by")
+        if (
+            isinstance(c, int) and isinstance(k, int) and not isinstance(c, bool)
+            and not isinstance(k, bool) and c >= 1 and 0 <= k <= c and isinstance(by, str) and by
+        ):  # fmt: skip
+            rows.append(AcceptPrecision(build_id, c, k, by))
+    return rows
+
+
+def accept_precision(decisions_dir: Path, build_id: str) -> AcceptPrecision | None:
+    """The latest well-formed accept-precision record for `build_id`, or None."""
+    rows = _accept_precision_rows(decisions_dir, build_id)
+    return rows[-1] if rows else None
+
+
+def accept_precision_count(decisions_dir: Path, build_id: str) -> int:
+    """How many well-formed records exist: above 1, the figure in force replaced an earlier one."""
+    return len(_accept_precision_rows(decisions_dir, build_id))
+
+
 def promote(
     store: GraphStore,
     build_id: str,
@@ -539,7 +695,14 @@ def promote(
     waive: list[str] | None = None,
     reason: str | None = None,
 ) -> list[str]:
-    """Promote a complete build or raise BuildRefused naming why. Returns waived pages."""
+    """Promote a complete build or raise BuildRefused naming why. Returns waived pages.
+
+    A build whose proposer was live also needs a measured accept-tier precision record in the
+    decisions file (spend-decision box 5; `record_accept_precision`). Only its existence is
+    checked: the pass threshold is the owner's undecided rule and is not defaulted here. Only
+    a proposer that declares `live = False` (a fake) is exempt: one that says nothing, or an
+    older report without the field, is treated as live.
+    """
     waived = set(waive or [])
     if waived and not (reason and reason.strip()):
         raise BuildRefused("--waive needs --reason: a waiver records why the page may be lost")
@@ -550,9 +713,18 @@ def promote(
     unknown = waived - {p for p, _ in report.not_run}
     if unknown:
         raise BuildRefused(f"--waive names pages that are not not_run: {sorted(unknown)}")
-    ok, reasons = assess(report, waived)
+    accepted_now = stats.triples.get("accept", 0) if report.force_review else None
+    ok, reasons = assess(report, waived, accepted_now)
     if not ok:
         raise BuildRefused(f"refusing to promote {build_id}: " + "; ".join(reasons))
+    if report.live_proposer and accept_precision(decisions_dir, build_id) is None:
+        raise BuildRefused(
+            f"refusing to promote {build_id}: it used a live proposer and no measured "
+            "accept-tier precision is recorded (spend-decision box 5). Check accepted triples "
+            "against their sources, then `kg record-precision`. The pass threshold is "
+            "undecided (owner's rule), so no precision value is compared here, only that a "
+            "measurement exists"
+        )
     for page in sorted(waived):
         append_decision(
             decisions_dir,

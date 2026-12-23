@@ -19,9 +19,8 @@ _POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_POC / "src"))
 
 # The only real `ml.reporting.html.write_report` output committed anywhere in this repo.
-# The fraud poc's own report.html is gitignored, and `ml.reporting` has no source in this
-# checkout (the ML_PACKAGE_ROOT gap), so the report cannot be regenerated here — the
-# sibling poc's artefact is the sole available ground truth for the toolkit's markup.
+# The fraud poc's own report.html is gitignored, so the sibling poc's artefact is the
+# committed ground truth for the toolkit's markup.
 _UPSTREAM_REPORT = _POC.parents[0] / "lending" / "docs" / "report.html"
 
 

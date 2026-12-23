@@ -52,22 +52,35 @@ from review.phases import (
 )
 from review.signals import active_dimensions, detect_injection, detect_signals, detect_track
 from review.transitions import DEFAULT_LEDGER, read_ledger
-from review.validate import validate_finding
+from review.validate import anchor_state, validate_finding
 from review.verdict import compute_verdict
 
 
 def _cmd_validate_finding(args: argparse.Namespace) -> int:
-    data = json.load(sys.stdin)
+    try:
+        data = json.load(sys.stdin)
+    except json.JSONDecodeError as e:
+        return _payload_error("not_json", f"stdin is not valid JSON: {e}")
     ok, reason, message = validate_finding(
         data, assigned_reporter=args.assigned_reporter, repo_root=args.repo_root
     )
-    json.dump({"ok": ok, "reason": reason, "message": message}, sys.stdout, indent=2)
+    out: dict = {"ok": ok, "reason": reason, "message": message}
+    if ok:
+        # Accepted is not the same as verified: a finding with no line anchor
+        # passes check 4 unmatched, and says so here.
+        out["anchor"] = anchor_state(ReviewFinding.model_validate(data))
+    json.dump(out, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0 if ok else 1
 
 
 def _cmd_detect_signals(args: argparse.Namespace) -> int:
-    files = json.load(sys.stdin)
+    try:
+        files = json.load(sys.stdin)
+    except json.JSONDecodeError as e:
+        return _payload_error("not_json", f"stdin is not valid JSON: {e}")
+    if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+        return _payload_error("schema", "payload must be a JSON list of file path strings")
     signals = detect_signals(files, repo_root=args.repo_root)
     dimensions = active_dimensions(signals)
     json.dump(
@@ -318,7 +331,21 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
         return _payload_error("schema", str(e))
 
     decision = compute_verdict(findings, dispatch, injection_hits, validation_failures)
-    json.dump({"merge_decision": decision.value}, sys.stdout, indent=2)
+    unanchored = [f.id for f in findings if anchor_state(f) == "unanchored"]
+    json.dump(
+        {
+            "merge_decision": decision.value,
+            # Counted apart, never folded into the decision: the ladder reads
+            # severity, and this says how many findings rest on an unmatched quote.
+            "evidence": {
+                "anchored": len(findings) - len(unanchored),
+                "unanchored": len(unanchored),
+                "unanchored_ids": unanchored,
+            },
+        },
+        sys.stdout,
+        indent=2,
+    )
     sys.stdout.write("\n")
     return 0
 

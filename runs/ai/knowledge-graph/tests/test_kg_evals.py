@@ -70,6 +70,7 @@ class ReportModel(BaseModel):
     repeats: int
     n_scored: int
     confusion: dict[str, int]
+    spend: dict[str, bool]
     notes: list[str]
     metrics: list[MetricModel]
 
@@ -171,7 +172,7 @@ def test_judge_claude_with_kg_live_but_no_key_refuses_naming_the_variable() -> N
 
 
 def test_judge_jev_without_its_key_refuses_naming_the_variable() -> None:
-    proc = run("--dry-run", "--judge", "jev")
+    proc = run("--dry-run", "--judge", "jev", KG_LIVE="1")
     assert proc.returncode != 0
     assert "OPENROUTER_API_KEY" in proc.stderr and "jev" in proc.stderr
 

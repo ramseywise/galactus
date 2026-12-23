@@ -10,7 +10,6 @@ Design: [docs/DESIGN.md](docs/DESIGN.md). Provenance: [docs/case-study.md](docs/
 both stores (SQLite, Neo4j), the Librarian baseline and both evals run end to end with
 `--dry-run`. Not yet done: the eval-v1 pack approval, the hand-labelled gold, the hand-written
 retrieval questions, and the spend decision ([docs/spend-decision.md](docs/spend-decision.md)).
-Source: 5,192 lines of Python under `src/`.
 
 ```bash
 uv run pytest runs/ai/knowledge-graph/tests -q     # Neo4j tests skip without NEO4J_URI; the count is printed
@@ -35,7 +34,13 @@ uv run python evals/run.py --retrieval --dry-run            # retrieval eval, sc
 
 Every command that would call a paid model refuses unless `KG_LIVE=1` is set, and that is
 set only after the spend checklist. `--judge jev` needs `OPENROUTER_API_KEY`, and
-`--store neo4j` needs `NEO4J_URI`. Each one refuses by name when its variable is missing.
+`--store neo4j` needs `NEO4J_URI`. Each one refuses by name when its variable is missing. `--judge jev` also needs `KG_LIVE=1`,
+and its spend is reported as UNMETERED (the seat returns no token counts, so zero means
+unknown, not free); a build with an unmetered seat halts.
+
+`kg promote` refuses a build that used a live proposer until a measured accept-tier
+precision is recorded with `kg record-precision <build_id> --checked N --correct M --by
+<name>`. The pass threshold is undecided; the record is required, its value is not checked.
 
 Neo4j, locally:
 
@@ -54,6 +59,9 @@ then record the approval bound to its hash:
 uv run python -m kg.cli approve eval --by Ramsey
 ```
 
+`approve`, `record-precision` and `review --decisions` need a terminal. That stops a script
+running them by accident; it does not prove a person is there, since a process can open a
+pseudo-terminal. They are for a person to run by hand.
 Any later edit changes the hash, and the pack is refused until it is approved again.
 
 ## Gold and questions (human work)
