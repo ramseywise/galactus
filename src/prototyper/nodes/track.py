@@ -6,10 +6,7 @@ from typing import Any
 
 from prototyper.nodes import NodeContext, read_prd
 from prototyper.state import GraphState
-
-# `_doc_scan` is private, but no public review.signals function returns the hit counts
-# (detect_track folds them into `reason`); review/ is not ours to edit.
-from review.signals import _doc_scan, detect_track
+from review.signals import detect_track, track_signals
 
 
 def normalize_track(detected: dict[str, Any]) -> str | None:
@@ -24,8 +21,8 @@ def route_track(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
     tracer.start("route_track")
     prd = read_prd(state)
     detected = detect_track(doc_text=prd, files=None, repo_root=str(ctx.repo_root))
-    # The hit counts are not in the detector's return except inside `reason`.
-    ml_hits, agent_hits = _doc_scan(prd)
+    signals = track_signals(prd)  # the hit counts, which the detector folds into `reason`
+    ml_hits, agent_hits = signals.ml_hits, signals.agent_hits
     track = normalize_track(detected)
     out: dict[str, Any] = {
         "track": track,

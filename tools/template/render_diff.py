@@ -127,7 +127,12 @@ def save(
     meta: Callable[[], str] = tree_meta,
 ) -> int:
     """Write a baseline. Refuses to replace an existing one unless ``force``."""
-    if has_baseline(directory) and not force:
+    # Stricter than has_baseline(): listings whose META is gone are not a baseline to check
+    # against, but they are still saved work, and this function deletes them below.
+    holds_saved_files = (directory / META_FILE).exists() or any(
+        directory.glob(f"*{LISTING_SUFFIX}")
+    )
+    if holds_saved_files and not force:
         print(
             f"render-diff: {directory} already holds a baseline; not overwriting. "
             "Pass --force to replace it.",

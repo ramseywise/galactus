@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from review.models import REPORTER_ID_PREFIX
@@ -306,6 +307,37 @@ def _doc_scan(doc_text: str) -> tuple[int, int]:
         agent += _count_distinct(code, _AGENT_IMPORT_PATTERNS)
 
     return ml, agent
+
+
+@dataclass(frozen=True)
+class TrackSignals:
+    """What the doc scan saw, as fields: the counts `detect_track` otherwise folds into `reason`.
+
+    `track` and `reason` are `detect_track`'s own for the same text, so a caller that
+    needs both the decision and the counts reads one result, not a private helper.
+    """
+
+    ml_hits: int
+    agent_hits: int
+    track: str | None
+    reason: str
+
+
+def track_signals(doc_text: str | None) -> TrackSignals:
+    """Distinct ML and agent pattern hits in `doc_text`, with the track they lead to.
+
+    Doc-only: no file signal is consulted, so `track` is what `detect_track(doc_text=...)`
+    returns with no `files`. Empty or missing text is zero hits and an abstention.
+    """
+    ml_hits, agent_hits = _doc_scan(doc_text) if doc_text else (0, 0)
+    detected = detect_track(doc_text=doc_text)
+    track = detected["track"]
+    return TrackSignals(
+        ml_hits=ml_hits,
+        agent_hits=agent_hits,
+        track=track if isinstance(track, str) else None,
+        reason=str(detected["reason"]),
+    )
 
 
 def detect_track(

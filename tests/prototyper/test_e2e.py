@@ -7,7 +7,7 @@ import os
 import pytest
 
 from prototyper.scripted import requirements_responder
-from review.signals import _doc_scan
+from review.signals import track_signals
 from tests.prototyper.conftest import PRD_AGENT, PRD_ML, Recorder
 from tests.prototyper.graph_helpers import APPROVE, drive, events, run_cli, write_prd
 
@@ -95,7 +95,7 @@ def test_scenario_3_product_language_ml_prd_is_not_routed_by_the_rule(tmp_path, 
 
 
 def test_scripted_reply_agent_on_a_prd_with_one_ml_phrase_yields_unknown(tmp_path, fake_copier):
-    assert _doc_scan(ONE_ML_PHRASE)[0] == 1  # exactly one ML hit: the rule still abstains
+    assert track_signals(ONE_ML_PHRASE).ml_hits == 1  # exactly one ML hit: the rule still abstains
     quote = "which invoices will be paid late"
 
     def says_agent(system, user):
@@ -156,7 +156,11 @@ def test_scripted_reply_ml_component_true_yields_four_reporters_with_no_ml_keywo
     tmp_path, fake_copier
 ):
     prd = "An assistant that estimates how likely a support ticket is to need a manager."
-    assert _doc_scan(prd) == (0, 0)  # nothing in the PRD for the rule or the default flag
+    hits = track_signals(prd)
+    assert (hits.ml_hits, hits.agent_hits) == (
+        0,
+        0,
+    )  # nothing in the PRD for the rule or the default flag
     counter = Recorder(lambda s, u: {"findings": []})
 
     def flagged(system, user):

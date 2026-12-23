@@ -8,6 +8,7 @@ frame, and that is an integration concern, not a unit-test one.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -17,6 +18,40 @@ import pytest
 
 _POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_POC / "src"))
+
+
+def _load_fraud_run():
+    """This run's `src/run.py`, loaded by path under a name no other run uses."""
+    name = "fraud_src_run"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, _POC / "src" / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[name]
+        raise
+    return module
+
+
+@pytest.fixture(autouse=True)
+def _run_means_this_runs_run(monkeypatch):
+    """Make `from run import ...` in these tests resolve to the fraud `run.py`.
+
+    Several directories hold a `run.py`, and `evals/prototyping/run.py` puts its own
+    directory first on `sys.path` when it is loaded. A bare `import run` then returns
+    whichever was loaded first in the session, which in CI was not this one. The entry is
+    set per test and removed after it, so no other suite sees it. If the module cannot be
+    imported (the ML toolkit is absent), nothing is set: the tests that need it already
+    skip on the toolkit.
+    """
+    try:
+        module = _load_fraud_run()
+    except Exception:  # noqa: BLE001 - absence of the toolkit is a skip elsewhere, not a crash here
+        return
+    monkeypatch.setitem(sys.modules, "run", module)
 
 # The only real `ml.reporting.html.write_report` output committed anywhere in this repo.
 # The fraud poc's own report.html is gitignored, so the sibling poc's artefact is the

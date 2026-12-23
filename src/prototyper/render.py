@@ -21,7 +21,10 @@ from typing import Any
 from prototyper.answers import Rejection, load_choices, validate_answers
 from prototyper.runfs import OutsideRunDir, RunDir
 
-UVX_COPIER = ["uvx", "--from", "copier>=9.3.0,<10", "copier"]
+# Same range as the `copier` dev dependency in pyproject.toml, so the fallback cannot run
+# an older Copier than the one the tests ran against (test_render.py pins the two together).
+COPIER_SPEC = "copier>=9.19,<10"
+UVX_COPIER = ["uvx", "--from", COPIER_SPEC, "copier"]
 COPIER_FLAGS = ["copy", "--overwrite", "--defaults", "--trust"]
 TIMEOUT_EXIT = 124
 STDERR_TAIL = 2000

@@ -101,8 +101,16 @@ def world(tmp_path) -> World:
 # ---- the two lists cover the real directories ------------------------------------------------
 
 
+# `runs/` is git-ignored and these three were never force-added, so a checkout from git
+# (CI) does not hold them. Their absence is expected; where they exist they are checked
+# like every other run. Drop a name from here when its run is committed.
+NOT_COMMITTED = {"ai/document-assistant", "ai/order-voice", "ml/best-time-to-call-challenge"}
+
+
 def test_every_real_run_has_exactly_one_of_wrapper_or_gap() -> None:
-    assert coverage_problems(RUNS_ROOT, WRAPPERS, load_gaps()) == []
+    expected_absent = {f"{run}: listed, but no such directory" for run in NOT_COMMITTED}
+    problems = coverage_problems(RUNS_ROOT, WRAPPERS, load_gaps())
+    assert [p for p in problems if p not in expected_absent] == []
     assert {w.run for w in WRAPPERS} | set(load_gaps()) == NINE_RUNS
 
 

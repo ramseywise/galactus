@@ -23,7 +23,7 @@ class Mapping:
     answers: dict[str, Any] | None
     gap: str | None
     by_hand: bool = False
-    note: str | None = None  # an answer was emitted, but from a default the design did not state
+    note: str | None = None  # the value rests on a default the design did not state
 
 
 @dataclass(frozen=True)
@@ -152,12 +152,21 @@ def _approval(component: Component, choices: dict[str, list[str]]) -> Mapping:
     if len(found) == 1:
         # copier's human_approval is an enum (none|sometimes|always), not a bool.
         return Mapping(component.kind, {"human_approval": found.pop()}, None)
-    why = "names more than one level" if found else "does not state a level"
+    # No level can be read from the design, so none is sent: copier applies the default
+    # its own `human_approval` question declares, and this file holds no second copy of
+    # that default to drift from it. The note is what puts the choice in the gap report.
+    if found:
+        why = f"names more than one level ({', '.join(sorted(found))}); the design must pick one"
+    else:
+        why = "does not state a level"
     return Mapping(
         component.kind,
-        {"human_approval": "sometimes"},
+        {},
         None,
-        note=f"human_approval: {component.name!r} {why}; the default 'sometimes' was used",
+        note=(
+            f"human_approval: {component.name!r} {why}; no answer was sent, so the default "
+            "of the human_approval question in copier.yaml applies"
+        ),
     )
 
 

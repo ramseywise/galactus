@@ -94,6 +94,21 @@ def test_save_refuses_to_overwrite(tmp_path: Path, capsys) -> None:
     assert (baseline / "python-only-defaults.listing").read_text() != saved
 
 
+def test_save_refuses_to_overwrite_listings_whose_meta_is_missing(tmp_path: Path, capsys) -> None:
+    baseline = tmp_path / "baseline"
+    first = _listings(tmp_path, "first", {"a.txt": "1\n"})
+    second = _listings(tmp_path, "second", {"a.txt": "2\n"})
+    assert _save(baseline, first) == 0
+    saved = (baseline / "python-only-defaults.listing").read_text()
+    (baseline / render_diff.META_FILE).unlink()
+
+    assert _save(baseline, second) != 0
+    assert "not overwriting" in capsys.readouterr().err
+    assert (baseline / "python-only-defaults.listing").read_text() == saved
+    # Without META it is still not a baseline that --check will compare against.
+    assert not render_diff.has_baseline(baseline)
+
+
 def test_check_fails_when_a_profile_has_no_saved_listing(tmp_path: Path, capsys) -> None:
     baseline = tmp_path / "baseline"
     one = _listings(tmp_path, "one", {"a.txt": "1\n"})

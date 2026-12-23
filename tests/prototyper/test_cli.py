@@ -64,6 +64,34 @@ def test_live_env_without_dry_run_reaches_the_stub_and_exits_1_with_no_network(
     assert code == 1 and "the live port arrives with the first-live-run plan" in err
 
 
+def test_dry_run_with_the_live_flag_set_makes_no_paid_call(
+    tmp_path, prd, fake_copier, monkeypatch, capsys
+):
+    """`--dry-run` wins over PROTOTYPER_LIVE=1: no paid port is built, called, or dialled."""
+    from prototyper import ports
+    from prototyper.meter import Meter
+
+    def paid_call(*a, **k):
+        raise AssertionError("the paid port was used under --dry-run")
+
+    def no_socket(*a, **k):
+        raise AssertionError("network used under --dry-run")
+
+    live = {"PROTOTYPER_LIVE": "1"}
+    assert not cli_mod._build_port(True, Meter(1.0), None, live).is_paid
+
+    monkeypatch.setattr(ports.AnthropicPort, "__init__", paid_call)
+    monkeypatch.setattr(ports.AnthropicPort, "complete", paid_call)
+    monkeypatch.setattr(socket, "socket", no_socket)
+    code = cli_mod.main(
+        ["run", str(prd), "--dry-run", "--run-dir", str(tmp_path / "run"), "--run-id", RUN_ID],
+        env={**fake_copier.env("ok"), **live},
+    )
+    captured = capsys.readouterr()
+    assert code == 10, captured.err  # paused at gate 1, exactly as without the flag
+    assert json.loads(captured.out)["gate"] == "requirements"
+
+
 def test_dry_run_prints_an_estimate_and_pauses_at_gate_1_with_json_on_stdout(
     tmp_path, prd, fake_copier
 ):

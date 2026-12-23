@@ -153,6 +153,45 @@ def test_unknown_name_exits_non_zero(capsys) -> None:
     assert "no_such_question" in capsys.readouterr().err
 
 
+def test_a_broken_private_ask_exits_non_zero_with_a_message(monkeypatch, capsys) -> None:
+    """resolve() leans on Copier's private Worker._ask(). If an upgrade removes or breaks
+    it, the caller must get exit 2 and a message, not a traceback or a stale table."""
+    from copier import Worker
+
+    def gone(self) -> None:
+        raise AttributeError("'Worker' object has no attribute '_ask'")
+
+    monkeypatch.setattr(Worker, "_ask", gone)
+    with pytest.raises(SystemExit) as exc:
+        _resolve()
+    assert exc.value.code == 2
+    assert "copier could not resolve" in capsys.readouterr().err
+
+
+def test_equal_derived_values_hide_no_validator_finding(monkeypatch) -> None:
+    """ts_project_root, mcp_server_slug and py_mcp_server_slug all resolve to `my-project`.
+
+    The validator compares substituted path strings, so a template entry under one of
+    those names can be matched through another (review finding CR-001). No such entry
+    exists today. This fails when one appears: the same analysis with the two MCP slugs
+    made distinct would then report a finding that the derived table hides.
+    """
+    assert (
+        validate_paths.VAR_DEFAULTS["ts_project_root"]
+        == validate_paths.VAR_DEFAULTS["mcp_server_slug"]
+        == validate_paths.VAR_DEFAULTS["py_mcp_server_slug"]
+    ), "the values no longer collide; this guard can go"
+    with_derived = validate_paths.run_static_analysis()
+
+    distinct = {
+        **validate_paths.VAR_DEFAULTS,
+        "mcp_server_slug": "distinct-mcp-slug",
+        "py_mcp_server_slug": "distinct-mcp-slug",
+    }
+    monkeypatch.setattr(validate_paths, "VAR_DEFAULTS", distinct)
+    assert validate_paths.run_static_analysis() == with_derived
+
+
 def test_missing_copier_exits_non_zero_without_a_fallback(monkeypatch, capsys) -> None:
     monkeypatch.setitem(sys.modules, "copier", None)
     with pytest.raises(SystemExit) as exc:

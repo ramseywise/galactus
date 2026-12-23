@@ -107,7 +107,26 @@ def test_copier_command_order_env_then_path_then_uvx(monkeypatch):
     assert copier_command({"PROTOTYPER_COPIER_CMD": "/x/fake --a"}) == ["/x/fake", "--a"]
     assert copier_command({}) == ["/usr/bin/copier"]
     monkeypatch.setattr(render.shutil, "which", lambda name: None)
-    assert copier_command({}) == ["uvx", "--from", "copier>=9.3.0,<10", "copier"]
+    assert copier_command({}) == ["uvx", "--from", "copier>=9.19,<10", "copier"]
+
+
+def test_uvx_fallback_uses_the_copier_range_pyproject_declares():
+    """One Copier range, two places: the dev dependency and the uvx fallback must agree."""
+    import tomllib
+
+    doc = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    declared = [
+        spec
+        for group in (
+            doc["project"].get("dependencies", []),
+            *doc["project"].get("optional-dependencies", {}).values(),
+            *doc.get("dependency-groups", {}).values(),
+        )
+        for spec in group
+        if isinstance(spec, str) and spec.replace(" ", "").startswith("copier")
+    ]
+    assert declared == [render.COPIER_SPEC]
+    assert render.COPIER_SPEC.endswith(",<10")  # the upper bound stays: 10 is untested
 
 
 def test_relative_or_outside_destination_raises(run, fake_copier, tmp_path):

@@ -28,7 +28,8 @@ def test_every_answer_name_exists_in_copier_yaml():
 def test_every_kind_maps_to_answers_gap_or_by_hand(choices):
     for kind in ComponentKind:
         m = map_component(c(kind, description="needs a description for other"), choices)
-        assert m.answers or m.gap or m.by_hand, kind
+        # A note with no answer is the fourth outcome: the value is left to copier's default.
+        assert m.answers or m.gap or m.by_hand or (m.answers == {} and m.note), kind
 
 
 def test_every_emitted_answer_value_validates(choices):
@@ -261,17 +262,28 @@ def test_human_approval_level_is_read_from_text(choices, name, description, leve
     assert m.answers == {"human_approval": level} and m.note is None
 
 
-def test_human_approval_unstated_defaults_with_a_note(choices):
+def test_human_approval_unstated_sends_no_answer_and_leaves_a_note(choices):
     comp = c("human_approval", "Approver", "a human checks things")
     m = map_component(comp, choices)
-    assert m.answers == {"human_approval": "sometimes"} and "was used" in m.note
+    assert m.answers == {} and m.gap is None
+    assert "no answer was sent" in m.note and "copier.yaml" in m.note
     plan = build_plan([comp], "agent", choices)
-    assert plan.answers["human_approval"] == "sometimes"
+    assert "human_approval" not in plan.answers  # copier's own default decides, not this tool
     assert plan.gaps == [] and [n.name for n in plan.notes] == ["Approver"]
     report = render_gap_report(plan, run_id="r1")
     assert "Approver" in report and "does not state a level" in report
 
 
-def test_human_approval_conflicting_levels_default_with_a_note(choices):
+def test_human_approval_conflicting_levels_send_no_answer_and_name_both(choices):
     m = map_component(c("human_approval", "Approver", "always, but never for reads"), choices)
-    assert m.answers == {"human_approval": "sometimes"} and "more than one" in m.note
+    assert m.answers == {} and "more than one level (always, none)" in m.note
+    assert "must pick one" in m.note
+
+
+def test_no_approval_level_is_written_into_the_mapper_as_a_default():
+    """The default lives in copier.yaml only; a literal here would be a second copy."""
+    import inspect
+
+    from prototyper import gapmap
+
+    assert '{"human_approval": "' not in inspect.getsource(gapmap._approval)

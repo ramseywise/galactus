@@ -7,7 +7,7 @@ from prototyper.nodes import NodeFailed, read_prd
 from prototyper.nodes.intake import IntakeError, intake_prd
 from prototyper.nodes.track import route_track
 from prototyper.state import SET_BY_CLI, WRITERS
-from review.signals import _doc_scan
+from review.signals import TrackSignals, track_signals
 
 
 def _state(tmp_path, text=None, raw=None, name="prd.md"):
@@ -100,10 +100,27 @@ def test_one_ml_pattern_abstains_and_counts_one_hit(started):
     assert out["track_signals"]["ml_hits"] == 1
 
 
-def test_doc_scan_still_returns_two_ints():
-    result = _doc_scan("train/test split and a system prompt")
-    assert isinstance(result, tuple) and len(result) == 2
-    assert all(isinstance(n, int) for n in result)
+def test_track_signals_is_the_public_contract_the_node_reads():
+    result = track_signals("train/test split and a system prompt")
+    assert isinstance(result, TrackSignals)
+    assert isinstance(result.ml_hits, int) and isinstance(result.agent_hits, int)
+    assert result.track is None or result.track in ("agent", "ml")
+    assert isinstance(result.reason, str) and result.reason
+
+
+def test_the_node_imports_nothing_private_from_review():
+    import ast
+    import inspect
+
+    from prototyper.nodes import track
+
+    names = [
+        alias.name
+        for node in ast.walk(ast.parse(inspect.getsource(track)))
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("review")
+        for alias in node.names
+    ]
+    assert names and not [n for n in names if n.startswith("_")]
 
 
 def _prd_state(tmp_path, ctx, raw):
