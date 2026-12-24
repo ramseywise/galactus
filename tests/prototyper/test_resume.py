@@ -21,6 +21,7 @@ from tests.prototyper.conftest import PRD_AGENT
 from tests.prototyper.graph_helpers import (
     APPROVE,
     ROOT,
+    answer,
     cli_cmd,
     cli_env,
     events,
@@ -67,7 +68,7 @@ def start(prd, run_dir, env, mode="ok"):
 def resume(run_dir, env, decision=None):
     args = ["resume", "--run-dir", str(run_dir), "--dry-run"]
     if decision is not None:
-        args += ["--decision", json.dumps(decision)]
+        args += ["--decision", json.dumps(answer(run_dir, decision))]
     return run_cli(args, env)
 
 
@@ -178,7 +179,14 @@ def test_scenario_3_kill_inside_the_render_then_resume_without_a_decision(mod, b
     resume(run_dir, env, APPROVE)  # to gate 2
     fake.pids.unlink(missing_ok=True)
     proc = _spawn(
-        ["resume", "--run-dir", str(run_dir), "--dry-run", "--decision", json.dumps(APPROVE)],
+        [
+            "resume",
+            "--run-dir",
+            str(run_dir),
+            "--dry-run",
+            "--decision",
+            json.dumps(answer(run_dir, APPROVE)),
+        ],
         fake.env("sleep"),  # the fake copier blocks inside the render
     )
     copier_pids = []
@@ -228,7 +236,14 @@ def test_scenario_5_kill_inside_draft_design_then_resume_equals_the_baseline(mod
     assert first.returncode == 10 and not started.exists()  # gate 1: draft_design not reached
 
     proc = driver(
-        ["resume", "--run-dir", str(run_dir), "--dry-run", "--decision", json.dumps(APPROVE)]
+        [
+            "resume",
+            "--run-dir",
+            str(run_dir),
+            "--dry-run",
+            "--decision",
+            json.dumps(answer(run_dir, APPROVE)),
+        ]
     )
     try:
         _wait_for(started, "draft_design to start blocking")

@@ -100,14 +100,14 @@ fi
 #   0 → pass.  5 → no tests collected: not a failure, but logged, since zero tests
 #   reads exactly like passing.  Anything else blocks, with the status shown.
 #
-# Time budget: all test runs together get TASK_CHECK_TEST_BUDGET seconds (default 180).
+# Time budget: all test runs together get TASK_CHECK_TEST_BUDGET seconds (default 300).
 # A Stop hook that runs a ten-minute suite on every turn gets switched off, which
 # verifies nothing. A suite that is cut off, or never started because the budget was
 # spent, is NOT VERIFIED, which is neither a pass nor a failure: it blocks once, so
 # the turn has to say which suites went unverified, and is let through on the retry
 # (`stop_hook_active`), because blocking on it again would never end. Real failures
 # block every time.
-TEST_BUDGET="${TASK_CHECK_TEST_BUDGET:-180}"
+TEST_BUDGET="${TASK_CHECK_TEST_BUDGET:-300}"
 unverified=""
 
 # run_with_budget <seconds> <outfile> <cmd...>: status of cmd, or 124 when cut off.

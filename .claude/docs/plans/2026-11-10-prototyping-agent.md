@@ -639,3 +639,21 @@ Checks at exit: `uv run pytest tests/prototyper -q` 443 passed, 4 deselected; sl
 ## Acceptance, 2026-12-17
 
 Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance, given with these loose ends open: AR-002, AR-004, the `_doc_scan` false positives, provisional gold labels, no priced live run, and the marketing-comms Dockerfile `--no-default-groups` question.
+
+## Decisions on the live model port (#60 part A, `5ba23a5`), 2026-12-24
+
+Ramsey, 2026-12-24, shown these as items of a sixteen-item decision queue, each with a
+recommendation: "go with all your recs". They are user decisions (shape per
+`.claude/specs/decision-record-shape.md`); the notes are the recommendation's reasons.
+
+| # | Decision | Proposed default | Outcome | Reversibility | Notes |
+|---|---|---|---|---|---|
+| L1 | A refusal or a cut-off reply | Charged, raised as a `ModelOutputInvalid` subclass, no repair call | Confirmed | Trivial | The tokens were spent, and a repair call on a refusal spends again for the same answer |
+| L2 | `ReviewerFindings` sent without structured output | Accept for now; type the findings later | Confirmed | Trivial | `findings: list[dict]` has no schema to enforce. Follow-up: #66 |
+| L3 | Retries | SDK retries off; `calls._complete` keeps the one retry budget | Confirmed | Trivial | Two retry layers multiply, and only one of them is metered |
+| L4 | When the CLI spends | `PROTOTYPER_LIVE=1`, a key in the shell and no `--dry-run` | Confirmed | Trivial | `docs/DESIGN.md` D7 still says dry-run only; it is updated after the first live run, not before |
+| L5 | `5ba23a5` in PR #64 | Stays | Confirmed | Trivial | |
+| L6 | Gate decision token (#62) | Required | Confirmed | Costly for callers once others exist | Built 2026-12-24: schema, gate node, CLI. A decision without a token is refused and the pending token is printed |
+
+Not verified: no live call has been made (part B of #60), so L1, L3 and L4 are tested against the
+scripted port and a stubbed client only.

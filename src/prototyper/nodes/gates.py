@@ -187,7 +187,8 @@ def parse_decision(value: Any) -> tuple[GateDecision, str | None]:
         return GateDecision.model_validate(value), None
     except (ValidationError, ValueError, TypeError) as err:
         message = f"invalid gate decision: {err}"
-        return GateDecision(decision="revise", feedback=message), message
+        # the empty token matches no pause; the caller already treats this value as invalid
+        return GateDecision(decision="revise", feedback=message, token=""), message
 
 
 def _finish(
@@ -203,7 +204,7 @@ def _finish(
     n = int(state.get(count_key, 0))
     decision, invalid = parse_decision(value)
     expected = gate_token(gate, n)
-    if not invalid and decision.token is not None and decision.token != expected:
+    if not invalid and decision.token != expected:
         # a decision written for another pause (a retry, or one meant for the other gate)
         invalid = f"invalid gate decision: token {decision.token!r} is not {expected!r}"
     tracer.decision(gate, n, decision.model_dump(mode="json"))

@@ -676,6 +676,10 @@ recommendation's reasons, not new facts. Each is trivially reversible by a new d
 | D4 | M6 | **Stays deferred** by the existing decision (OQ 7) | Trivial | Step 2's aggregates-only check still runs against a fixture the test built |
 | D5 | M7 | Untracked 2026-12-24 (FS7). History rewrite **not done**, required before any public publication | Irreversible once published | As the `.gitignore` note says |
 
+**Confirmed 2026-12-24.** Ramsey, 2026-12-24, shown D1 to D3 again as items of a sixteen-item decision
+queue with the recommendation "confirm the drops; a separate issue for CP1 only if ENAM data will exist":
+"go with all your recs". D1, D2 and D3 stand as user decisions. No CP1 issue is filed.
+
 Every step in this plan is now built or dropped with a reason. The plan carries `Review: pending`; the
 review outcome and the completion date are Ramsey's to write.
 
@@ -730,6 +734,69 @@ review outcome and the completion date are Ramsey's to write.
   Evidence: `ml/` has 20 modules importing pandas and none importing polars (one docstring mentions the
   port); no hook, ruff rule or test enforces "no pandas" (only the review dimensions read the prose, and
   nothing in `.claude/hooks`, `pyproject.toml` or `tests/` mentions it).
+
+## Review
+
+Run 2026-12-24 by `/proto-review` against the files as they stand (no diff: the work is
+committed). Computed verdict: **request_changes** (`review.cli verdict`; 24 findings, all
+anchored). The `Review:` line above is left for Ramsey. Coverage is degraded: 27 files,
+over the 25-file line, and five of eight reviewers reported reading only part of them.
+`runs/ml/customer segmentation/` was removed from git in `1daca69` and was reviewed from
+disk.
+
+**Blocker.**
+
+- SF-001: `runs/ml/fraud/docs/report.html` was not git-ignored although
+  `runs/ml/fraud/src/run.py:25` and the run README say it is. Cause: the 2026-12-24
+  rewrite of the `runs/` ignore rules listed `runs/ml/fraud/` for tracking and so removed
+  the blanket cover. No report file existed, so nothing was staged or published.
+  **Fixed in the working tree 2026-12-24** (`.gitignore`, one rule; `git check-ignore`
+  confirms). The verdict above was computed before the fix.
+
+**Important.**
+
+| ID | Where | What |
+|---|---|---|
+| TE-001 | `pyproject.toml:148` | Segmentation `src/` and `tests/` are no longer in git, but `testpaths` still lists the directory: a clone collects no segmentation tests and reads green. |
+| IN-001 | `customer segmentation/src/prepare.py:87-94` | Rule (b) still appends an unconditional PASS; step 4's done-when was "rule (b) can fail". The fit counter is printed, never compared. |
+| SI-001 | `customer segmentation/src/features.py:206` | `fillna(0.0)` over every feature runs before the guard, so rule (d)'s NaN check can never fire on the run's own matrix. |
+| SI-002, CR-001 | `customer segmentation/src/features.py:193` | Two reviewers, same line: an unmarked position's NaN `virtual_pnl` becomes 0.0 through the group sum, against the module's own "zero is a claim" comment. Not confirmed on data. |
+| SF-002 | `runs/_shared/parity.py:54` | Every real run record writes an absolute home path into tracked `runs/_index/` (the writer behind the one record already committed). |
+| SF-003 | `runs/ml/lending/src/run_record.py:66` | A real lending record stores the absolute data path. |
+| SF-004 | `runs/ml/lending/src/run.py:30-33` | The tracked lending report was ratified 2026-08-15 on "private repo"; the repo is public. Needs a fresh decision. Pre-existing. |
+
+**Questions.**
+
+- IN-003: rule (d) exits 0 as a refusal; step 4 said rules (a) to (d) abort non-zero. No
+  decision records the change.
+- CR-004: trades after `VALUATION_DATE` are not filtered, so recency could go negative.
+  Depends on the data's date range.
+- LK-001, LK-002: fraud and credit report ROC-AUC with no single-feature association scan
+  on the frame (lending has one in `guards.py`).
+
+**Suggestions and nits.** TE-002 (naming-contract test rebuilds the filename instead of
+calling `record_destination`); SI-003 (missing git recorded as `dirty=False`,
+pre-existing, in the template toolkit); IN-002 (segmentation docstring says a leakage FAIL
+exits 0, code exits 1); CR-002 (`expected_rows=len(features)` compares the frame with
+itself); CR-003 (credit record hard-codes "costs withheld"); AR-001 (fraud run cites
+`ml-lending/src/run.py:266-283`, which does not exist); AR-002, AR-003, IN-004 (lending and
+fraud docstrings place `ml/` and `experiments/` at the repo root); AR-004 (four run
+scripts share the basename `run`); AR-005 (this plan cites `COST_FP` at lines 106-107;
+they are at 109-110).
+
+**Plan fidelity.** Steps 3, 5, 7 and credit FS1 to FS4 match. Step 4 deviates (IN-001,
+IN-003). FS5, FS6, CP1, CP2 dropped and M6 deferred by dated decisions, not counted as
+missing. FS7 and CP3 match.
+
+**Dispatch.** intent 4, correctness 4, silent_failure 3, testing 2, safety 4,
+architecture 5, performance 0, leakage 2. Skipped: runtime and safeguards (no
+agent-framework import or agent path in the changed files), contracts (no SANYI.md in the
+repo). Injection hits: none. Clean on leakage otherwise: lending drops post-outcome
+columns, splits by group and checks folds; calibration and threshold use out-of-fold
+predictions.
+
+**Checks run.** `uv run pytest tools/template/tests runs/_shared runs/ml -q`: 235 passed,
+2 deselected (includes the on-disk segmentation tests). `make lint`: clean.
 
 ## Not verified
 

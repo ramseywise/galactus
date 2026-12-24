@@ -154,7 +154,7 @@ def test_a_real_tie_goes_to_ml_the_direction_that_keeps_leakage_review(started):
 def test_overriding_a_tie_to_agent_at_gate_1_redrafts_as_a_hybrid_not_agent_only(started):
     state, ctx = _routed(started, TIED_BOTH, {"draft_requirements": _stubborn})
     state.update(draft_requirements(state, ctx))
-    override = GateDecision(decision="approve", track_override="agent")
+    override = GateDecision(token="requirements:0", decision="approve", track_override="agent")
     assert any("redrafted first" in c for c in gate1_conflicts(state, override))
 
     state["gate1"] = {**override.model_dump(mode="json"), "decision": "revise"}
@@ -239,7 +239,9 @@ def test_agent_answer_against_a_rule_ml_hit_abstains_and_the_run_cannot_pass_gat
     state.update(draft_requirements(state, ctx))
     assert any(q["id"] == "q-track" for q in state["open_questions"])
     answers = {q["id"]: "yes" for q in state["open_questions"]}
-    conflicts = gate1_conflicts(state, GateDecision(decision="approve", answers=answers))
+    conflicts = gate1_conflicts(
+        state, GateDecision(token="requirements:0", decision="approve", answers=answers)
+    )
     assert any("track is unknown" in c for c in conflicts)
 
 

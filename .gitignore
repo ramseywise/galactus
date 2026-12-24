@@ -53,6 +53,9 @@ runs/ml/*
 !runs/ml/lending/
 # `runs/ml/customer segmentation/` has tracked files from before this list and is not on
 # it: new files there stay local until the history rewrite below is decided.
+# The fraud report embeds distributional detail from real records. It was covered by the
+# blanket `runs/` ignore until 2026-12-24; listing the run above removed that cover.
+runs/ml/fraud/docs/report.html
 
 # Case-study data — personal financial information about identifiable people.
 # Never commit. Synthetic fixtures only in tests and docs.

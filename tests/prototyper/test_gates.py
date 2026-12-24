@@ -15,6 +15,7 @@ from prototyper.nodes.gates import (
     gate1_conflicts,
     gate1_payload,
     gate2_payload,
+    gate_token,
     parse_decision,
     requirements_gate,
     resolve_gate1,
@@ -25,6 +26,14 @@ from prototyper.schemas import GateDecision
 from prototyper.state import GraphState
 from prototyper.trace import human_inputs, read_events
 from tests.prototyper.conftest import PRD_AGENT
+
+
+def _t1(state):
+    return gate_token("requirements", int(state.get("gate1_revisions", 0)))
+
+
+def _t2(state):
+    return gate_token("design", int(state.get("gate2_revisions", 0)))
 
 
 def _gate1_state(started, prd="Support bot.", **extra):
@@ -71,7 +80,7 @@ def test_gate1_payload_for_unknown_track_shows_both_counts(started):
 def test_unknown_track_approve_is_a_conflict_without_override(started):
     state, _ = _gate1_state(started)
     answers = {"q-track": "agent", "q-users": "staff", "q-volume": "low"}
-    d = GateDecision(decision="approve", answers=answers)
+    d = GateDecision(token="requirements:0", decision="approve", answers=answers)
     assert any("track is unknown" in c for c in gate1_conflicts(state, d))
     assert resolve_gate1(state, d) == "revise"
 
@@ -79,36 +88,58 @@ def test_unknown_track_approve_is_a_conflict_without_override(started):
 def test_override_differing_from_drafted_track_forces_a_redraft(started):
     state, _ = _gate1_state(started)
     answers = {"q-track": "ml", "q-users": "staff", "q-volume": "low"}
-    d = GateDecision(decision="approve", answers=answers, track_override="ml")
+    d = GateDecision(
+        token="requirements:0", decision="approve", answers=answers, track_override="ml"
+    )
     assert any("redrafted first" in c for c in gate1_conflicts(state, d))
 
 
 def test_approve_stands_when_all_questions_answered(started):
     state, _ = _gate1_state(started, PRD_AGENT, track="agent", track_signals={"ml_hits": 0})
     assert state["open_questions"] == []
-    assert resolve_gate1(state, GateDecision(decision="approve")) == "approve"
+    assert (
+        resolve_gate1(state, GateDecision(token="requirements:0", decision="approve")) == "approve"
+    )
 
 
 def test_non_deferrable_question_cannot_be_deferred(started):
     state, _ = _gate1_state(started)
     answers = {"q-track": "deferred", "q-users": "deferred", "q-volume": "deferred"}
-    d = GateDecision(decision="approve", answers=answers, track_override="agent")
+    d = GateDecision(
+        token="requirements:0", decision="approve", answers=answers, track_override="agent"
+    )
     out = gate1_conflicts(state, d)
     assert any("q-track" in c for c in out) and not any("q-users" in c for c in out)
 
 
 def test_abort_and_revise_are_never_conflicts(started):
     state, _ = _gate1_state(started)
-    assert gate1_conflicts(state, GateDecision(decision="abort")) == []
-    assert resolve_gate1(state, GateDecision(decision="abort")) == "abort"
+    assert gate1_conflicts(state, GateDecision(token="requirements:0", decision="abort")) == []
+    assert resolve_gate1(state, GateDecision(token="requirements:0", decision="abort")) == "abort"
 
 
 def test_invalid_decision_becomes_revise_and_does_not_count(started):
     state, ctx = _gate1_state(started)
-    out = finish_gate1(state, ctx, {"decision": "maybe"})
+    out = finish_gate1(state, ctx, {"token": _t1(state), "decision": "maybe"})
     assert out["gate1"]["decision"] == "revise" and out["gate1_revisions"] == 0
     assert "invalid gate decision" in out["gate1_error"]
     assert "status" not in out
+
+
+def test_a_decision_without_a_token_is_invalid_and_does_not_count(started):
+    state, ctx = _gate1_state(started)
+    out = finish_gate1(state, ctx, {"decision": "abort"})
+    assert out["gate1"]["decision"] == "revise" and out["gate1"]["requested"] == "revise"
+    assert out["gate1_revisions"] == 0 and "status" not in out
+    assert "token" in out["gate1_error"]
+
+
+def test_a_token_for_another_pause_is_invalid_and_does_not_count(started):
+    state, ctx = _gate1_state(started)
+    for token in ("design:0", "requirements:1", ""):
+        out = finish_gate1(state, ctx, {"decision": "abort", "token": token})
+        assert out["gate1"]["decision"] == "revise" and out["gate1_revisions"] == 0
+        assert "status" not in out and "token" in out["gate1_error"]
 
 
 def test_unparseable_string_is_also_invalid():
@@ -117,7 +148,7 @@ def test_unparseable_string_is_also_invalid():
 
 
 def test_json_string_decision_parses():
-    d, err = parse_decision('{"decision": "approve"}')
+    d, err = parse_decision('{"decision": "approve", "token": "requirements:0"}')
     assert d.decision == "approve" and err is None
 
 
@@ -125,7 +156,9 @@ def test_three_revises_abandon_the_run(started):
     state, ctx = _gate1_state(started)
     seen = []
     for _ in range(3):
-        out = finish_gate1(state, ctx, {"decision": "revise", "feedback": "again"})
+        out = finish_gate1(
+            state, ctx, {"token": _t1(state), "decision": "revise", "feedback": "again"}
+        )
         state.update(out)
         seen.append(out["gate1_revisions"])
     assert seen == [1, 2, 3] and state["status"] == "abandoned_at_gate"
@@ -134,26 +167,30 @@ def test_three_revises_abandon_the_run(started):
 def test_second_revise_does_not_abandon(started):
     state, ctx = _gate1_state(started)
     state["gate1_revisions"] = 1
-    out = finish_gate1(state, ctx, {"decision": "revise"})
+    out = finish_gate1(state, ctx, {"token": _t1(state), "decision": "revise"})
     assert out["gate1_revisions"] == 2 and "status" not in out
 
 
 def test_abort_sets_status(started):
     state, ctx = _gate1_state(started)
-    assert finish_gate1(state, ctx, {"decision": "abort"})["status"] == "aborted"
+    assert (
+        finish_gate1(state, ctx, {"token": _t1(state), "decision": "abort"})["status"] == "aborted"
+    )
 
 
 def test_conflicted_approve_counts_as_a_revise(started):
     state, ctx = _gate1_state(started)
-    out = finish_gate1(state, ctx, {"decision": "approve"})
+    out = finish_gate1(state, ctx, {"token": _t1(state), "decision": "approve"})
     assert out["gate1"]["decision"] == "revise" and out["gate1"]["requested"] == "approve"
     assert out["gate1_revisions"] == 1 and out["gate1_error"]
 
 
 def test_a11_decision_is_traced_with_a_stable_id(started):
     state, ctx = _gate1_state(started)
-    finish_gate1(state, ctx, {"decision": "abort"})
-    finish_gate1(state, ctx, {"decision": "abort"})  # a replay of the same decision
+    finish_gate1(state, ctx, {"token": _t1(state), "decision": "abort"})
+    finish_gate1(
+        state, ctx, {"token": _t1(state), "decision": "abort"}
+    )  # a replay of the same decision
     events = _events(state, "graph.requirements_gate.decision")
     assert len(events) == 2 and events[0]["decision_id"] == events[1]["decision_id"]
     assert human_inputs(f"{state['run_dir']}/trace.jsonl") == 1
@@ -202,7 +239,12 @@ def test_gate2_approve_stores_project_name_and_ignores_override(started):
     out = finish_gate2(
         state,
         ctx,
-        {"decision": "approve", "answers": {"project_name": "My Proto"}, "track_override": "ml"},
+        {
+            "token": _t2(state),
+            "decision": "approve",
+            "answers": {"project_name": "My Proto"},
+            "track_override": "ml",
+        },
     )
     assert out["gate2"]["decision"] == "approve" and out["project_name"] == "My Proto"
     assert _events(state, "graph.design_gate.track_override_ignored")
@@ -219,14 +261,19 @@ def test_gate2_invalid_does_not_count_and_has_no_project_name(started):
 def test_gate2_third_revise_abandons(started):
     state, ctx = _design_state(started)
     state["gate2_revisions"] = 2
-    out = finish_gate2(state, ctx, {"decision": "revise"})
+    out = finish_gate2(state, ctx, {"token": _t2(state), "decision": "revise"})
     assert out["status"] == "abandoned_at_gate"
 
 
 def test_gate2_decision_records_the_design_revision(started):
     state, ctx = _design_state(started)
     state["revision"] = 2
-    assert finish_gate2(state, ctx, {"decision": "revise"})["gate2"]["at_revision"] == 2
+    assert (
+        finish_gate2(state, ctx, {"token": _t2(state), "decision": "revise"})["gate2"][
+            "at_revision"
+        ]
+        == 2
+    )
 
 
 # --- the interrupt itself, through a real graph ------------------------------------------
@@ -247,7 +294,9 @@ def test_requirements_gate_interrupts_with_the_payload_and_resumes(started):
     first = graph.invoke(state, cfg)
     payload = first["__interrupt__"][0].value
     assert payload["gate"] == "requirements"
-    done = graph.invoke(Command(resume={"decision": "approve"}), cfg)
+    done = graph.invoke(
+        Command(resume={"token": payload["decision_token"], "decision": "approve"}), cfg
+    )
     assert done["gate1"]["decision"] == "approve"
     # the gate node runs twice (resume re-runs it), and writes only a start line above interrupt
     starts = _events(state, "graph.requirements_gate.start")
@@ -261,7 +310,9 @@ def test_design_gate_interrupts_with_the_gate2_payload(started):
     cfg = {"configurable": {"thread_id": "t2"}}
     payload = graph.invoke(state, cfg)["__interrupt__"][0].value
     assert payload["gate"] == "design"
-    done = graph.invoke(Command(resume={"decision": "abort"}), cfg)
+    done = graph.invoke(
+        Command(resume={"token": payload["decision_token"], "decision": "abort"}), cfg
+    )
     assert done["status"] == "aborted"
 
 
@@ -292,9 +343,9 @@ def test_resolve_gate1_is_the_rule_finish_applies(started):
     state, ctx = _gate1_state(started, PRD_AGENT, track="agent")
     state["open_questions"] = [{"id": "q1", "text": "t", "kind": "fact", "deferrable": False}]
     for decision in (
-        GateDecision(decision="approve"),  # unresolved question: a conflict
-        GateDecision(decision="approve", answers={"q1": "yes"}),
-        GateDecision(decision="abort"),
+        GateDecision(token="requirements:0", decision="approve"),  # unresolved question: a conflict
+        GateDecision(token="requirements:0", decision="approve", answers={"q1": "yes"}),
+        GateDecision(token="requirements:0", decision="abort"),
     ):
         out = finish_gate1(state, ctx, decision.model_dump(mode="json"))
         assert out["gate1"]["decision"] == resolve_gate1(state, decision)

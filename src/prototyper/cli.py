@@ -260,6 +260,11 @@ def _read_decision(args: argparse.Namespace) -> dict[str, Any] | None:
         return None
     try:
         value = json.loads(raw)
+        if isinstance(value, dict) and value.get("token") is None:
+            # Everything but the token is checked here. The missing token is refused in
+            # `cmd_resume`, which knows the pending gate and can print the token to send.
+            checked = GateDecision.model_validate({**value, "token": ""})
+            return checked.model_dump(mode="json", exclude={"token"})
         return GateDecision.model_validate(value).model_dump(mode="json")  # A14
     except (ValueError, ValidationError) as err:
         raise CliError(f"invalid gate decision: {err}") from err
@@ -300,7 +305,12 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
             if decision is None:
                 raise CliError("a gate is pending: pass --decision or --decision-file")
             expected, sent = pending.get("decision_token"), decision.get("token")
-            if sent is not None and sent != expected:
+            if sent is None:
+                raise CliError(
+                    f'the decision has no token: add "token": {json.dumps(expected)} to answer '
+                    "the pending gate; nothing was changed"
+                )
+            if sent != expected:
                 raise CliError(
                     f"decision token {sent!r} is not for the pending gate (expected "
                     f"{expected!r}); nothing was changed"

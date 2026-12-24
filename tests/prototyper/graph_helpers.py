@@ -15,6 +15,7 @@ from prototyper.nodes import NodeContext
 from prototyper.scripted import ScriptedModelPort, default_script
 from prototyper.sections import repo_root
 
+# No token: `drive` and `answer` add the pending gate's, as a caller reading the payload would.
 APPROVE = {"decision": "approve"}
 Decide = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -97,10 +98,38 @@ def drive(
             else:
                 out.paused = True
                 break
+            if isinstance(decision, dict) and "token" not in decision:
+                decision = {**decision, "token": payload["decision_token"]}
             out.decisions.append(decision)
             result = graph.invoke(Command(resume=decision), config)
         out.state = dict(graph.get_state(config).values)
     return out
+
+
+def pending_token(run_dir: Path | str) -> str | None:
+    """The `decision_token` of the gate a run directory is paused at, read from its
+    checkpoint. None when there is no checkpoint or no gate is pending."""
+    from prototyper.graph import CHECKPOINT_FILE, run_ids
+
+    if not (Path(run_dir) / CHECKPOINT_FILE).is_file():
+        return None
+    with open_checkpointer(Path(run_dir)) as saver:
+        ids = run_ids(saver)
+        tup = saver.get_tuple(run_config(ids[0])) if ids else None
+        for _task, channel, value in (tup.pending_writes or []) if tup else []:
+            if channel == "__interrupt__":
+                first = value[0] if isinstance(value, list | tuple) else value
+                return first.value.get("decision_token")
+    return None
+
+
+def answer(run_dir: Path | str, decision: dict[str, Any]) -> dict[str, Any]:
+    """`decision` with the pending gate's token, unless it already names one. With no gate
+    pending it is returned as it came, so the CLI's own refusal is what the test sees."""
+    if "token" in decision:
+        return decision
+    token = pending_token(run_dir)
+    return decision if token is None else {**decision, "token": token}
 
 
 def events(run_dir: Path | str, name: str | None = None) -> list[dict[str, Any]]:

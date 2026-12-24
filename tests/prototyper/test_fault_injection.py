@@ -44,7 +44,7 @@ from prototyper.sections import repo_root
 from prototyper.trace import Tracer, human_inputs, read_events
 from tests.prototyper.conftest import PRD_AGENT
 from tests.prototyper.fault_driver import MARK
-from tests.prototyper.graph_helpers import APPROVE, ROOT, cli_env, drive, events, write_prd
+from tests.prototyper.graph_helpers import APPROVE, ROOT, answer, cli_env, drive, events, write_prd
 from tests.prototyper.test_render import ANSWERS
 from tests.prototyper.test_spend_resume import (  # noqa: F401 - `priced` is a fixture
     CALL_COST,
@@ -74,10 +74,10 @@ def _start(prd, run_dir, fake, capsys, script=None):
     return _cli(args, fake, capsys, script)
 
 
-def _resume(run_dir, fake, capsys, decision=None, script=None):
+def _resume(run_dir, fake, capsys, decision=None, script=None, bare=False):
     args = ["resume", "--run-dir", str(run_dir), "--dry-run"]
     if decision is not None:
-        args += ["--decision", json.dumps(decision)]
+        args += ["--decision", json.dumps(decision if bare else answer(run_dir, decision))]
     return _cli(args, fake, capsys, script)
 
 
@@ -284,16 +284,24 @@ def test_a_stale_token_that_reaches_the_gate_node_is_an_invalid_decision(tmp_pat
     assert run.state["gate1"]["decision"] == "revise" and run.state["gate1_revisions"] == 0
 
 
-def test_known_limit_without_a_token_a_repeated_approve_is_taken_by_the_next_gate(
+def test_a_bare_approve_is_refused_at_every_gate_so_a_repeat_cannot_reach_the_next_one(
     at_gate1, fake_copier, capsys
 ):
-    # The token is optional. A bare {"decision": "approve"} sent twice approves the
-    # requirements and then the design, which the sender never saw. Making the token
-    # required closes this; it changes what every caller must send, so it is not done here.
+    # The token is required (#62). While it was optional, a bare {"decision": "approve"}
+    # sent twice approved the requirements and then the design, which the sender never saw.
     run_dir, _payload = at_gate1
-    assert _resume(run_dir, fake_copier, capsys, APPROVE)[0] == 10
-    code, out, _err = _resume(run_dir, fake_copier, capsys, APPROVE)
-    assert code == 0 and out["status"] == "complete"
+    before = _state(run_dir)
+    code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE, bare=True)
+    assert code == 1 and out is None and '"token": "requirements:0"' in err
+    assert _state(run_dir) == before
+    assert events(run_dir, "graph.requirements_gate.decision") == []
+
+    assert _resume(run_dir, fake_copier, capsys, APPROVE)[0] == 10  # with the token: gate 2
+    before = _state(run_dir)
+    code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE, bare=True)  # the repeat
+    assert code == 1 and out is None and '"token": "design:0"' in err
+    assert _state(run_dir) == before and not (run_dir / "scaffold").exists()
+    assert events(run_dir, "graph.design_gate.decision") == []
 
 
 # --- 4. the PRD changes after intake -------------------------------------------------------
@@ -534,7 +542,9 @@ def _driver(args, fake, **fault):
 
 def _resume_args(run_dir, decision=None):
     args = ["resume", "--run-dir", str(run_dir), "--dry-run"]
-    return args if decision is None else [*args, "--decision", json.dumps(decision)]
+    if decision is None:
+        return args
+    return [*args, "--decision", json.dumps(answer(run_dir, decision))]
 
 
 def _recording():
@@ -773,10 +783,11 @@ def test_a_read_only_run_directory_is_refused_before_anything_runs(
         before, trace = _state(run_dir), _sha(run_dir / "trace.jsonl")
     else:
         run_dir.mkdir()
-    run_dir.chmod(0o555)
+    approve = {**APPROVE, "token": "requirements:0"}  # named here: the helper cannot open
+    run_dir.chmod(0o555)  # the checkpoint of a read-only directory to look it up
     try:
         if command == "resume":
-            code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+            code, out, err = _resume(run_dir, fake_copier, capsys, approve)
         else:
             code, out, err = _start(prd, run_dir, fake_copier, capsys)
         listing = sorted(p.name for p in run_dir.iterdir())

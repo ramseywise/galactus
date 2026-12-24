@@ -13,6 +13,8 @@ import itertools
 import json
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import jinja2
@@ -98,6 +100,52 @@ def test_inline_hooks_read_the_stdin_payload_not_env(context: dict) -> None:
     ]
     assert [c for c in commands if "CLAUDE_TOOL_" in c] == []
     assert "${CLAUDE_TOOL_NAME" not in (HOOKS / "structure_guard.sh.jinja").read_text()
+
+
+def _friction_command() -> str:
+    context = next(iter(_variants()))
+    for group in _render(context)["hooks"]["PostToolUse"]:
+        for hook in group["hooks"]:
+            if "friction-log" in hook.get("command", ""):
+                return hook["command"]
+    raise AssertionError("friction-log hook not found")
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+@pytest.mark.parametrize(
+    ("tool_response", "logged_rc"),
+    [
+        ("Exit code 3\nboom", "3"),  # failed call: docs say tool_response is the error text
+        ({"stdout": "ok", "stderr": "", "interrupted": False, "isImage": False}, None),
+    ],
+)
+def test_friction_log_reads_documented_bash_payload(
+    tmp_path: Path, tool_response: object, logged_rc: str | None
+) -> None:
+    """Bash's tool_response has stdout/stderr/interrupted/isImage and no exit-code
+    field (code.claude.com/docs/en/hooks); the old command read `.exitCode`, which never
+    exists, so it logged nothing."""
+    payload = json.dumps({"tool_input": {"command": "false"}, "tool_response": tool_response})
+    subprocess.run(
+        ["bash", "-c", _friction_command()], input=payload, text=True, cwd=tmp_path, check=True
+    )
+    log = tmp_path / ".claude" / "friction-log.jsonl"
+    if logged_rc is None:
+        assert not log.exists()
+    else:
+        assert json.loads(log.read_text())["rc"] == logged_rc
+
+
+def test_notification_hook_reads_top_level_duration_ms() -> None:
+    context = next(c for c in _variants() if c["enable_macos_notifications"])
+    commands = [
+        h.get("command", "")
+        for groups in _render(context)["hooks"].values()
+        for g in groups
+        for h in g["hooks"]
+    ]
+    notify = [c for c in commands if "Tests finished" in c]
+    assert notify and all(".duration_ms" in c and "tool_response.duration" not in c for c in notify)
 
 
 def test_repo_settings_registers_only_existing_executable_hooks() -> None:
