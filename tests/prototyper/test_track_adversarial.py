@@ -28,6 +28,7 @@ from prototyper.nodes.track import route_track
 from prototyper.router import assemble
 from prototyper.schemas import GateDecision, TrackDecision
 from prototyper.scripted import requirements_responder
+from prototyper.state import rule_hits
 from tests.prototyper.graph_helpers import APPROVE, drive, events
 
 # agent: "agent loop", "tool call", "retrieval" (3). ml: "tabular" (1).
@@ -345,6 +346,21 @@ def test_an_ml_answer_still_stands_when_the_rules_ml_count_cannot_be_read(starte
     state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_ml})
     del state["track_signals"]
     assert resolve_track(state, ctx)["track"] == "ml"
+
+
+@pytest.mark.parametrize("signals", [None, {}, {"ml_hits": None}, {"ml_hits": True}, "x"])
+def test_an_unreadable_count_is_none_and_never_zero(signals):
+    assert rule_hits({"track_signals": signals}, "ml_hits") is None
+    assert rule_hits({"track_signals": {"ml_hits": 0}}, "ml_hits") == 0
+
+
+@pytest.mark.parametrize("track", ["agent", "ml", "unknown"])
+def test_gate_1_shows_an_unreadable_count_as_null_and_not_as_zero(started, track):
+    state, _ = _routed(started, AGENT_OUTVOTES_ML, {})
+    del state["track_signals"]
+    state["track"] = track
+    other = gate1_payload(state)["track"]["other_track_signal"]
+    assert 0 not in other.values() and None in other.values()
 
 
 def test_a_declared_agent_track_over_an_ml_body_still_carries_the_ml_sections(started):

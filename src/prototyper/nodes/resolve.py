@@ -8,7 +8,7 @@ from prototyper import router
 from prototyper.calls import structured_call, wrap_prd
 from prototyper.nodes import NodeContext, build_system, read_prd, trace_context
 from prototyper.schemas import TrackDecision
-from prototyper.state import GraphState
+from prototyper.state import GraphState, rule_hits
 
 MIN_EVIDENCE_WORDS = 4  # A2
 
@@ -52,13 +52,6 @@ def check_decision(
     return decision.track, quotes, decision.reason
 
 
-def rule_ml_hits(state: GraphState) -> int | None:
-    """The rule's ML hit count, or None when ``route_track`` left none to read."""
-    signals = state.get("track_signals")
-    hits = signals.get("ml_hits") if isinstance(signals, dict) else None
-    return hits if isinstance(hits, int) and not isinstance(hits, bool) else None
-
-
 def resolve_track(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
     ctx.bind(state)
     _run, tracer = ctx.require()
@@ -75,7 +68,7 @@ def resolve_track(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         tracer=tracer,
     )
     assert isinstance(decision, TrackDecision)
-    track, evidence, reason = check_decision(decision, prd, rule_ml_hits(state))
+    track, evidence, reason = check_decision(decision, prd, rule_hits(state, "ml_hits"))
     refusal: str | None = None
     if track != decision.track:
         # code-written text only: the model's own `reason` stays in the trace

@@ -21,7 +21,7 @@ from prototyper.nodes import NodeContext, NodeFailed
 from prototyper.nodes.requirements import is_deferred
 from prototyper.runfs import RunDir
 from prototyper.schemas import Component, GateDecision
-from prototyper.state import GraphState
+from prototyper.state import GraphState, rule_hits
 
 MAX_GATE_REVISES = 3  # the third revise at a gate ends the run
 ESTIMATE_MODEL = "claude-sonnet-5-5"
@@ -58,8 +58,10 @@ def _cost(state: GraphState) -> dict[str, float]:
 
 
 def gate1_payload(state: GraphState) -> dict[str, Any]:
-    sig = state.get("track_signals") or {}
-    ml_hits, agent_hits = int(sig.get("ml_hits", 0)), int(sig.get("agent_hits", 0))
+    sig = state.get("track_signals")
+    sig = sig if isinstance(sig, dict) else {}
+    # None, not 0, when a count could not be read: the reviewer is the support check here
+    ml_hits, agent_hits = rule_hits(state, "ml_hits"), rule_hits(state, "agent_hits")
     track = state.get("track") or "unknown"
     if track == "agent":
         other: dict[str, Any] = {"track": "ml", "hits": ml_hits}

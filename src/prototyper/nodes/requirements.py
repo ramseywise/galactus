@@ -20,7 +20,7 @@ from prototyper.nodes import (
 )
 from prototyper.schemas import Question, Requirements
 from prototyper.sections import Fence, track_fence
-from prototyper.state import GraphState
+from prototyper.state import GraphState, rule_hits
 
 TRACK_QUESTION = Question(
     id="q-track",
@@ -111,7 +111,9 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         out["track"] = override
         out["track_source"] = "human"
     ml_component = bool(state.get("ml_component", False))  # D6: sections only; flag set below
-    ml_hits = int((state.get("track_signals") or {}).get("ml_hits", 0))
+    # An unreadable count adds nothing to the flag here: resolve_track has already refused
+    # an agent answer on it, and gate 1 shows the count as null, not 0.
+    ml_hits = rule_hits(state, "ml_hits") or 0
     # A1: the code-side part of the flag is known before the first call, so the model is told
     # the headings it will be checked against. The reply can only add to it.
     flag_before = ml_component or ml_hits >= 1

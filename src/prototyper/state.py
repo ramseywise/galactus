@@ -110,3 +110,14 @@ WRITERS: dict[str, tuple[str, ...]] = {
         "status",
     ),
 }
+
+
+def rule_hits(state: GraphState, key: str) -> int | None:
+    """One of the rule's hit counts (``ml_hits``, ``agent_hits``), or None when unreadable.
+
+    The single reader of ``track_signals`` counts. None means ``route_track`` left no integer
+    to read, which is not the same as a count of zero: each caller says what it does then.
+    """
+    signals = state.get("track_signals")
+    hits = signals.get(key) if isinstance(signals, dict) else None
+    return hits if isinstance(hits, int) and not isinstance(hits, bool) else None
