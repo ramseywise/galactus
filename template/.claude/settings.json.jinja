@@ -35,18 +35,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .claude/hooks/risky_git_guard.sh",
-            "timeout": 5,
-            "statusMessage": "Blocking risky git commands..."
-          }
-          , {
-            "type": "command",
-            "command": "bash .claude/hooks/branch_guard.sh",
-            "timeout": 5,
-            "statusMessage": "Checking branch naming..."
-          }
-          , {
-            "type": "command",
             "command": "status=$(echo \"$CLAUDE_TOOL_RESPONSE\" | jq -r '.exitCode // empty' 2>/dev/null); [ -z \"$status\" ] || [ \"$status\" = \"0\" ] && exit 0; mkdir -p .claude && echo \"$CLAUDE_TOOL_INPUT\" | jq -c --arg rc \"$status\" '{ts:(now|todate),cmd:.command,rc:$rc}' >> .claude/friction-log.jsonl 2>/dev/null; exit 0",
             "timeout": 5
           }
@@ -112,6 +100,18 @@
         "matcher": "Bash",
         "hooks": [
           {
+            "type": "command",
+            "command": "bash .claude/hooks/risky_git_guard.sh",
+            "timeout": 5,
+            "statusMessage": "Blocking risky git commands..."
+          }
+          , {
+            "type": "command",
+            "command": "bash .claude/hooks/branch_guard.sh",
+            "timeout": 5,
+            "statusMessage": "Checking branch naming..."
+          }
+          , {
             "type": "command",
             "command": "cmd=$(jq -r '.tool_input.command // empty'); echo \"$cmd\" | grep -qE 'git commit' || exit 0; uv run pytest tests/ --tb=short -q 2>&1; rc=$?; [ $rc -eq 0 ] && exit 0; echo 'Tests are failing. Fix them before committing.' >&2; exit 2",
             "timeout": 120,

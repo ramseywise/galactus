@@ -13,9 +13,10 @@ Usage in a FastAPI route:
     async def my_endpoint(user_id: str = Depends(get_current_user_id)):
         ...
 
-Local dev behavior: if SUPABASE_URL is not configured, get_current_user_id
-returns a fixed dev user ID so the app works without authentication during
-development.
+Local dev behavior: with SUPABASE_URL unset, get_current_user_id returns a
+fixed dev user ID only when AUTH_DISABLED=1 is set explicitly. Otherwise it
+refuses with 503: a deployed service whose SUPABASE_URL is missing or
+misspelled must not serve every caller as one shared user.
 """
 
 from __future__ import annotations
@@ -70,13 +71,22 @@ async def get_current_user_id(
 ) -> str:
     """FastAPI dependency that extracts and validates the Supabase JWT.
 
-    Returns the user's UUID (sub claim) from the token. In local dev (no
-    Supabase configured), returns a fixed dev user ID.
+    Returns the user's UUID (sub claim) from the token. With no Supabase
+    configured, returns a fixed dev user ID if AUTH_DISABLED is set, and
+    raises HTTP 503 otherwise.
 
-    Raises HTTP 401 if the token is missing or invalid (deployed mode only).
+    Raises HTTP 401 if the token is missing or invalid.
     """
     if not settings.supabase_url:
-        return DEV_USER_ID
+        if settings.auth_disabled:
+            return DEV_USER_ID
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Auth is not configured: set SUPABASE_URL "
+                "(or AUTH_DISABLED=1 for local development)"
+            ),
+        )
 
     if not authorization.startswith("Bearer "):
         raise HTTPException(

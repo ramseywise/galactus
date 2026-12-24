@@ -50,8 +50,10 @@ from typing import Any
 import httpx
 
 _RUN = Path(__file__).resolve().parent.parent
-# `kg` lives in this run's src/; `experiments` (the shared NotApplicable) at the repo root.
-sys.path[:0] = [str(_RUN / "src"), str(_RUN.parents[2])]
+# `kg` lives in this run's src/; `experiments` (the shared NotApplicable) lives in the
+# template scaffold, which pytest puts on the path but a plain script run does not.
+_TOOLKIT = _RUN.parents[2] / "template" / "_scaffold" / "{{ py_project_root }}"
+sys.path[:0] = [str(_RUN / "src"), str(_RUN.parents[2]), str(_TOOLKIT)]
 
 from kg.config import ConfigError, Settings  # noqa: E402
 from kg.judge.calibration import Kappa, Obs, Rate, SeatCalibration, calibrate  # noqa: E402

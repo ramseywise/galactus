@@ -9,6 +9,7 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 
@@ -29,6 +30,9 @@ from .session_manager import _SENTINEL, session_manager  # noqa: E402
 # ---------------------------------------------------------------------------
 
 _GATEWAY_API_KEY = os.getenv("GATEWAY_API_KEY", "")
+# Local development only: serve without a key when GATEWAY_API_KEY is unset. Without it,
+# an unset or misspelled key refuses requests instead of opening /chat to everyone.
+_AUTH_DISABLED = os.getenv("AUTH_DISABLED", "").strip().lower() in {"1", "true", "yes"}
 _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 _MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "4000"))
 # Fire-and-forget turn tasks need a live reference or the event loop may GC
@@ -38,8 +42,13 @@ _turn_tasks: set[asyncio.Task] = set()
 
 def _require_api_key(key: str | None = Security(_api_key_header)) -> None:
     if not _GATEWAY_API_KEY:
-        return  # not configured — dev / local mode
-    if key != _GATEWAY_API_KEY:
+        if _AUTH_DISABLED:
+            return
+        raise HTTPException(
+            status_code=503,
+            detail="GATEWAY_API_KEY is not set (set AUTH_DISABLED=1 for local development)",
+        )
+    if not hmac.compare_digest((key or "").encode(), _GATEWAY_API_KEY.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 

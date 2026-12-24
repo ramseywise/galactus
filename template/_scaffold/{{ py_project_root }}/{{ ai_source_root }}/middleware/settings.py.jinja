@@ -12,12 +12,15 @@ class AuthSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # Optional for local dev (get_current_user_id falls back to DEV_USER_ID
-    # when unset), required for deployment.
+    # Required unless auth_disabled is set: with supabase_url empty,
+    # get_current_user_id answers 503 rather than letting every caller in.
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_key: str = ""
     supabase_jwt_secret: str = ""  # Settings -> API -> JWT Secret, for HS256 verification
+    # AUTH_DISABLED=1: local development only. With supabase_url unset, every
+    # request is served as DEV_USER_ID. Never set it in a deployed environment.
+    auth_disabled: bool = False
 
     # Accepts a JSON array or a comma-separated string:
     #   BACKEND_CORS_ORIGINS=https://app.vercel.app,http://localhost:3000

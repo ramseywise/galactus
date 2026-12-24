@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import math
 import threading
 import time
@@ -157,13 +158,22 @@ def _job_gate(settings: Settings) -> asyncio.Semaphore:
 
 
 def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
-    """Shared-secret gate, active only when GALACTUS_API_KEY is configured.
+    """Shared-secret gate. Fails closed: with no GALACTUS_API_KEY it refuses
+    (503) unless GALACTUS_AUTH_DISABLED is set for local development.
 
     Not tenant auth — every keyholder can see every company. It is the minimum
     that makes a non-localhost deployment defensible until the cloud design's
     real identity layer exists, and /health stays open for probes.
     """
-    if _settings.api_key and x_api_key != _settings.api_key:
+    if not _settings.api_key:
+        if _settings.auth_disabled:
+            return
+        raise HTTPException(
+            503,
+            detail="API key not configured: set GALACTUS_API_KEY "
+            "(or GALACTUS_AUTH_DISABLED=1 for local development)",
+        )
+    if not hmac.compare_digest((x_api_key or "").encode(), _settings.api_key.encode()):
         raise HTTPException(401, detail="invalid or missing API key")
 
 

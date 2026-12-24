@@ -43,7 +43,9 @@ class Meter:
         self.ceiling_usd = ceiling_usd
         self._ledger = ledger
         self._spent = spent
-        self._tripped = spent > ceiling_usd
+        # `not (a <= b)` rather than `a > b`: a NaN on either side trips the meter
+        # instead of disabling it.
+        self._tripped = not (spent <= ceiling_usd)
 
     @property
     def spent(self) -> float:
@@ -58,7 +60,7 @@ class Meter:
         if cost and self._ledger is not None:
             self._ledger(cost)
         self._spent += cost
-        if self._spent > self.ceiling_usd:
+        if not (self._spent <= self.ceiling_usd):
             self._tripped = True
             raise SpendCeilingExceeded(self._spent)
         return cost

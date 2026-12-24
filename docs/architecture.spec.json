@@ -1889,9 +1889,9 @@
           "title": "Code map",
           "tag": "C4 · COMPUTED",
           "toc": "The two agent packages file by file, the rest by directory",
-          "claim": "Python lives in five places at the top level, and no test holds an import rule between them.",
+          "claim": "Python lives in four places at the top level, and no test holds an import rule between them.",
           "prose": [
-            "This table is computed from the source when the page is rendered. The prototyper and the review engine are read file by file; `experiments/`, `ml/` and `tools/` are counted by directory; `experiments/` and `ml/` are counted where their files live, under `template/_scaffold/`, and the root `ml/` and `experiments/` are symlinks to them. Runs are not on this plate: each run has its own page under its `docs/`.",
+            "This table is computed from the source when the page is rendered. The prototyper and the review engine are read file by file; `experiments/`, `ml/` and `tools/` are counted by directory; `experiments/` and `ml/` live under `template/_scaffold/` and are counted there. Runs are not on this plate: each run has its own page under its `docs/`.",
             "Import rule: not enforced. By convention `review/` imports nothing else in the repo, `src/prototyper/` may import `review/`, and runs may import `ml/`, `experiments/` and `runs/_shared/`. The layer column shows what the code does today."
           ],
           "inventory": {
@@ -1899,13 +1899,14 @@
               "../src/prototyper",
               "../review",
               "../template/_scaffold/{{ py_project_root }}/experiments",
-              "../template/_scaffold/{{ py_project_root }}/{{ ml_source_root }}",
+              "../template/_scaffold/{{ py_project_root }}/ml",
               "../tools"
             ],
             "tests": [
               "../tests",
               "../review/tests",
-              "../experiments/tests"
+              "../template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
+              "../template/_scaffold/{{ py_project_root }}/tests/unit/ml"
             ],
             "mode": "both",
             "include": [
@@ -1914,7 +1915,7 @@
             ],
             "rollup": 1,
             "rollup_purpose": {
-              "template": "The ML toolkit and the experiments library (run record, provenance, fingerprint). The files live in the template; root `ml/` and `experiments/` are symlinks to them",
+              "template": "The ML toolkit and the experiments library (run record, provenance, fingerprint). The files live only in the template scaffold",
               "tools": "Template validation scripts used by `make` and CI",
               "src": "The LangGraph prototyper",
               "review": "The deterministic review engine"

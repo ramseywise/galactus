@@ -193,6 +193,8 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _SHARED_SECRET = os.environ.get("A2A_SECRET", "")
+# Explicit opt-out for local development. Never set it in a deployed environment.
+_AUTH_DISABLED = os.environ.get("AUTH_DISABLED", "").strip().lower() in {"1", "true", "yes"}
 
 security = HTTPBearer(auto_error=False)
 
@@ -209,9 +211,11 @@ def _verify_secret(
     defeating it.
     """
     if not _SHARED_SECRET:
-        # Secret not configured — skip auth (development mode)
-        logger.debug("A2A auth: no secret configured, skipping verification")
-        return
+        # Fail closed: an unset secret refuses, unless local dev opted out.
+        if _AUTH_DISABLED:
+            logger.debug("A2A auth: AUTH_DISABLED set, skipping verification")
+            return
+        raise HTTPException(status_code=503, detail="A2A_SECRET is not configured")
 
     # Accept either header. The client in this same spec sends X-A2A-Secret, so
     # a Bearer-only server silently fails to authenticate its own generated client.

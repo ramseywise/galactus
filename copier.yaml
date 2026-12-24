@@ -81,6 +81,27 @@ _exclude:
   - .DS_Store
   - .git
   - copier.yaml
+  # Optional components that render straight to the destination, not staged
+  # under _scaffold/. They are left out of the render when off, rather than
+  # written and then removed by an `rm -rf` task: a task cannot tell a path the
+  # render wrote from a host repo's own path of the same name, so those removals
+  # deleted a layered repo's own mcp/, llm/, .claude/ and .agents/. Patterns are
+  # anchored with a leading / so they never match a same-named directory inside
+  # _scaffold/. An empty line is no pattern.
+  - "{{ '/.claude' if agent_config_profile == 'vanilla' else '' }}"
+  - "{{ '' if include_mcp_server else '/mcp' }}"
+  - "{{ '' if include_llm_kit else '/llm' }}"
+  - "{{ '' if include_agent_reference_library else '/.claude/agents/agent_creator.md' }}"
+  - "{{ '' if global_skills_source == 'vendored' else '/.claude/skills/code-refactor\n/.claude/skills/code-review\n/.claude/skills/code-debug' }}"
+  # dev_companion lives under .claude/, which layering mode ships, so it is
+  # excluded on the toggle alone.
+  - "{{ '' if include_dev_companion else '/.claude/docs/companion' }}"
+  - "{{ '' if enable_structure_guard else '/.claude/hooks/structure_guard.sh' }}"
+  - "{{ '' if has_typescript else '/.claude/hooks/ts_quality.sh\n/.claude/hooks/ts_typecheck.sh' }}"
+  # ts_lint.sh expects the scaffolded TS backend, which only a full scaffold
+  # with a TS language has.
+  - "{{ '' if (scaffold_full_project and primary_backend_language in ['typescript', 'both']) else '/.claude/hooks/ts_lint.sh' }}"
+  - "{{ '' if include_lifecycle_docs or (not scaffold_full_project) else '/LIFECYCLE.md\n/DELIVERY.md\n/DEPLOYMENT.md\n/RELEASE.md' }}"
 
 # ─── Phase 1 — Project scoping ────────────────────────────────────────────
 # These questions determine the scaffold. Later phases either derive their
@@ -1342,11 +1363,11 @@ global_skills_source:
 
 _tasks:
   - "chmod +x {{ _copier_conf.dst_path }}/.claude/hooks/*.sh 2>/dev/null || true"
-  # vanilla profile: no agent harness at all — remove .claude and .agents wholesale.
-  # guarded/independent: keep everything; permissions differ in settings.json only.
-  - "{{ 'true' if agent_config_profile != 'vanilla' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/.claude ' ~ _copier_conf.dst_path ~ '/.agents' }}"
-  - "{{ 'true' if include_mcp_server else 'rm -rf ' ~ _copier_conf.dst_path ~ '/mcp' }}"
-  - "{{ 'true' if include_agent_reference_library else 'rm -rf ' ~ _copier_conf.dst_path ~ '/.claude/agents/agent_creator.md' }}"
+  # vanilla profile (no agent harness), include_mcp_server, include_agent_reference_library,
+  # global_skills_source, include_dev_companion, enable_structure_guard, the TS hooks,
+  # include_llm_kit and include_lifecycle_docs are handled by _exclude above, not by
+  # rm tasks here: those paths render straight to the destination, where an rm cannot
+  # tell the render's files from the host repo's own.
   # code-* are the only skills gated by global_skills_source. The design-*
   # pipeline (initiative/product/system/roadmap) is template-native and always
   # ships. Demoted skills (workflow-*, git-*, docs-check, new-agent, etc.) were
@@ -1355,17 +1376,6 @@ _tasks:
   # Conflict — resolved (CLAUDE.md order, step 1): proto-design ships again as a
   # symlink (with .claude/specs/design-views.md), Ramsey 2026-12-10: "yes add
   # proto-design to the template". The other proto-* skills stay demoted.
-  - >-
-    {{ 'true' if global_skills_source == 'vendored' else 'rm -rf ' ~
-    _copier_conf.dst_path ~ '/.claude/skills/code-refactor ' ~
-    _copier_conf.dst_path ~ '/.claude/skills/code-review ' ~
-    _copier_conf.dst_path ~ '/.claude/skills/code-debug' }}
-  # dev_companion is .claude-only and guarded on include_* alone (not
-  # `(not scaffold_full_project) or ...`): it lives under .claude/, which
-  # layering-only mode DOES ship, so the removal must fire there too when the
-  # toggle is off — unlike the _scaffold/ cleanups below, which layering mode
-  # discards wholesale anyway.
-  - "{{ 'true' if include_dev_companion else 'rm -rf ' ~ _copier_conf.dst_path ~ '/.claude/docs/companion' }}"
   # integrations/ sub-modules are independently removable — a blanket rm -rf tied
   # to one toggle would also delete modules gated by the OTHER toggles below.
   # Same staging-path caveat as dev_companion above — integrations/ is staged
@@ -1477,7 +1487,6 @@ _tasks:
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
   - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent' }}"
-  - "{{ 'true' if enable_structure_guard else 'rm -f ' ~ _copier_conf.dst_path ~ '/.claude/hooks/structure_guard.sh' }}"
   # observability/ (step 3′) is agentic-only — an ml-only or non-agent project
   # has no LLM calls to trace. Removed from staging (not the final path), same
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root
@@ -1504,7 +1513,7 @@ _tasks:
   # ml/ (classical ML/stats toolkit) is staged under _scaffold/ like the
   # other optional full-project-tier content — removed from staging (not the
   # final path) if not requested, same reasoning as the lg_agent cleanup above.
-  - "{{ 'true' if (not scaffold_full_project) or include_ml else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ml_source_root ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/ml' }}"
+  - "{{ 'true' if (not scaffold_full_project) or include_ml else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/ml' ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/ml' }}"
   # ─── ml_model shape (is_ml_shaped) — remove the agentic scaffold ────────
   # These five tasks are what make ml_model a PROJECT TYPE rather than a
   # feature flag. Everything above adds capability to an agentic scaffold; an
@@ -1554,20 +1563,8 @@ _tasks:
     {{ 'true' if include_core_etl or (not scaffold_full_project) else 'rm -rf '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core' }}
-  # llm/ — the standalone LLM starter kit. NOT staged under _scaffold/: it
-  # sits at template root and renders straight to the destination (it predates
-  # the staging convention and had no gate at all), so this rm targets the final
-  # path, not a staging path — the one cleanup in this block that does.
-  - "{{ 'true' if include_llm_kit else 'rm -rf ' ~ _copier_conf.dst_path ~ '/llm' }}"
-  # Agentic lifecycle docs. Also rendered at the destination root rather than
-  # under _scaffold/ (same class as llm_kit above). DESIGN.md/CLAUDE.md/README.md
-  # are deliberately absent: those are shape-neutral and every render keeps them.
-  - >-
-    {{ 'true' if include_lifecycle_docs or (not scaffold_full_project) else 'rm -f '
-    ~ _copier_conf.dst_path ~ '/LIFECYCLE.md '
-    ~ _copier_conf.dst_path ~ '/DELIVERY.md '
-    ~ _copier_conf.dst_path ~ '/DEPLOYMENT.md '
-    ~ _copier_conf.dst_path ~ '/RELEASE.md' }}
+  # llm/ and the agentic lifecycle docs render straight to the destination, not
+  # under _scaffold/, so they are gated in _exclude at the top of this file.
   # The per-stage ML notebooks (00–06, plus their _sample_data helper) are the ML
   # shape's counterpart to corpus_analysis.py — removed as FILES for any non-ML
   # shape, same as the corpus task removes the corpus notebook for a
@@ -1587,19 +1584,11 @@ _tasks:
   # when not requested, same reasoning as ml/ above. NOT gated on include_ml:
   # this root is shared with AI evals, not ML-only.
   - "{{ 'true' if (not scaffold_full_project) or include_run_registry else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ run_registry_root ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/' ~ run_registry_root }}"
-  - "{{ 'true' if has_typescript else 'rm -f ' ~ _copier_conf.dst_path ~ '/.claude/hooks/ts_quality.sh ' ~ _copier_conf.dst_path ~ '/.claude/hooks/ts_typecheck.sh' }}"
-  # ts_lint.sh is the real eslint-equivalent of ts_quality.sh's ad-hoc pattern
-  # checks — only meaningful when a real TS backend is actually scaffolded
-  # (primary_backend_language), not for has_typescript's original
-  # frontend-hooks-only, layering use case. (The "run tests before commit" gate
-  # for TS lives inline in settings.json.jinja, mirroring the Python pytest gate
-  # there — not a separate hook script, same as that one isn't.)
-  # Guarded on the positive condition (not `(not scaffold_full_project) or ...`):
-  # ts_lint.sh expects the scaffolded TS backend, which only exists when a full
-  # scaffold picked a TS language — layering mode must remove it like any other
-  # .claude/ file whose target doesn't exist (same guard class as the
-  # dev_companion removal above).
-  - "{{ 'true' if (scaffold_full_project and primary_backend_language in ['typescript', 'both']) else 'rm -f ' ~ _copier_conf.dst_path ~ '/.claude/hooks/ts_lint.sh' }}"
+  # ts_quality.sh, ts_typecheck.sh and ts_lint.sh are gated in _exclude. ts_lint.sh
+  # is the real eslint-equivalent of ts_quality.sh's ad-hoc pattern checks, only
+  # meaningful when a full scaffold picked a TS backend language. (The "run tests
+  # before commit" gate for TS lives inline in settings.json.jinja, mirroring the
+  # Python pytest gate there.)
   # Vercel AI SDK agent/ subtree is staged under _scaffold/<ts_project_root>/<ts_source_root>/agent
   # (same staging convention as the Python agents above) — remove it before the
   # big ts_project_root mv below if not requested, so ts_agent_framework=none
@@ -1757,10 +1746,12 @@ _tasks:
   # Separate merge (not part of the block above) — the ml/ cleanup task above
   # rm -rf's the whole staged ml directory when include_ml is false, so it may
   # not exist at all; folding it in would make the copy fail on a missing
-  # source path. Staged at _scaffold/<py_project_root>/<ml_source_root>/ and
+  # source path. Staged at _scaffold/<py_project_root>/ml/ (a literal folder
+  # name, so this repo can import it in place; ml_source_root names only the
+  # destination) and
   # lands beside the AI source root (backend/ml/ by default) — a sibling of
   # <ai_source_root>, not nested inside it.
-  - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/' ~ py_project_root ~ '/' ~ ml_source_root ~ ' && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ml_source_root ~ '/. ' ~ _copier_conf.dst_path ~ '/' ~ py_project_root ~ '/' ~ ml_source_root ~ '/') if (scaffold_full_project and include_ml and py_project_root != '' and primary_backend_language in ['python', 'both']) else 'true' }}"
+  - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/' ~ py_project_root ~ '/' ~ ml_source_root ~ ' && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/ml' ~ '/. ' ~ _copier_conf.dst_path ~ '/' ~ py_project_root ~ '/' ~ ml_source_root ~ '/') if (scaffold_full_project and include_ml and py_project_root != '' and primary_backend_language in ['python', 'both']) else 'true' }}"
   # Separate merge (not part of the block above) — same reasoning as the ml/
   # merge immediately above: the experiments/ cleanup task rm -rf's the whole
   # staged directory when include_run_registry is false, so it may not exist

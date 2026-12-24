@@ -12,6 +12,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -318,13 +319,26 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
         return _report(graph, config, run_dir, args.dry_run)
 
 
+def _ceiling_usd(text: str) -> float:
+    """A finite, non-negative dollar amount. NaN compares false against every spend,
+    so `--ceiling-usd nan` would never trip the meter; inf and negatives are refused
+    for the same reason (no ceiling, or one already exceeded)."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"must be a finite amount >= 0, got {text!r}")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="prototyper", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
 
     def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--dry-run", action="store_true", help="scripted model, no paid call")
-        sp.add_argument("--ceiling-usd", type=float, default=DEFAULT_CEILING_USD)
+        sp.add_argument("--ceiling-usd", type=_ceiling_usd, default=DEFAULT_CEILING_USD)
 
     run = sub.add_parser("run", help="start a run on a PRD and go to the first gate")
     run.add_argument("prd")

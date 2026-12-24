@@ -44,3 +44,19 @@ def indexed_db(tmp_path: Path) -> str:
 # hand-roll your own `indexed_db`; let the template add it so tests stay aligned
 # with `make corpus-ingest`.
 {% endif -%}
+{%- if frontend_backend_topology == 'split_service' %}
+{%- if not has_corpus_pipeline -%}
+import pytest
+{% endif %}
+
+@pytest.fixture(autouse=True)
+def _auth_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve test requests as DEV_USER_ID.
+
+    middleware/auth.py refuses requests (503) when SUPABASE_URL is unset unless
+    auth_disabled is set, so tests opt out explicitly, the way a local .env does.
+    """
+    from middleware.settings import settings as auth_settings
+
+    monkeypatch.setattr(auth_settings, "auth_disabled", True)
+{% endif -%}

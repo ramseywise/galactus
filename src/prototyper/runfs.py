@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -113,9 +114,14 @@ class RunDir:
             if not line.endswith(_LEDGER_END):
                 continue
             try:
-                total += float(line[: -len(_LEDGER_END)])
+                cost = float(line[: -len(_LEDGER_END)])
             except ValueError:
                 continue
+            # record_spend writes repr(float), so "nan;"/"inf;" parse; one such line would
+            # make the total NaN and switch the ceiling off. A charge is never negative.
+            if not math.isfinite(cost) or cost < 0:
+                continue
+            total += cost
         return total
 
     def scaffold_tmp(self) -> Path:
