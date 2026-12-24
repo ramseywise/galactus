@@ -111,12 +111,13 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         out["track"] = override
         out["track_source"] = "human"
     ml_component = bool(state.get("ml_component", False))  # D6: sections only; flag set below
-    # An unreadable count adds nothing to the flag here: resolve_track has already refused
-    # an agent answer on it, and gate 1 shows the count as null, not 0.
-    ml_hits = rule_hits(state, "ml_hits") or 0
+    # An unreadable count cannot rule ML out, so it keeps the ML sections on: the same
+    # direction as a tie (contract 6). Gate 1 shows that count as null, not 0.
+    ml_hits = rule_hits(state, "ml_hits")
+    rule_ml = ml_hits is None or ml_hits >= 1
     # A1: the code-side part of the flag is known before the first call, so the model is told
     # the headings it will be checked against. The reply can only add to it.
-    flag_before = ml_component or ml_hits >= 1
+    flag_before = ml_component or rule_ml
 
     loaded = router.assemble("draft_requirements", track, ml_component)
     trace_context(tracer, "draft_requirements", loaded)
@@ -196,7 +197,7 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
             tracer.event("requirements.check_failed", failures=report.failures, attempt=2)
             raise NodeFailed(f"draft_requirements: check failed twice: {report.failures}")
 
-    ml_flag = bool(reply.ml_component) or ml_hits >= 1
+    ml_flag = bool(reply.ml_component) or rule_ml
     questions = normalise_questions(reply.open_questions, track)
     write_with_rev(run, "requirements.md", rev_rel, markdown, revising=revising)
 

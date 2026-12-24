@@ -363,6 +363,31 @@ def test_gate_1_shows_an_unreadable_count_as_null_and_not_as_zero(started, track
     assert 0 not in other.values() and None in other.values()
 
 
+@pytest.mark.parametrize(
+    ("signals", "flag"),
+    [
+        ({"ml_hits": 0, "agent_hits": 0}, False),  # a readable zero adds nothing
+        (None, True),
+        ({}, True),
+        ({"ml_hits": None}, True),
+        ({"ml_hits": True}, True),
+        ("x", True),
+    ],
+)
+def test_an_unreadable_count_keeps_the_ml_sections_on_in_requirements(started, signals, flag):
+    # contract 6: a count that cannot be read cannot rule ML out; same direction as a tie
+    state, ctx = _routed(started, EMBEDDED_MODEL_PLAIN_WORDS, {"draft_requirements": _stubborn})
+    state["track"] = "agent"
+    if signals is None:
+        del state["track_signals"]
+    else:
+        state["track_signals"] = signals
+    state.update(draft_requirements(state, ctx))
+    assert state["ml_component"] is flag
+    text = (ctx.require()[0].path("requirements.md")).read_text()
+    assert all(h in text for h in REQUIREMENT_HEADINGS_ML) is flag
+
+
 def test_a_declared_agent_track_over_an_ml_body_still_carries_the_ml_sections(started):
     state, ctx = _routed(started, DECLARED_AGENT_ML_BODY, {"draft_requirements": _stubborn})
     assert state["track"] == "agent" and state["track_signals"]["detector"]["source"] == "declared"

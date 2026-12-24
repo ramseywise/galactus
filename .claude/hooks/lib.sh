@@ -97,10 +97,14 @@ log_event() {
   local hook="$1" exit_code="$2" context="${3:-}"
   local repo
   repo=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")
-  printf '{"ts":"%s","hook":"%s","exit_code":%d,"repo":"%s","context":"%s"}\n' \
-    "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$hook" "$exit_code" "$repo" \
-    "$(printf '%s' "$context" | head -c 200 | tr '"\\' '..' | tr -d '\000-\037')" \
-    >> "$LOG_FILE" || true
+  # The braces matter: without them a missing log directory makes the shell print
+  # "No such file or directory" on the hook's stderr, which a caller reads as a warning.
+  {
+    printf '{"ts":"%s","hook":"%s","exit_code":%d,"repo":"%s","context":"%s"}\n' \
+      "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$hook" "$exit_code" "$repo" \
+      "$(printf '%s' "$context" | head -c 200 | tr '"\\' '..' | tr -d '\000-\037')" \
+      >> "$LOG_FILE"
+  } 2>/dev/null || true
 }
 
 # The BUILD transition ledger — one record per *accepted* state edge.
