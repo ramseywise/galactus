@@ -158,9 +158,13 @@
 
   "permissions": {
     "allow": [
-      "Edit(.claude/**)",
-      "Write(.claude/**)",
-      "Bash(uv run *)",
+      "Edit(.claude/specs/**)",
+      "Write(.claude/specs/**)",
+      "Edit(.claude/docs/**)",
+      "Write(.claude/docs/**)",
+      "Bash(uv run pytest *)",
+      "Bash(uv run ruff *)",
+      "Bash(uv run pyright *)",
       "Bash(make *)"
       {% if agent_config_profile == "independent" %},
       "Bash(npm *)",

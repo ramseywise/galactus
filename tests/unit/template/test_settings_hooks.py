@@ -115,6 +115,29 @@ def test_repo_settings_registers_only_existing_executable_hooks() -> None:
     assert broken == [], f"registered but missing or not executable: {broken}"
 
 
+@pytest.mark.parametrize("context", list(_variants()), ids=lambda c: str(sorted(c.items())))
+def test_allow_list_does_not_cover_hooks_settings_or_any_uv_run(context: dict) -> None:
+    """`Bash(uv run *)` allowed `uv run python -c ...`, i.e. any code; `Edit/Write(.claude/**)`
+    allowed an agent to rewrite the hooks and settings that guard it (P6)."""
+    allow = _render(context)["permissions"]["allow"]
+    assert "Bash(uv run *)" not in allow
+    assert not [a for a in allow if a.startswith("Bash(uv run python")]
+    too_broad = [a for a in allow if a in {"Edit(.claude/**)", "Write(.claude/**)"}]
+    assert too_broad == []
+    covers_guards = [a for a in allow if re.match(r"(Edit|Write)\(\.claude/(hooks|settings)", a)]
+    assert covers_guards == []
+
+
+def test_repo_settings_guards_and_egress_rules() -> None:
+    """galactus's own settings: the three guards CLAUDE.md names are registered by the
+    shell test; here, egress from Bash is denied or asked, never silently allowed."""
+    perms = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text())["permissions"]
+    deny, ask = set(perms.get("deny", [])), set(perms.get("ask", []))
+    assert {"Bash(wget *)", "Bash(nc *)", "Bash(gh api -X *)", "Bash(gh api * -X *)"} <= deny
+    assert "Bash(curl *)" in ask | deny
+    assert perms.get("allow", []) == []
+
+
 def test_guarded_profile_denies_self_edit_of_hooks_and_settings() -> None:
     """`Edit/Write(.claude/**)` is allowed; deny wins over allow, so these entries are
     what stop a guarded agent from rewriting the hooks and settings that guard it."""

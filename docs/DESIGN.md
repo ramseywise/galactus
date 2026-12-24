@@ -195,7 +195,9 @@ same day.
 2. No measurement of cost per build (P7), so the cost claim is intent. It is step 1 of the
    scaffold plan and the first slice of P8.
 3. Done: unanchored findings are kept, marked unverified and counted apart (P9).
-4. Three guard hooks exist as files and are not registered in the repo's settings (P3).
+4. Done (2026-12-24): the three guard hooks (`pip_guard.sh`, `destructive_cmd_guard.sh`,
+   `secrets_scan.sh`) are registered in the repo's settings, with block and allow cases in
+   `.claude/hooks/tests/test_guard_hooks.sh` (P3).
 5. Requirements have no ids and tests are not an input to the verdict (P10); no
    residual-risk report before the commit (P11).
 6. Nothing checks that a rendered project works with this repository absent (P12).
@@ -212,7 +214,6 @@ same day.
 - That a rendered project works without this repository.
 - Whether `/proto-review` runs the tests before the reporters; its skill text was not read for this.
 - That agents cannot commit: the deny rules are in the engineer's own settings, not in the repo.
-- That the three guard hooks are unregistered everywhere; only the repo's `settings.json` was read for this.
 - What each warning hook checks, beyond its name and header.
 - The test suite was collected (2,417 tests), not run, for this document.
 - The architecture page in light mode.
