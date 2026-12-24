@@ -1,5 +1,10 @@
 # galactus
 
+An engineering agent and project template: it takes a system from design to implementation,
+in TypeScript, Python or a mix, and builds every component the design chooses (API,
+frontend, data, jobs, agent, infra), not only the agent. The agent specs cover the agent;
+the app specs (below) cover the application around it.
+
 Contract-bounded LLM generation. `runs/ai/marketing-comms/` holds the reference implementation: a FastAPI
 service that generates length-constrained marketing copy grounded in uploaded PDFs.
 
@@ -32,86 +37,83 @@ at once. Where it applies, read it *instead of* the §4 Loop guidance, not along
 duplex loop has no turn boundary, so the loop rules are not stricter there, they are
 inapplicable. Where the design is request → response → done, ignore it entirely.
 
+`app-boundaries.md`, `app-frontend.md` and `app-data-ops.md` sit beside the agent specs
+and cover the application around an agent: trust lines (routes, schemas, limits, outbound
+requests), the UI, and data and operations. Each carries TypeScript, Python and mixed-repo
+notes. Read the ones the design touches before writing that component, and
+`verification.md` (it holds the verification ladder) before reporting any of it done.
+
 `langgraph.md`, `python.md`, `typescript.md` are stack bindings — read after the
 `agent-*` refs, never instead of them.
 
-## The pipeline
+## Contracts that must not be broken
 
-Four bands. FRAME decides what to build, BUILD builds it, REVIEW judges it against the
-plan, and CROSS attacks any artifact from any band.
+Six rules every spec, plan and run is read against. Each names where it lives; a change
+that weakens one is a design change, not a refactor, and goes to the user first.
 
-| Band | Skill | Entered when | Writes |
-|---|---|---|---|
-| Frame | `/proto-scope discovery` | a pain point, no design vocabulary yet | Project Profile |
-| Frame | `/proto-scope` | scope not yet pinned | `DESIGN.md` |
-| Frame | `/proto-design` | a requirement needs an agent spec | five-layer spec |
-| Build | `/proto-research` | spec exists, unknowns remain | `## Research`, `Track:`; grounds findings in the course via Librarian (`### Course grounding`, hook-enforced at `RESEARCHED`) |
-| Build | `/proto-plan` | research reviewed | `## Plan` |
-| Build | `/proto-refine` | plan written | the only writer of `REFINED` / `READY` |
-| Build | `/proto-execute` | plan is `READY` | code; flips `Status:` |
-| Review | `/proto-review` | before the first commit | verdict against `## Plan` |
-| Cross | `/assumption-audit` | any artifact resting on load-bearing guesses | ranked assumptions + cheapest check |
-| Cross | `/war-game` | a plan about to ship | attack findings + mitigations + go/no-go |
-| Cross | `/fog` | a design that must handle not-knowing | ranked collapse sites (global; owned by guacamayo) |
+1. **Code counts, the model writes content.** Lengths, sums and balances are computed in
+   code; the model never emits a figure it could have been handed (the thesis above).
+2. **No destructive or external action without a stored approval** that the requester
+   cannot grant (`agent-safety.md §5`).
+3. **Credentials never enter the context window**, and tenant scope comes from the
+   session, never from a model argument (`agent-safety.md §4`).
+4. **The evaluator sits outside the agent's write boundary** (`agent-eval.md`).
+5. **Abstaining is a legitimate terminal state**, not an error branch
+   (`agent-uncertainty.md`, `agent-safety.md §1`).
+6. **A check that cannot run never widens access or destroys state.** When a limit, an
+   auth lookup or a required setting cannot be read, spend and write paths refuse, and
+   missing configuration changes nothing (`app-boundaries.md §3.1`, `§5.2`, `§5.6`).
 
-**FRAME is a band, not a sequence.** Entered by intent, not in fixed order. The chain when
-starting from nothing is `/proto-scope discovery` → `/proto-scope` → `/proto-design`, but
-a session that already has a `DESIGN.md` enters at `/proto-design`, and one that already
-has a spec skips FRAME entirely.
+**When two docs disagree, do not pick silently.** Resolve in this order and write the
+resolution next to the loser, as `Conflict — resolved (CLAUDE.md order, step N): …`:
 
-**`/new` is the front door, before any band.** It routes AI vs ML and picks where the
-work lands: a run (a subdirectory under `runs/ai/` or `runs/ml/`, which then enters FRAME)
-or a standalone repo rendered from this repo's copier template (`copier.yaml` +
-`template/`, Python or TypeScript). See `TEMPLATE.md` for the template itself.
+1. A dated user decision, quoted in a decision record (`.claude/specs/decision-record-shape.md`).
+2. A contract above.
+3. A rule enforced by a hook, test or schema over one that is only prose.
+4. For the case at hand, the narrower and stricter rule over the broader, older one.
 
-**`/spike` is the side door.** One question, a `spike/*` branch, no plan doc and no bands,
-then one light review. The plan-doc hooks stand down on `spike/*`; the guards and the Stop
-hook do not. Graduating a spike means entering FRAME with it as evidence.
+If no step separates them, leave `Conflict — flagged, not resolved` and ask the user.
+Existing "flagged, not resolved" notes stay until someone applies this order to them.
+The reason: an unmarked contradiction gets resolved differently by each reader, and the
+reader who sees only one side never knows there was a second.
 
-`runs/_index/` is reserved for run records — one per training execution, a different grain
-from the run directory that produced it, which is why the name is prefixed: `_index` can
-never collide with a run. **Runs do not define the record shape.** It lives in the root
-`experiments/` module, which the template also ships (`record`, `provenance`, `fingerprint`,
-with a `NotApplicable` sentinel so a missing metric never reads as `0.0`); runs consume it.
-Nothing writes here yet — a run's result currently lives as a `summary.json` under its own
-`docs/`, which is why the lending baseline could be overturned but not reproduced.
+## Routing — pick the cheapest thing that answers
 
-**BUILD runs in order**, with the plan doc in `.claude/docs/plans/` as the bus between
-phases. `Status:` is a state machine, not a label — a hook rejects values outside
-`RESEARCH → RESEARCHED → PLANNED → REFINED → READY → IN_PROGRESS → EXECUTED → COMPLETE`
-(plus `SUPERSEDED`). One work item per plan doc.
+Decide what a request deserves before reaching for a phase. Most requests deserve no
+pipeline at all. Full band, state-machine and tool reference:
+[.claude/docs/pipeline.md](.claude/docs/pipeline.md) — read it only when entering BUILD.
 
-`Track:` is the other validated field — `ml` or `agent`. `/proto-research` is its only
-writer, and it routes on what the work *fits*, not what it is called: fitting a model is
-`ml`, calling one is `agent`. The tracks are not symmetric, so the ambiguous case is asked
-rather than defaulted — an ML problem on the agent track produces a confident metric
-nobody checked.
-
-**CROSS skills are capabilities, not phases.** They take an artifact — plan, spec,
-`DESIGN.md`, diff — and return a judgment. They never write the artifact they attack, never
-appear as a pipeline step, and **never touch `Status:`** — they write to
-`.claude/docs/decisions/`, a different tree from the one `plan_status_validate.sh` guards,
-so the state machine cannot be tripped by a capability. They are also the only skills the
-model may reach for on its own: cheap, read-only, and exactly what should be available the
-moment a load-bearing assumption shows up. `decide-shared` is their shared contract, as
-`review-shared` is for the eleven review dimensions, which live in it as reference files
-(`review-shared/dimensions/`), not as skills.
-
-**Tools, called from inside a band.** These are not phases and have no position:
-
-| Skill | Called by | Does |
+| Request looks like | Do | Runs as |
 |---|---|---|
-| `/ml-transform` | `/proto-research` on `Track: ml` | Profiles a frame; emits the ColumnPlan. Advisory — never transforms silently |
-| `/ml-select` | `/proto-research` on `Track: ml` | The `(family, output)` pair + training config. Refuses to run before profiling |
-| `/new-agent` | `/proto-execute` | Scaffolds an ADK or LangGraph agent |
-| `/template-update` | inside a generated project | Walks a `copier update` from this template |
-| `/mcp-builder` | `/proto-execute` | Reference for writing an MCP server. Vendored; carries its own LICENSE |
-| `/proto-harden` | after `/proto-execute`, before `/proto-review`; or any run about to demo | Walks the marketing-comms hardening checklist against a run dir and fixes gaps in-session. Never touches `Status:` |
-| `/skill-creator` | any | Creates or edits a skill in this repo |
+| Clear bug with a repro, a rename, a one-file change, a question | Just do it. No plan doc | inline |
+| Unfamiliar area, several plausible approaches, answer spread over many files | `research-scout` per angle, in parallel; keep the conclusion, not the dumps | haiku ×N |
+| Work spanning sessions, or touching hooks, `template/`, or the reference run | `/proto-build` — routes research → plan → refine (→ execute → review once `READY`) | sonnet workers |
+| A pain point or idea with no design yet | `/proto-scope` (`discovery` if no design vocabulary) | inline — it is a conversation |
+| A plan or spec resting on a guess | `/assumption-audit` | CROSS |
+| A plan about to ship | `/review-defense` | CROSS |
+| A design that must handle not-knowing | `/fog` | CROSS |
+| "Is this done?" before commit | `/proto-review` | haiku ×dims |
+| An afternoon thesis, a library trial | `/spike` | inline |
+| Where should new work live (run vs repo, AI vs ML) | `/new` (typed) | inline |
 
-Retired skills live in `.claude/skills/archived/`, one `ARCHIVED.md` each explaining what
-moved where and what is worth reviving. They are one directory below where the loader
-looks, so they are not invocable.
+**Human seats are never routed around**, by `/proto-build` or anything else: the goal
+question before a plan, the `Track:` question when ambiguous, the go to execute once a plan
+is `READY`, and the commit. Ramsey can give the go up front (`/proto-build <slug> --to done`);
+it never covers spend, irreversible or external actions, a scope change, or an open fatal
+finding. A plan that is not `READY` is revised and re-checked by `/proto-refine`, not handed
+back. Everything else between phases is bookkeeping and belongs in a subagent.
+
+A small plan doc may use the light header (`Status:`, a one-paragraph `Done target:`,
+steps) and go `RESEARCH → PLANNED` without a research phase. A new plan doc carries no
+`From:`; the hook rejects it.
+
+**Every plan header also carries `Describes:`**, one of `current` (the plan matches the code
+as it stands), `partly (<what differs>)` or `historical` (code has moved on; read for the
+reasoning, not the steps). Set it when the plan is written and revisit it at `EXECUTED`.
+The reason: a `COMPLETE` plan reads as true forever, and the next reader builds on steps
+the code no longer follows. Plans and specs also end with a `Not verified` list (what the
+doc claims but nobody has run or checked, one line each); an empty list says "nothing", not
+"not looked at".
 
 ## Rules
 
@@ -148,3 +150,11 @@ it must stay line-for-line with its root twin apart from that path.
 symlink to `~/.claude`, so a session rooted at `~/workspace` resolves that path to
 `~/.claude/hooks/`, which does not exist: none of these hooks fire there. Open the session
 in `galactus/` when the guards matter.
+
+## Session handover
+
+`.claude/notes/handover.md` is the one live handover file: where the last session stopped,
+what is mid-flight, what to pick up first. Overwrite it at the end of a session (never
+append — one file, current state); read it before anything else at the start of one. It is
+git-ignored. Plan docs under `.claude/docs/plans/` hold the durable per-work-item state;
+the handover holds only the pointer and the "where I was".

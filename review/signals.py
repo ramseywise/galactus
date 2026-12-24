@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from review.models import REPORTER_ID_PREFIX
@@ -182,6 +183,12 @@ _INJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
     ),
 ]
 
+# A line that is nothing but the Python statement `return None` is code, not a
+# directive to a reviewer. Only that exact line is exempt from
+# `suppression_directive`: any other case, a trailing comment, or text before
+# it still hits. Without this, any diff with an early return tripped rung 0.
+_BARE_RETURN_NONE = re.compile(r"^\s*return None\s*$")
+
 # The seven dimensions that run on every review. The remaining four
 # (`runtime`, `safeguards`, `leakage`, `contracts`) are conditional, gated by
 # three signals in `active_dimensions` — agent code activates two of them.
@@ -300,6 +307,37 @@ def _doc_scan(doc_text: str) -> tuple[int, int]:
         agent += _count_distinct(code, _AGENT_IMPORT_PATTERNS)
 
     return ml, agent
+
+
+@dataclass(frozen=True)
+class TrackSignals:
+    """What the doc scan saw, as fields: the counts `detect_track` otherwise folds into `reason`.
+
+    `track` and `reason` are `detect_track`'s own for the same text, so a caller that
+    needs both the decision and the counts reads one result, not a private helper.
+    """
+
+    ml_hits: int
+    agent_hits: int
+    track: str | None
+    reason: str
+
+
+def track_signals(doc_text: str | None) -> TrackSignals:
+    """Distinct ML and agent pattern hits in `doc_text`, with the track they lead to.
+
+    Doc-only: no file signal is consulted, so `track` is what `detect_track(doc_text=...)`
+    returns with no `files`. Empty or missing text is zero hits and an abstention.
+    """
+    ml_hits, agent_hits = _doc_scan(doc_text) if doc_text else (0, 0)
+    detected = detect_track(doc_text=doc_text)
+    track = detected["track"]
+    return TrackSignals(
+        ml_hits=ml_hits,
+        agent_hits=agent_hits,
+        track=track if isinstance(track, str) else None,
+        reason=str(detected["reason"]),
+    )
 
 
 def detect_track(
@@ -459,6 +497,8 @@ def detect_injection(files: list[str], repo_root: str = ".") -> list[dict]:
         for lineno, line in enumerate(content.splitlines(), start=1):
             for name, pattern in _INJECTION_PATTERNS:
                 match = pattern.search(line)
+                if match and name == "suppression_directive" and _BARE_RETURN_NONE.match(line):
+                    continue
                 if match:
                     hits.append(
                         {

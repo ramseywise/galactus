@@ -25,6 +25,10 @@ PROVENANCE
 
 RUNNING IT
     uv run --group ml python "runs/ml/customer segmentation/src/run.py"
+    uv run --group ml python "runs/ml/customer segmentation/src/run.py" --dry-run
+
+    `--dry-run` clusters synthetic features. It reads no CSV and writes everything, run
+    record included, to a fresh temp directory, so it cannot replace the real report.
 """
 
 from __future__ import annotations
@@ -32,17 +36,23 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 
+# The repo root carries `experiments` and `runs._shared`; a plain script does not get it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cluster import best, sweep
+from cluster import RANDOM_STATE, best, sweep
 from features import FEATURE_COLUMNS, VALUATION_DATE, build_customer_features
 from load import load_instruments, load_prices, load_trades
 from prepare import check_leakage, prepare_matrix
+from segmentation_record import assemble_segmentation_record
+
+from runs._shared.parity import persist, record_destination
 
 ROOT = Path(__file__).resolve().parents[1]
 CSV = ROOT / "csv"
@@ -73,26 +83,28 @@ def _build_synthetic_features(n_customers: int = 500, seed: int = 0) -> pd.DataF
     return pd.DataFrame(data)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0] if __doc__ else "")
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="use synthetic features instead of real CSVs; never writes to runs/_index/",
+        help="use synthetic features and a temp output directory; reads no CSV",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    DOCS.mkdir(exist_ok=True)
+    if args.dry_run:
+        out_dir = Path(tempfile.mkdtemp(prefix="segmentation-dry-run-"))
+    else:
+        out_dir = DOCS
+        out_dir.mkdir(exist_ok=True)
     started = datetime.now(UTC)
     run_id = started.strftime("%Y%m%dT%H%M%SZ")
 
     print(f"run {run_id}")
 
     if args.dry_run:
-        from cluster import RANDOM_STATE
-
         features = _build_synthetic_features(seed=RANDOM_STATE)
         print(f"  dry-run: synthetic {len(features)} customers x {len(FEATURE_COLUMNS)} features")
     else:
@@ -172,7 +184,11 @@ def main() -> int:
         "run_id": run_id,
         "valuation_date": str(VALUATION_DATE.date()),
         "feature_columns": list(FEATURE_COLUMNS),
-        "inputs": {
+        "dry_run": args.dry_run,
+        # A dry run read no file, so it names none.
+        "inputs": {}
+        if args.dry_run
+        else {
             name: {"sha256_16": _hash(CSV / name), "bytes": (CSV / name).stat().st_size}
             for name in ("trades.csv", "instruments.csv", "prices.csv")
         },
@@ -192,14 +208,26 @@ def main() -> int:
         ],
         "chosen_k": winner.k if winner else None,
     }
-    (DOCS / "segments.json").write_text(json.dumps(payload, indent=2))
+    (out_dir / "segments.json").write_text(json.dumps(payload, indent=2))
 
-    _write_report(features, columns, findings, results, winner, payload)
-    print(f"\nwrote {DOCS / 'segments.json'} and {DOCS / 'report.md'}")
+    report_path = out_dir / "report.md"
+    _write_report(features, columns, findings, results, winner, payload, report_path)
+    print(f"\nwrote {out_dir / 'segments.json'} and {report_path}")
+
+    record = assemble_segmentation_record(
+        features, results, winner, seed=RANDOM_STATE, dry_run=args.dry_run, findings=findings
+    )
+    target = record_destination(
+        dry_run=args.dry_run,
+        frame_hash=record.data.frame_hash,
+        now=started,
+        report_path=report_path,
+    )
+    print(f"run record: {persist(record, dry_run=args.dry_run, target=target)}")
     return 0
 
 
-def _write_report(features, columns, findings, results, winner, payload) -> None:
+def _write_report(features, columns, findings, results, winner, payload, path: Path) -> None:
     lines: list[str] = []
     lines.append("# Customer segmentation — results\n")
     lines.append(
@@ -298,7 +326,7 @@ def _write_report(features, columns, findings, results, winner, payload) -> None
         lines.append(f"| `{name}` | `{meta['sha256_16']}` | {meta['bytes']:,} |")
     lines.append("")
 
-    (DOCS / "report.md").write_text("\n".join(lines))
+    path.write_text("\n".join(lines))
 
 
 if __name__ == "__main__":

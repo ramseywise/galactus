@@ -105,6 +105,29 @@ When a system has more than five tools:
 
 For dynamic tool sets (tools loaded at runtime from an external registry), document which tools are available at session start vs. loaded mid-turn. The model cannot call a tool it was not offered.
 
+### One function decides what is offered: `permits()`
+
+Capabilities still become dedicated tools by the §2 rule; this adds no new tool and removes
+none. What it adds is one place for the *offer* decision: a single `permits(agent, context)`
+function returns the tool names each agent is offered for this run, and nothing else in the
+codebase adds or hides a tool. The reason: when the offered set is decided by scattered
+conditionals, no one can say what an agent could call, and a test cannot assert it. With one
+function the answer is a table you can snapshot-test per agent and per mode. It decides what
+is *offered*; the per-call check on the capability token (`agent-safety.md §3`, "Least
+privilege as a token") decides what is *allowed*, and both are needed.
+
+### One operation registry feeds every surface
+
+Define each operation once, as a registry entry of **name, strict input schema, required
+capability, handler**. The HTTP routes, the agent tools and the MCP server are all generated
+from the registry; `permits()` filters it by capability. The reason: three hand-written
+surfaces drift, and the one that drifts is the one nobody tests, usually the agent's. Rules:
+the schema is strict (unknown fields rejected, not ignored); a surface may rename or hide an
+operation but never changes its schema or handler; a new operation is not callable from any
+surface until it has a registry entry. This is §3's contract/execution separation applied
+across surfaces, and it is why §5's choice between in-process and MCP changes the transport,
+not the operation.
+
 ### Subtraction is a legitimate optimization
 
 *"The dominant failure mode is bloated tool sets with overlapping functionality."* The rule above — disable, don't delete — preserves audit history, but it is not a reason to keep a tool *offered*. When two tools overlap, removing one from the offered set is the fix, and it is a real optimization rather than a concession. *(Source: `harness/tool-design-as-harness-surface.md`)*
@@ -179,6 +202,18 @@ Tools that write, mutate, or delete require:
 4. **Idempotency key** when the write could be retried — the key prevents duplicate execution.
 
 Never allow a tool to make irreversible writes on first call without a confirmation step. The agent-side confirm gate is the harness responsibility; the tool itself should still be defensively idempotent.
+
+**Data sessions open read-only; writing needs a per-run lift.** A tool that touches a
+database or store gets a read-only handle by default. Writes go through a handle that exists
+only when an approved write lift covers this run (`agent-safety.md §5`, "Read-only data
+sessions"). The reason: a prompt or schema that says "don't write" is soft, while a handle
+that cannot write is not.
+
+**Give the agent a side-effect-free `explore` tool.** One tool to look around (list, sample,
+count, run a read-only query with a row cap) that provably cannot write, send or start
+anything, declared as such in its description. The reason: an agent that cannot cheaply look
+asks for a write lift or guesses; `explore` is what lets it stay on the read-only side until it
+knows what it wants changed.
 
 **Ship read-only first.** *"Start read-only; add write tools behind confirmation"* — the sequencing matters because a write tool added later is reviewed as a change, whereas one present at launch is reviewed as part of a larger surface.
 

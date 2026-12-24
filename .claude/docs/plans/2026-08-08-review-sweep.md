@@ -1,5 +1,7 @@
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 
 # Review — galactus 2026-08-08
 
@@ -106,3 +108,7 @@ layer is built around does not hold end-to-end. Nothing here threatens the
 259 green tests; RW-001 needs either a `role=` argument at
 [api.py:190](src/galactus/api.py#L190) or an explicit note that role is
 upload metadata only.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run.

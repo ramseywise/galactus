@@ -1,7 +1,9 @@
 # ml-credit reunification — rejoin a prototype split across two trees
 Date: 2026-08-16
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Track: ml
 
 Scout: [`../research/2026-08-15_ml-parity_credit.md`](../research/2026-08-15_ml-parity_credit.md)
@@ -491,3 +493,7 @@ Both are out of scope here and neither blocks execution:
    line in a plan doc.
 2. **Frame sourcing for every ML run** (Open Question 7) — no item exists; the 800-row
    stand-in is load-bearing across credit, fraud, and lending simultaneously.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run.

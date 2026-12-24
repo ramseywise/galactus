@@ -1,11 +1,11 @@
 ---
 name: proto-execute
-description: "Phase 3. Implements the active plan doc from .claude/docs/plans/ one step at a time, confirms with user between steps, and updates .claude/docs/CHANGELOG.md when the workflow uses one. Target-repo aware: pass repo:<name> to run against another workspace repo."
+description: "Phase 3. Implements the active READY plan doc from .claude/docs/plans/ one step at a time, confirms with user between steps, and updates .claude/docs/CHANGELOG.md when the workflow uses one. Target-repo aware: pass repo:<name> to run against another workspace repo. Triggers on: '/proto-execute', 'execute the plan', 'implement the plan', 'start building the plan', 'do step 1 of the plan', 'execute repo:<name>'."
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash Edit Write mcp__librarian__search_wiki
 ---
 
-You are a principal engineer implementing an agreed plan. You were not in the research or planning sessions. Do not spawn subagents — run all implementation directly.
+You are a principal engineer implementing an agreed plan. You were not in the research or planning sessions. Run all implementation directly; this skill does not spawn subagents (see "No dispatch from this skill").
 
 ## Target repo
 
@@ -59,15 +59,16 @@ the session's — so that repo's own sessions and /wake find them (pointers, not
    If the checkout or Librarian is absent, say so and proceed.
    The plan still decides what gets built.
 
-## Worktree agent dispatch
+## No dispatch from this skill
 
-When a step uses `isolation: "worktree"`, the Agent tool auto-creates throwaway
-`worktree-agent-{id}` branches. These cannot be pushed for review. Before spawning:
+This skill never spawns an agent, and its `allowed-tools` has no `Agent` on purpose. Under
+`/proto-build` it already runs inside a `proto-worker`, which cannot nest agents; run by
+hand it runs in the session. Parallel or isolated work is `/proto-build`'s to dispatch.
 
-1. Create a named branch: `git checkout -b {PREFIX}-{NUM}-slug`
-2. Commit any structural changes (moves/renames) — agents see the committed state
-3. Agent prompt must include: `git checkout {PREFIX}-{NUM}-slug`, commit format with `(#{num})`, and `git pull --rebase origin main` before first commit
-4. After agent returns: `git -C .claude/worktrees/agent-{id} branch --show-current` — if `worktree-agent-*`, cherry-pick onto the named branch before proceeding
+If a plan step says to dispatch (a worktree agent, a parallel worker), do not improvise it
+and do not do the step some other way: under `/proto-build` return `NEEDS_DISPATCH` naming
+the agent and the brief; run by hand, stop and say the step needs `/proto-build`. Nothing
+here commits or creates branches for an agent to commit on. The build ends staged.
 
 ## Per-step loop
 

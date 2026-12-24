@@ -1,0 +1,5 @@
+{"type": "user", "timestamp": "2026-12-10T10:01:00Z", "cwd": "/work/app", "sessionId": "fx1", "message": {"role": "user", "content": "build the thing"}}
+{"type": "assistant", "timestamp": "2026-12-10T10:02:00Z", "cwd": "/work/app", "sessionId": "fx1", "message": {"id": "fx-m1", "role": "assistant", "content": [], "usage": {"input_tokens": 10, "output_tokens": 20, "cache_creation_input_tokens": 30, "cache_read_input_tokens": 40}}}
+{"type": "assistant", "timestamp": "2026-12-10T10:02:01Z", "cwd": "/work/app", "sessionId": "fx1", "message": {"id": "fx-m1", "role": "assistant", "content": [], "usage": {"input_tokens": 10, "output_tokens": 20, "cache_creation_input_tokens": 30, "cache_read_input_tokens": 40}}}
+{"type": "user", "timestamp": "2026-12-10T10:03:00Z", "cwd": "/work/app", "sessionId": "fx1", "message": {"role": "user", "content": "now fix the other thing"}}
+{"type": "assistant", "timestamp": "2026-12-10T10:04:00Z", "cwd": "/work/app", "sessionId": "fx1", "message": {"id": "fx-m2", "role": "assistant", "content": [], "usage": {"input_tokens": 10, "output_tokens": 20, "cache_creation_input_tokens": 30, "cache_read_input_tokens": 40}}}

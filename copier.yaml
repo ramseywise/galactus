@@ -245,14 +245,21 @@ deployment_target:
     (infrastructure/containers/) ship with every full scaffold, and the
     terraform/ skeleton ships only when cloud == aws (the skeleton is AWS-only:
     ECS Fargate + ALB; selecting gcp would render the wrong provider's IaC).
-    docker/cloud additionally scaffold .github/workflows/cd.yml
+    docker/cloud/single-host-aws additionally scaffold .github/workflows/cd.yml
     (build-and-push to GHCR) when the lg_agent image exists to build —
     local/serverless get no CD workflow (serverless deploys via the
     platform's own git integration).
+    single-host-aws also ships infra/ (one EC2 host running Docker Compose,
+    plain HCL for Terraform or OpenTofu), an `infra` CI job that only runs
+    fmt/validate, and a verification ledger in DEPLOYMENT.md. It replaces the
+    ECS terraform/ skeleton: the two are alternatives, never both. Further
+    host targets (e.g. a Vercel one) add a choice here and their own tree;
+    none exists yet.
   choices:
     "Local only": local
     "Docker": docker
     "Cloud (long-running service)": cloud
+    "Single host on AWS (EC2 + Docker Compose, infra/)": single-host-aws
     "Serverless (Vercel / Lambda)": serverless
   default: >-
     {{ _external_data.design.deployment_target
@@ -1345,6 +1352,9 @@ _tasks:
   # ships. Demoted skills (workflow-*, git-*, docs-check, new-agent, etc.) were
   # removed from the template 2026-08-27 — they live in the repo that owns
   # their stage (guacamayo for production, galactus for prototyping).
+  # Conflict — resolved (CLAUDE.md order, step 1): proto-design ships again as a
+  # symlink (with .claude/specs/design-views.md), Ramsey 2026-12-10: "yes add
+  # proto-design to the template". The other proto-* skills stay demoted.
   - >-
     {{ 'true' if global_skills_source == 'vendored' else 'rm -rf ' ~
     _copier_conf.dst_path ~ '/.claude/skills/code-refactor ' ~
@@ -1408,7 +1418,15 @@ _tasks:
   # sending it to a GCP project would ship the wrong cloud's IaC, which is worse
   # than shipping none. containers/ still ships regardless (Dockerfiles/compose
   # are useful at every cloud target, including none).
-  - "{{ 'true' if (not scaffold_full_project) or cloud == 'aws' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/infrastructure/terraform' }}"
+  - "{{ 'true' if (not scaffold_full_project) or (cloud == 'aws' and deployment_target != 'single-host-aws') else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/infrastructure/terraform' }}"
+  # infra/ is the single-host-aws IaC tree (one EC2 host + S3 remote state
+  # bootstrap), top-level because it is a deploy target of its own, not part of
+  # infrastructure/ (which holds the compose/Dockerfiles it deploys). It replaces
+  # the ECS terraform/ skeleton above — one IaC story per project. Staged under
+  # _scaffold/infra, removed here unless chosen, promoted by its own merge task
+  # below (a missing source would abort the chained && block, same reasoning as
+  # supabase/).
+  - "{{ 'true' if (not scaffold_full_project) or deployment_target == 'single-host-aws' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/infra' }}"
   # Interaction-eval metrics: per-metric modules (heuristic + judge + metrics
   # aggregator) are independently removable, same pattern as integrations/
   # sub-modules above — staged under _scaffold/<eval_root>, removed from
@@ -1437,10 +1455,10 @@ _tasks:
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_interaction_evals.py' }}
   - "{{ 'true' if (not scaffold_full_project) or include_promptfoo else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/promptfoo.config.yaml' }}"
   # cd.yml builds infrastructure/containers/lg_agent/Dockerfile — the only image
-  # the template ships — so it needs BOTH a docker/cloud deployment_target and
+  # the template ships — so it needs BOTH a docker/cloud/single-host-aws target and
   # the lg_agent actually scaffolded. Removed from staging before the big mv
   # (same class as the promptfoo cleanup above).
-  - "{{ 'true' if (not scaffold_full_project) or (deployment_target in ['docker', 'cloud'] and primary_chat_agent in ['lg_agent', 'both']) else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/.github/workflows/cd.yml' }}"
+  - "{{ 'true' if (not scaffold_full_project) or (deployment_target in ['docker', 'cloud', 'single-host-aws'] and primary_chat_agent in ['lg_agent', 'both']) else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/.github/workflows/cd.yml' }}"
   - "{{ 'true' if (not scaffold_full_project) or include_composio else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/integrations/composio.py' }}"
   - "{{ 'true' if (not scaffold_full_project) or include_web_research else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/integrations/web_research.py' }}"
   # The chat-agent trees are staged under _scaffold/ at their rendered
@@ -1793,6 +1811,9 @@ _tasks:
   # supabase/ promotion — same class as frontend/: a self-contained tree that
   # lands at the repo root, where the Supabase CLI expects to find it.
   - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/supabase && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/supabase/. ' ~ _copier_conf.dst_path ~ '/supabase/') if (scaffold_full_project and include_supabase_db) else 'true' }}"
+  # infra/ promotion — same class as supabase/: a self-contained tree at the repo
+  # root, staged only when deployment_target == single-host-aws.
+  - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/infra && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/infra/. ' ~ _copier_conf.dst_path ~ '/infra/') if (scaffold_full_project and deployment_target == 'single-host-aws') else 'true' }}"
   - "rm -rf {{ _copier_conf.dst_path }}/_scaffold"
   # MCP server language: python (FastMCP) and typescript (official MCP TS SDK)
   # are disjoint file trees rendered side by side, then the unchosen one is

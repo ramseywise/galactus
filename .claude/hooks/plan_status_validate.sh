@@ -17,88 +17,68 @@ on_spike_branch "$path" && exit 0
 # substitution *before* the quoted heredoc protects them, so the fence regexes
 # below (`{3,}` and friends) were mangled into a syntax error the moment this
 # block started being captured. A file has no such layer.
-_py=$(mktemp -t plan_status_validate) || exit 0
+# A check that cannot run must not wave the write through (CLAUDE.md contract 6).
+_py=$(mktemp -t plan_status_validate) || {
+  log_event "plan_status_validate" 2 "validator could not run (mktemp): $path"
+  block "plan_status_validate: the validator could not run (no temp file) for $path — write blocked"
+}
 trap 'rm -f "$_py"' EXIT
 cat > "$_py" <<'PY'
+import os
 import re
 import sys
 
+# The fence filter, field regex, line splitting and BOM handling are shared with
+# plan_transition_validate.sh (plan_header.py) so the two hooks cannot disagree.
+sys.path.insert(0, os.environ["PLAN_HEADER_DIR"])
+from plan_header import (  # noqa: E402
+    STATES as SHARED_STATES, decode, duplicate_issues, field_re, field_values, split_lines, unfenced,
+)
+
+# The vocabulary stays literal HERE because review/tests/test_phases.py parses it out of
+# this file; plan_header.STATES (used by plan_transition_validate.sh) must equal it. A
+# mismatch crashes the validator, which both shells treat as "could not run" and block.
 STATES = {
     "RESEARCH", "RESEARCHED", "PLANNED", "REFINED", "READY",
     "IN_PROGRESS", "EXECUTED", "COMPLETE", "SUPERSEDED",
 }
+assert STATES == SHARED_STATES, "STATES drifted from plan_header.STATES"
 
 REVIEWS = {"pending", "passed", "failed", "blocked"}
 
 path = sys.argv[1]
-with open(path, encoding="utf-8") as fh:
-    raw_lines = fh.readlines()
-
-
-def unfenced(src):
-    """Drop fenced code blocks before any field scan.
-
-    Front matter is never inside a fence. A doc that *documents* the state
-    machine — a design doc showing `Status: COMPLETE` in a snippet — would
-    otherwise be read as declaring it, because every scan below is
-    first-match-wins over raw lines. This was observed: a `Status: RESEARCH`
-    design doc was misread as EXECUTED from the corpus examples in its body.
-
-    Fences are matched by *marker and width*, not by a bare toggle. A boolean
-    flipped on any ``` desyncs on the standard idiom for documenting fences —
-    a 4-backtick block wrapping a 3-backtick one toggles four times and leaks
-    the inner content as front matter. Only a fence of the same marker and at
-    least the opening width closes the block (CommonMark), and tilde fences
-    count, so `~~~` cannot smuggle a `Status:` line past the filter.
-    """
-    out = []
-    opener = None
-    fence_re = re.compile(r"^[ \t]*(`{3,}|~{3,})")
-    for ln in src:
-        m = fence_re.match(ln)
-        if m:
-            marker = m.group(1)
-            if opener is None:
-                opener = marker
-                continue
-            if marker[0] == opener[0] and len(marker) >= len(opener):
-                opener = None
-                continue
-            # A shorter or different-marker fence is content inside the block.
-        if opener is None:
-            out.append(ln)
-    return out
-
+with open(path, "rb") as fh:
+    raw = fh.read()
+try:
+    text = decode(raw)
+except UnicodeDecodeError as exc:
+    print(f"Plan-doc front matter is not conforming in {path}:", file=sys.stderr)
+    print(
+        f"  the file is not valid UTF-8 (byte offset {exc.start}); the header cannot be "
+        "read, so the write is blocked. Re-save it as UTF-8.",
+        file=sys.stderr,
+    )
+    sys.exit(10)
 
 # Every scan below reads the filtered view, including has_field().
-lines = unfenced(raw_lines)
+lines = unfenced(split_lines(text))
 
-# Tolerant detection: leading whitespace and the bold key form (`**Status**:`)
-# both occur in the corpus. Authoring form is bare `Status:` (spec, ## Mapping).
-status_re = re.compile(r"^[ \t]*(?:\*\*)?Status(?:\*\*)?:[ \t]*(.*)$")
-
-value = None
-for line in lines:
-    m = status_re.match(line)
-    if m:
-        value = m.group(1).strip()
-        break
+# First-match-wins for the value; duplicates are rejected separately below.
+status_values = field_values(lines, "Status")
+value = status_values[0] if status_values else None
 
 
 def has_field(name):
-    return any(re.match(rf"^[ \t]*(?:\*\*)?{name}(?:\*\*)?:", ln) for ln in lines)
+    pat = field_re(name)
+    return any(pat.match(ln) for ln in lines)
 
 
 def field_value(name):
-    pat = re.compile(rf"^[ \t]*(?:\*\*)?{name}(?:\*\*)?:[ \t]*(.*)$")
-    for ln in lines:
-        m = pat.match(ln)
-        if m:
-            return m.group(1).strip()
-    return None
+    vals = field_values(lines, name)
+    return vals[0] if vals else None
 
 
-issues = []
+issues = list(duplicate_issues(lines, ("Status", "From")))
 token = ""  # stays empty when the doc has no Status: line; the state-specific
 # checks below then simply do not fire.
 
@@ -125,15 +105,9 @@ if review_value is not None:
 # Validate the value; never require the line. Every plan doc that predates the
 # router lacks it, and blocking on absence would make all of them instantly
 # unwritable. Absence is valid; later phases backfill.
-track_re = re.compile(r"^[ \t]*(?:\*\*)?Track(?:\*\*)?:[ \t]*(.*)$")
 TRACKS = {"ml", "agent"}
 
-track_value = None
-for line in lines:
-    m = track_re.match(line)
-    if m:
-        track_value = m.group(1).strip()
-        break
+track_value = field_value("Track")
 
 if track_value is not None:
     t = track_value.split()[0] if track_value.split() else ""
@@ -212,13 +186,7 @@ LEGAL_EDGES = {
     ("EXECUTED", "PLANNED"), ("EXECUTED", "COMPLETE"),
 }
 
-from_re = re.compile(r"^[ \t]*(?:\*\*)?From(?:\*\*)?:[ \t]*(.*)$")
-from_value = None
-for line in lines:
-    m = from_re.match(line)
-    if m:
-        from_value = m.group(1).strip()
-        break
+from_value = field_value("From")
 
 if from_value is not None and token:
     prior = from_value.split()[0] if from_value.split() else ""
@@ -246,13 +214,7 @@ if from_value is not None and token:
 # state, and making it illegal is what creates override pressure.
 EPISTEMIC = {"UNTESTED", "NO_CONFLICT", "CONFLICTED", "BLOCKED"}
 
-epistemic_re = re.compile(r"^[ \t]*(?:\*\*)?Epistemic(?:\*\*)?:[ \t]*(.*)$")
-epistemic_value = None
-for line in lines:
-    m = epistemic_re.match(line)
-    if m:
-        epistemic_value = m.group(1).strip()
-        break
+epistemic_value = field_value("Epistemic")
 
 if epistemic_value is not None:
     e = epistemic_value.split()[0] if epistemic_value.split() else ""
@@ -351,7 +313,9 @@ status=0
 # subshell, so an assignment made in there is discarded when it exits. An
 # earlier form of this line always reported 0, which would have logged every
 # rejection as a pass.
-transition=$(python3 "$_py" "$path") || status=$?
+# PLAN_HEADER_DIR tells the embedded Python where plan_header.py lives; `-I` keeps
+# the temp file's directory and the cwd off sys.path.
+transition=$(PLAN_HEADER_DIR="$(cd "$(dirname "$0")" && pwd)" python3 -I "$_py" "$path") || status=$?
 
 if [ "$status" -eq 10 ]; then
   # Exit 2 is the PostToolUse blocking code: stderr is fed back so the writer sees the
@@ -359,6 +323,13 @@ if [ "$status" -eq 10 ]; then
   # made a silently-disagreeing hook indistinguishable from a passing one — see #79.
   log_event "plan_status_validate" 2 "reject: $path"
   exit 2
+fi
+# Only an explicit success code is a pass. Python exits 1 on a crash (undecodable
+# input, unreadable file, missing helper) and 127 when python3 is absent; treating
+# every code but 10 as a pass let a validator that never ran accept the write.
+if [ "$status" -ne 0 ]; then
+  log_event "plan_status_validate" 2 "validator error rc=$status: $path"
+  block "plan_status_validate: the validator could not run (exit $status) for $path — write blocked. Fix the file (valid UTF-8, readable) or the hook install."
 fi
 log_event "plan_status_validate" 0 "pass: $path"
 

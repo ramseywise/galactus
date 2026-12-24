@@ -11,6 +11,8 @@ Epistemic-resolved-note: All 7 fog findings addressed — M1–M5 closed in repl
 Replan-at: 2026-08-18
 Replan-closes: M1, M2, M3, M4, M5
 Replan-open: M6, M7
+Describes: partly (fraud, segmentation, lending and credit are built, the last of it on 2026-12-17; FS5 to FS7 and CP1 to CP3 are open; credit landed as built in "Carried in on 2026-12-17", not as written in Step 6)
+> **Note 2026-12-17:** `experiments/`, `runs/_shared/parity.py` and `runs/ml/fraud/src/fraud_record.py` exist on disk; no `Review:` outcome or `Completed:` date exists; the "DoD note below" cited on the Refine line is not in this doc.
 
 > **Gate 2026-08-18: NOT-READY.** Four blocking findings, all independently verified by the
 > gate rather than taken from the advisor. See `## Refinement — what is missing`.
@@ -631,3 +633,48 @@ true of whatever the 14 tests have been hiding.
 - `runs/_index/README.md` — tracked; defines the grain. Do not redefine it from inside a run.
 - Branch: work continues on `GAL-34-fraud-parity`, which already carries the staged
   `experiments/` tree and today's credit rename.
+
+## Carried in on 2026-12-17
+
+This is the one open plan for ML parity. Checked against the code on 2026-12-17.
+
+**Built 2026-12-17.** The earlier "all steps landed in PR #41" was wrong; these were missing:
+
+- Step 3: a real fraud run writes its record; a dry run writes to a temporary directory.
+- Step 4: tests for segmentation rule (b). The rule reports PASS on every real run, and now says so.
+- Step 5: segmentation record persistence and tests; its dry run reads no data.
+- Step 7: the segmentation README.
+- The lending and fraud scripts failed to start from the command line; both now start.
+
+**Credit, also built 2026-12-17** (Step 6 here, and `2026-08-18-ml-frame-sourcing.md`):
+
+- FS1. Done. The modules are `credit_frame.py`, `credit_summary.py` and `credit_record.py`, not
+  `frame.py` and `summary.py`: lending already owns those names on the shared test path.
+- FS2. Done. The licence is CC BY 4.0 (this doc said ODbL). Default rate 22.12%, as expected.
+- FS3. Done. Duplicates leave 29,965 rows and 6,630 positives (the sourcing plan said 6,631). `SEX`,
+  `EDUCATION` and `MARRIAGE` are one category per code; `PAY_*` stays numeric.
+- FS4. Done. README rewritten, notebook flagged, stand-in kept behind `--frame standin`.
+- `run.py` read a `headline` field the toolkit does not have, so it crashed on any frame. Fixed.
+- First real record: `runs/_index/20261217T190717Z-41e78c9d.json`, from an uncommitted tree. PR-AUC:
+  catboost 0.552, random forest 0.536, logistic 0.504, floor 0.221. Split provisional.
+
+`uv run pytest runs/_shared runs/ml -q`: 176 passed.
+
+**Ramsey decides:**
+
+- FS5. Fraud frame (OQ1), its horizon (#34) and the Kaggle licence (OQ2).
+- FS6. Credit gates 1a and 1b, and the false-positive / false-negative costs (#36).
+- FS7. M7: a personal PDF is still tracked; see `2026-08-16-repo-hygiene-tracked-content.md`.
+- M6 stays deferred.
+
+**From `2026-08-10-ml-capability-parity.md`** (phases A to C done):
+
+- CP1. Step 14, the ENAM proving run: needs real data and six domain answers. Remote branch
+  `GUA-2-enam-baseline`.
+- CP2. Step 15, the closeout after it.
+- CP3. Step 0's pandas rule in `~/.claude/refs/ml.md`: not settled whether it landed.
+
+## Not verified
+
+- Segmentation, fraud and lending on real data after the 2026-12-17 changes: only dry runs and tests ran.
+- Whether credit clients recur in the UCI frame (gate 1b). 21 rows repeat another row's features with a different label.

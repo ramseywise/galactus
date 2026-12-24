@@ -1,6 +1,6 @@
 ---
 name: proto-research
-description: "Phase 1. Review, iterate, and deepen research artifacts. Use for codebase exploration, bug investigation, and technology comparison. Writes the ## Research section and the Track: line of .claude/docs/plans/YYYY-MM-DD-<slug>.md, routing the work item to the ml or agent track. Target-repo aware: pass repo:<name> to run against another workspace repo. Pass 'fan-out' for parallel multi-agent breadth-first investigation. Aliases: /research, /reserach."
+description: "Phase 1. Researches a work item: codebase exploration, bug investigation, and technology comparison. Writes the ## Research section and the Track: line of .claude/docs/plans/YYYY-MM-DD-<slug>.md, routing the work item to the ml or agent track. Target-repo aware: pass repo:<name> to run against another workspace repo. Pass 'fan-out' for parallel multi-agent breadth-first investigation. Aliases: /research, /reserach. Triggers on: '/proto-research <slug>', 'research this', 'investigate X', 'compare options for X', 'research fan-out', 'argue the opposite'."
 disable-model-invocation: true
 allowed-tools: Read Bash Grep Glob WebSearch Write mcp__librarian__search_wiki mcp__librarian__read_page mcp__librarian__list_domain
 ---

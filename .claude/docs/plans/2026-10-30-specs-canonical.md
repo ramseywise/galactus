@@ -1,11 +1,15 @@
 # Specs — one canonical copy in galactus
 
-Status: PLANNED
+Status: SUPERSEDED
+Superseded-by: [`2026-10-30-setup-hygiene.md`](2026-10-30-setup-hygiene.md)
 Date: 2026-10-30
 Issue: — (none yet)
 
 Decided 2026-10-30 (Ramsey): galactus `.claude/specs/` is canonical. Everything else
 points at it.
+
+> **Superseded 2026-12-17: do not execute from here.** S1, S2 and the galactus half of S5 are done. Open items were carried to
+> [`2026-10-30-setup-hygiene.md`](2026-10-30-setup-hygiene.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## Research
 

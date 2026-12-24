@@ -27,7 +27,7 @@ two runs whose derivation diverged get different hashes even from the same CSV.
 
 ## What lands here
 
-- **Real runs** of a harness (currently `runs/ml/lending/src/run.py`) write here on
+- **Real runs** of a harness (such as `runs/ml/credit/src/run.py`) write here on
   every execution.
 - **Dry-runs never write here** — they write the identical format to a temp path, so
   the index only ever contains records of real frames.

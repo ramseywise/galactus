@@ -46,3 +46,16 @@ node_modules/
 # Claude Code local-only state
 .claude/.phase_complete
 .claude/friction-log.jsonl
+
+# Terraform / OpenTofu (infra/). Real tfvars and state can hold secrets: never commit.
+# Keep infra/**/.terraform.lock.hcl and *.tfvars.example committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.plan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example

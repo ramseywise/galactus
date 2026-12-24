@@ -1,0 +1,8 @@
+# Copy to envs/prod.tfvars (gitignored) and edit. Contains no secret.
+region          = "{{ aws_region }}"
+environment     = "prod"
+architecture    = "x86_64"
+instance_type   = "t3.medium" # PLACEHOLDER, not measured: size it from `docker stats` (README.md "Instance size")
+volume_size_gb  = 30          # PLACEHOLDER
+domain          = "app.example.org"
+route53_zone_id = null # or "Z0123456789ABC" to have Terraform create the A record

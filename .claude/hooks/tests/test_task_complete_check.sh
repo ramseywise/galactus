@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# Shell test for .claude/hooks/task_complete_check.sh (the Stop hook).
+#
+# Each case builds a throwaway git repo, changes files in it, and runs the real hook
+# with stub `uv`, `uvx` and `npx` first on PATH. The stubs record their arguments and
+# exit with a status the case chooses, so the test pins what the hook does with a
+# runner's EXIT STATUS: no real pytest, ruff or tsc runs and nothing is downloaded.
+# Telemetry goes to a temp directory; the real one is never written.
+#
+# Run: bash .claude/hooks/tests/test_task_complete_check.sh
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+HOOK="$ROOT/.claude/hooks/task_complete_check.sh"
+BASH_BIN="$(command -v bash)"
+T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/tcc.XXXXXX")" && pwd -P)"
+trap 'rm -rf "$T"' EXIT
+
+PASSES=0
+FAILS=0
+CASE=""
+CASE_ERR=""
+begin() { CASE="$1"; CASE_ERR=""; }
+eq() { [ "$1" = "$2" ] || CASE_ERR="$CASE_ERR [$3: got '$1' want '$2']"; }
+has() { case "$1" in *"$2"*) ;; *) CASE_ERR="$CASE_ERR [$3: '$2' not in output]" ;; esac; }
+hasnt() { case "$1" in *"$2"*) CASE_ERR="$CASE_ERR [$3: '$2' in output]" ;; esac; }
+end_case() {
+  if [ -z "$CASE_ERR" ]; then PASSES=$((PASSES + 1)); echo "PASS $CASE"
+  else FAILS=$((FAILS + 1)); echo "FAIL $CASE:$CASE_ERR"; fi
+}
+
+# ---- stubs ------------------------------------------------------------------
+# Each stub appends its argv to $STUB_LOG, prints $<NAME>_OUT and exits $<NAME>_RC.
+BIN="$T/bin"; mkdir -p "$BIN"
+mkstub() {
+  local name="$1" upper
+  upper=$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')
+  cat > "$BIN/$name" <<EOF
+#!/usr/bin/env bash
+printf '%s %s\n' "$name" "\$*" >> "\$STUB_LOG"
+[ -n "\${${upper}_SLEEP:-}" ] && sleep "\$${upper}_SLEEP"
+[ -n "\${${upper}_OUT:-}" ] && printf '%s\n' "\$${upper}_OUT"
+exit "\${${upper}_RC:-0}"
+EOF
+  chmod +x "$BIN/$name"
+}
+mkstub uv; mkstub uvx; mkstub npx
+
+# ---- fixtures ---------------------------------------------------------------
+N=0
+REPO=""; STUB_LOG=""; RC=0; ERR=""; CALLS=""
+UV_RC=0; UV_OUT=""; UVX_RC=0; UVX_OUT=""; NPX_RC=0; NPX_OUT=""; PATHV=""
+
+# A fresh committed repo. Arguments are files to create and commit.
+new_repo() {
+  N=$((N + 1))
+  REPO="$T/repo$N"; mkdir -p "$REPO"
+  STUB_LOG="$T/calls$N"; : > "$STUB_LOG"
+  UV_RC=0; UV_OUT=""; UVX_RC=0; UVX_OUT=""; NPX_RC=0; NPX_OUT=""
+  UV_SLEEP=""; BUDGET=180; PAYLOAD=""
+  PATHV="$BIN:$PATH"
+  git -C "$REPO" init -q
+  printf '[tool.pytest.ini_options]\n' > "$REPO/pyproject.toml"
+  local f
+  for f in "$@"; do
+    mkdir -p "$REPO/$(dirname "$f")"
+    printf 'x = 1\n' > "$REPO/$f"
+  done
+  git -C "$REPO" add -A
+  git -C "$REPO" -c user.email=t@example.invalid -c user.name=t commit -q -m init
+}
+
+touch_file() { printf 'x = 2\n' > "$REPO/$1"; }
+
+run() {
+  ( cd "$REPO" && env -i PATH="$PATHV" HOME="$T/home" CLAUDE_TELEMETRY_DIR="$T/telem" \
+      STUB_LOG="$STUB_LOG" UV_RC="$UV_RC" UV_OUT="$UV_OUT" UVX_RC="$UVX_RC" \
+      UVX_OUT="$UVX_OUT" NPX_RC="$NPX_RC" NPX_OUT="$NPX_OUT" UV_SLEEP="$UV_SLEEP" \
+      TASK_CHECK_TEST_BUDGET="$BUDGET" \
+      "$BASH_BIN" "$HOOK" <<<"$PAYLOAD" >"$T/out" 2>"$T/err" )
+  RC=$?
+  ERR="$(cat "$T/err")"
+  CALLS="$(cat "$STUB_LOG")"
+}
+mkdir -p "$T/home" "$T/telem"
+
+# ---- cases ------------------------------------------------------------------
+begin "no code changes: allowed, nothing runs"
+new_repo src/a.py tests/test_a.py
+run
+eq "$RC" 0 "exit"; eq "$CALLS" "" "runner calls"
+end_case
+
+begin "clean lint and passing tests: allowed"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "uv run pytest tests " "pytest target"
+end_case
+
+begin "pytest exit 1 blocks as a test failure"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UV_RC=1; UV_OUT="assert 1 == 2"
+run
+eq "$RC" 2 "exit"; has "$ERR" "TEST FAILURES in tests" "label"; has "$ERR" "assert 1 == 2" "output shown"
+end_case
+
+# The old hook grepped output for FAILED|ERROR, so each of the next three passed.
+begin "pytest fails without the words FAILED or ERROR: still blocks"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UV_RC=1; UV_OUT="1 failed in 0.01s"
+run
+eq "$RC" 2 "exit"
+end_case
+
+begin "pytest usage or collection breakage (exit 2/4) blocks as did-not-complete"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UV_RC=4; UV_OUT="no such option"
+run
+eq "$RC" 2 "exit"; has "$ERR" "TEST RUN DID NOT COMPLETE in tests (pytest exit 4)" "label"
+end_case
+
+begin "missing dependency: uv cannot start pytest (exit 127) blocks"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UV_RC=127; UV_OUT="error: Failed to spawn: pytest"
+run
+eq "$RC" 2 "exit"; has "$ERR" "pytest exit 127" "status shown"
+end_case
+
+begin "uv itself not installed blocks rather than passing"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+rm "$BIN/uv"
+# A PATH holding only the stubs plus the tools the hook needs, so a real uv on the
+# machine cannot stand in for the missing one.
+SAFE="$T/safebin"; mkdir -p "$SAFE"
+for tool in git grep sed sort dirname head tail tr xargs cat date basename env printf mktemp rm sleep pkill; do
+  p="$(command -v "$tool" 2>/dev/null)" && [ -x "$p" ] && ln -sf "$p" "$SAFE/$tool"
+done
+PATHV="$BIN:$SAFE"
+run
+eq "$RC" 2 "exit"; has "$ERR" "TEST RUN DID NOT COMPLETE" "label"
+mkstub uv
+end_case
+
+begin "no tests collected (exit 5) does not block"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UV_RC=5; UV_OUT="no tests ran"
+run
+eq "$RC" 0 "exit"
+end_case
+
+begin "absent test directory: no pytest run, allowed"
+new_repo lib/a.py
+touch_file lib/a.py
+run
+eq "$RC" 0 "exit"; hasnt "$CALLS" "pytest" "pytest call"
+end_case
+
+begin "no pytest in pyproject: no pytest run"
+new_repo src/a.py tests/test_a.py
+printf '[project]\nname = "x"\n' > "$REPO/pyproject.toml"
+touch_file src/a.py
+run
+eq "$RC" 0 "exit"; hasnt "$CALLS" "pytest" "pytest call"
+end_case
+
+# Before 2026-12-23 only root src/, core/ and app/ triggered a test run.
+begin "change outside src/core/app runs the nearest tests directory"
+new_repo review/verdict.py review/tests/test_v.py tests/test_root.py
+touch_file review/verdict.py
+run
+eq "$RC" 0 "exit"; has "$CALLS" "uv run pytest review/tests " "nearest tests"
+hasnt "$CALLS" "uv run pytest tests " "root tests not run"
+end_case
+
+begin "nested source walks up to its run's tests, path with a space"
+new_repo "runs/ml/customer segmentation/src/seg/fit.py" "runs/ml/customer segmentation/tests/test_fit.py"
+touch_file "runs/ml/customer segmentation/src/seg/fit.py"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "uv run pytest runs/ml/customer segmentation/tests " "target"
+end_case
+
+begin "a changed test file runs its own tests directory"
+new_repo review/verdict.py review/tests/test_v.py
+touch_file review/tests/test_v.py
+run
+has "$CALLS" "uv run pytest review/tests " "target"
+end_case
+
+begin "two changed areas: both run, one failure blocks"
+new_repo review/a.py review/tests/test_a.py evals/b.py evals/tests/test_b.py
+touch_file review/a.py; touch_file evals/b.py
+UV_RC=1
+run
+eq "$RC" 2 "exit"; has "$CALLS" "pytest review/tests " "first"; has "$CALLS" "pytest evals/tests " "second"
+end_case
+
+begin "tests/unit preferred; tests/e2e ignored otherwise"
+new_repo src/a.py tests/unit/test_a.py tests/e2e/test_e.py pkg/b.py pkg/tests/test_b.py pkg/tests/e2e/test_e.py
+touch_file src/a.py; touch_file pkg/b.py
+run
+has "$CALLS" "uv run pytest tests/unit " "unit preferred"
+has "$CALLS" "uv run pytest pkg/tests --ignore=pkg/tests/e2e " "e2e ignored"
+end_case
+
+begin "lint failure blocks on exit status"
+new_repo src/a.py
+touch_file src/a.py
+UVX_RC=1; UVX_OUT="F401 unused import"
+run
+eq "$RC" 2 "exit"; has "$ERR" "LINT ERRORS" "label"
+end_case
+
+begin "tsc clean but chatty: allowed"
+new_repo web/a.ts
+mkdir -p "$REPO/node_modules/.bin"; : > "$REPO/node_modules/.bin/tsc"
+printf 'export const x = 2\n' > "$REPO/web/a.ts"
+NPX_RC=0; NPX_OUT="npm notice: new version available"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "npx tsc --noEmit" "tsc ran"
+end_case
+
+begin "tsc fails with no output: blocks"
+new_repo web/a.ts
+mkdir -p "$REPO/node_modules/.bin"; : > "$REPO/node_modules/.bin/tsc"
+printf 'export const x = 2\n' > "$REPO/web/a.ts"
+NPX_RC=2; NPX_OUT=""
+run
+eq "$RC" 2 "exit"; has "$ERR" "TYPESCRIPT ERRORS (tsc exit 2)" "label"
+end_case
+
+# A slow suite is neither a pass nor a failure.
+begin "suite cut off by the budget: blocks once as NOT VERIFIED, names it"
+new_repo review/a.py review/tests/test_a.py
+touch_file review/a.py
+UV_SLEEP=5; BUDGET=1; PAYLOAD='{"stop_hook_active": false}'
+run
+eq "$RC" 2 "exit"; has "$ERR" "NOT VERIFIED" "label"; has "$ERR" "review/tests: cut off" "suite named"
+hasnt "$ERR" "TEST FAILURES" "not called a failure"
+end_case
+
+begin "same cut-off on the retry (stop_hook_active): let through"
+new_repo review/a.py review/tests/test_a.py
+touch_file review/a.py
+UV_SLEEP=5; BUDGET=1; PAYLOAD='{"stop_hook_active":true}'
+run
+eq "$RC" 0 "exit"
+end_case
+
+begin "budget spent by the first suite: the second is reported as not started"
+new_repo evals/b.py evals/tests/test_b.py review/a.py review/tests/test_a.py
+touch_file review/a.py; touch_file evals/b.py
+UV_SLEEP=5; BUDGET=1
+run
+eq "$RC" 2 "exit"; has "$ERR" "evals/tests: cut off" "first"; has "$ERR" "review/tests: not started" "second"
+end_case
+
+begin "a real failure still blocks on the retry, with the unverified suite listed"
+new_repo review/a.py review/tests/test_a.py
+touch_file review/a.py
+UVX_RC=1; UV_SLEEP=5; BUDGET=1; PAYLOAD='{"stop_hook_active":true}'
+run
+eq "$RC" 2 "exit"; has "$ERR" "LINT ERRORS" "failure"; has "$ERR" "NOT VERIFIED" "unverified listed"
+end_case
+
+echo
+echo "passed: $PASSES  failed: $FAILS"
+[ "$FAILS" -eq 0 ]

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stop hook: blocks completion until lint + tests pass on changed files.
+# Stop hook: blocks completion until lint passes on changed files and the tests
+# nearest to them pass (see the Tests section for exactly which tests that is).
 # Returns exit 2 (block) with feedback if issues found.
 # Returns exit 0 (allow) if clean or no relevant changes.
 
@@ -63,36 +64,132 @@ if [ -n "$changed_py" ]; then
 fi
 
 # --- TypeScript checks ---
+# Exit status decides, as for ruff above. The old form piped tsc into `head` behind
+# `|| true` and blocked on any output at all, so a crash with no output passed and a
+# clean run that printed a notice blocked.
 if [ -n "$changed_ts" ]; then
   if [ -f "node_modules/.bin/tsc" ]; then
-    tsc_output=$(npx tsc --noEmit 2>&1 | head -20 || true)
-    if [ -n "$tsc_output" ]; then
-      errors="${errors}TYPESCRIPT ERRORS:\n${tsc_output}\n\n"
+    set +e
+    tsc_output=$(npx tsc --noEmit 2>&1)
+    tsc_status=$?
+    set -e
+    if [ $tsc_status -ne 0 ]; then
+      errors="${errors}TYPESCRIPT ERRORS (tsc exit ${tsc_status}):\n$(printf '%s\n' "$tsc_output" | head -20)\n\n"
     fi
   fi
 fi
 
-# --- Tests (only if a test runner exists and changed files touch src/) ---
-if echo "$changed_py" | grep -qE '^(src/|core/|app/)'; then
-  if [ -f "pyproject.toml" ] && grep -q "pytest" pyproject.toml 2>/dev/null; then
+# --- Tests ---
+# Scope: for each changed .py file, the nearest ancestor directory that holds a
+# `tests/` directory, up to the repo root. That is what this hook verifies and all it
+# verifies: a changed file with no `tests/` above it runs nothing here, and the full
+# suite is CI's job. Before 2026-12-23 only root `src/`, `core/` and `app/` triggered
+# a run, so edits under `review/`, `runs/` or `experiments/` finished with no tests
+# run while the hook still read as "lint + tests pass".
+#
+# Exit status decides, not output text. The old form ended in `| tail -10 || true`
+# and grepped for FAILED|ERROR, so a run that could not start (uv missing, import
+# error before collection, a usage error) printed neither word and passed.
+#   0 → pass.  5 → no tests collected: not a failure, but logged, since zero tests
+#   reads exactly like passing.  Anything else blocks, with the status shown.
+#
+# Time budget: all test runs together get TASK_CHECK_TEST_BUDGET seconds (default 180).
+# A Stop hook that runs a ten-minute suite on every turn gets switched off, which
+# verifies nothing. A suite that is cut off, or never started because the budget was
+# spent, is NOT VERIFIED, which is neither a pass nor a failure: it blocks once, so
+# the turn has to say which suites went unverified, and is let through on the retry
+# (`stop_hook_active`), because blocking on it again would never end. Real failures
+# block every time.
+TEST_BUDGET="${TASK_CHECK_TEST_BUDGET:-180}"
+unverified=""
+
+# run_with_budget <seconds> <outfile> <cmd...>: status of cmd, or 124 when cut off.
+# Written out because macOS ships no `timeout`.
+run_with_budget() {
+  local secs="$1" out="$2" pid start
+  shift 2
+  "$@" >"$out" 2>&1 &
+  pid=$!
+  start=$SECONDS
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $((SECONDS - start)) -ge "$secs" ]; then
+      pkill -P "$pid" 2>/dev/null
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$pid"
+}
+
+test_dirs=""
+if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject.toml 2>/dev/null; then
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    d=$(dirname "$f")
+    while :; do
+      if [ -d "$d/tests" ]; then
+        test_dirs="${test_dirs}${d}/tests"$'\n'
+        break
+      fi
+      [ "$d" = "." ] && break
+      d=$(dirname "$d")
+    done
+  done <<< "$changed_py"
+  test_dirs=$(printf '%s' "$test_dirs" | sed 's|^\./||' | sort -u)
+fi
+
+if [ -n "$test_dirs" ]; then
+  tests_started=$SECONDS
+  test_out_file=$(mktemp "${TMPDIR:-/tmp}/tcc-out.XXXXXX")
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
     # Skip e2e tests that need running servers; prefer tests/unit/ where it exists
-    if [ -d "tests/unit" ]; then
-      test_output=$(uv run pytest tests/unit/ --tb=short -q --no-header -x 2>&1 | tail -10 || true)
-    elif [ -d "tests/e2e" ]; then
-      test_output=$(uv run pytest tests/ --ignore=tests/e2e --tb=short -q --no-header -x 2>&1 | tail -10 || true)
+    if [ -d "$t/unit" ]; then
+      pytest_args=("$t/unit")
+    elif [ -d "$t/e2e" ]; then
+      pytest_args=("$t" "--ignore=$t/e2e")
     else
-      test_output=$(uv run pytest --tb=short -q --no-header -x 2>&1 | tail -10 || true)
+      pytest_args=("$t")
     fi
-    if echo "$test_output" | grep -qE "FAILED|ERROR"; then
-      errors="${errors}TEST FAILURES:\n${test_output}\n\n"
+    remaining=$((TEST_BUDGET - SECONDS + tests_started))
+    if [ "$remaining" -le 0 ]; then
+      unverified="${unverified}  ${t}: not started, the ${TEST_BUDGET}s budget was spent\n"
+      continue
     fi
-  fi
+    set +e
+    run_with_budget "$remaining" "$test_out_file" uv run pytest "${pytest_args[@]}" --tb=short -q --no-header -x
+    test_status=$?
+    set -e
+    test_output=$(cat "$test_out_file" 2>/dev/null || true)
+    case $test_status in
+      124) unverified="${unverified}  ${t}: cut off after ${remaining}s\n" ;;
+      0) ;;
+      5) log_event "task_complete_check" 0 "no tests collected in ${t}" ;;
+      1) errors="${errors}TEST FAILURES in ${t}:\n$(printf '%s\n' "$test_output" | tail -10)\n\n" ;;
+      *) errors="${errors}TEST RUN DID NOT COMPLETE in ${t} (pytest exit ${test_status}):\n$(printf '%s\n' "$test_output" | tail -10)\n\n" ;;
+    esac
+  done <<< "$test_dirs"
+  rm -f "$test_out_file"
 fi
 
 # --- Verdict ---
 if [ -n "$errors" ]; then
+  [ -n "$unverified" ] && errors="${errors}NOT VERIFIED (test budget ${TEST_BUDGET}s):\n${unverified}\n"
   log_event "task_complete_check" 2 "${errors:0:200}"
   printf '%b' "Task completion blocked — fix these before finishing:\n\n${errors}" >&2
+  exit 2
+fi
+
+if [ -n "$unverified" ]; then
+  # grep, not jq: if jq were missing this would read as "first attempt" forever.
+  if printf '%s' "${_HOOK_INPUT:-}" | grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true'; then
+    log_event "task_complete_check" 0 "unverified, let through on retry: ${unverified:0:150}"
+    exit 0
+  fi
+  log_event "task_complete_check" 2 "unverified: ${unverified:0:180}"
+  printf '%b' "Lint passed, but these test suites were NOT VERIFIED within the ${TEST_BUDGET}s budget:\n\n${unverified}\nNo failure was seen in them; none was ruled out either. Either run them yourself (uv run pytest <dir>) or tell the user plainly which suites were not run. Do not report them as passing. This check will not block a second time.\n" >&2
   exit 2
 fi
 

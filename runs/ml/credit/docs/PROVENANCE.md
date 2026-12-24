@@ -1,6 +1,6 @@
 # Credit default — data provenance
 
-## Outgoing frame (lebanese-blonde sample)
+## Archived frame (lebanese-blonde sample, `--frame standin`)
 
 | Field | Value |
 |---|---|
@@ -19,17 +19,20 @@ and `git revert` cannot restore it — this hash is its only identity.
 |---|---|
 | File | `data/uci_default_of_credit_card_clients.csv` |
 | Source | UCI Machine Learning Repository |
+| SHA-256 | `45bcf4df62ff2e237a74eb155cabfb4bbbc171219a0637daef44fdad07503dd0` |
 | URL | `https://archive.ics.uci.edu/static/public/350/data.csv` |
 | License | CC BY 4.0 |
 | Citation | Yeh, I-C. (2009). Default of credit card clients. DOI: `10.24432/C55S3H` |
 | Rows | 30,001 (incl. header) = 30,000 data rows |
 | Prevalence | 22.12% (6,636 / 30,000) — download-verified, not source-stated |
+| After dropping duplicates | 29,965 rows, 6,630 positives (22.13%) |
 | Label horizon | **One month** — cited from the UCI variables table (`default payment next month`), not from the prose description block |
 | Target column | `Y` (renamed to `default` by the loader) |
 
-### Known quirks (from research, verified at download)
+### Known quirks (counted on the file above, 2026-12-17)
 
-- `PAY_0` through `PAY_6`: undocumented codes -2 (n=2,759) and 0 (n=14,737) — ~58% of rows
+- `PAY_*`: undocumented codes -2 and 0. In `PAY_0`: 2,759 and 14,737, 58% of rows. 86.5% of rows
+  have one in at least one `PAY_*` column
 - No `PAY_1` column — sequence is PAY_0, PAY_2..PAY_6 (off-by-one trap)
 - EDUCATION: codes 0, 5, 6 (345 rows) not in the data dictionary
 - MARRIAGE: code 0 (54 rows) not in the data dictionary

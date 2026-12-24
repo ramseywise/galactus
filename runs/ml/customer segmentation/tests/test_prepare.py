@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import prepare
 import pytest
 from features import FEATURE_COLUMNS
 from prepare import LOG_COLUMNS, check_leakage, prepare_matrix
@@ -12,9 +13,7 @@ from prepare import LOG_COLUMNS, check_leakage, prepare_matrix
 def _healthy_frame(n: int = 50) -> pd.DataFrame:
     """A frame that is clean on every rule — varied, no NaN, no forbidden name."""
     rng = np.random.default_rng(0)
-    return pd.DataFrame(
-        {col: rng.uniform(1.0, 100.0, size=n) for col in FEATURE_COLUMNS}
-    )
+    return pd.DataFrame({col: rng.uniform(1.0, 100.0, size=n) for col in FEATURE_COLUMNS})
 
 
 def _verdicts(findings) -> dict[str, bool]:
@@ -32,6 +31,21 @@ class TestRuleA:
 
     def test_clean_frame_passes(self):
         assert _verdicts(check_leakage(_healthy_frame()))["a_no_first_trade_derived_column"]
+
+
+class TestRuleB:
+    def test_every_call_fits_its_own_scaler(self):
+        """Two subsamples with different centres: each must come out centred on itself.
+
+        One scaler fitted once and reused would leave the second matrix off-centre.
+        """
+        df = _healthy_frame(100).reset_index(drop=True)
+        low, high = df.iloc[:50], df.iloc[50:] + 5.0
+        before = prepare._scaler_fit_count
+        for part in (low, high):
+            matrix, _ = prepare_matrix(part)
+            np.testing.assert_allclose(matrix.mean(axis=0), 0.0, atol=1e-9)
+        assert prepare._scaler_fit_count == before + 2
 
 
 class TestRuleC:

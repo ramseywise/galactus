@@ -5,7 +5,7 @@ inference — the two can be diffed. Nothing in this module infers a treatment a
 an inferred default is an undocumented decision, and the point of the profiling step was
 to have none.
 
-Toolkit-free by design: pure pandas, importable without `ML_PACKAGE_ROOT`, so the
+Toolkit-free by design: pure pandas, importable without the toolkit, so the
 label/group/drop logic is unit-testable inside galactus's own venv. `prepare_frame` is
 the seam fixtures enter through; `load_frame` is the only file-touching path.
 """

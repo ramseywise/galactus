@@ -1,12 +1,16 @@
 # ml frame sourcing — licensed, horizon-stated frames for credit and fraud
 Date: 2026-08-18
-Status: PLANNED
+Status: SUPERSEDED
+Superseded-by: [`2026-08-18-ml-parity-consolidated.md`](2026-08-18-ml-parity-consolidated.md)
 Track: ml
 
 Design: [`../DESIGN-ml-frame-sourcing.md`](../DESIGN-ml-frame-sourcing.md)
 Related: [`2026-08-16-credit-reunification.md`](2026-08-16-credit-reunification.md) (rename completed 2026-08-18),
 [`2026-08-16-fraud-parity.md`](2026-08-16-fraud-parity.md)
 GitHub issues: [galactus#36](https://github.com/ramseywise/galactus/issues/36) (credit), [galactus#34](https://github.com/ramseywise/galactus/issues/34) (fraud)
+
+> **Superseded 2026-12-17: do not execute from here.** Never executed as written. Open items were carried to
+> [`2026-08-18-ml-parity-consolidated.md`](2026-08-18-ml-parity-consolidated.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## Research
 

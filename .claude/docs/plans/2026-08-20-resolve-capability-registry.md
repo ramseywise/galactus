@@ -1,6 +1,9 @@
 # resolve-capability registry gap
 
-Status: READY
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: current
 Track: agent
 Issue: ramseywise/galactus#39
 
@@ -170,3 +173,14 @@ version or DB migration involved.
       to the resolve command and add a paragraph explaining the topology check.
 - [ ] Edit `.claude/skills/fog/SKILL.md` — same change at Stage 4.
 - [ ] Manual smoke tests (from `~/workspace` and `/tmp`).
+
+## Carried in on 2026-12-17
+
+Checked 2026-12-17: the fix is in 5ff43ab and `proto-refine` passes `--repo-root`. Both smokes pass, run
+with `PYTHONPATH` set to this repo because `uv run --project galactus` cannot import `review`: from
+`~/workspace` with `--repo-root galactus`, exit 0 and the galactus path; from `/tmp`, exit 1. The
+`fog/SKILL.md` edit no longer applies, since that skill was removed. Nothing is left to build.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run. The header said `READY` until then, though the work was built.

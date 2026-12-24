@@ -130,7 +130,10 @@ def _check_quoted_span(finding: ReviewFinding, repo_root: str) -> tuple[bool, st
 
     Whitespace-normalized over `start_line..end_line` with a ±1-line window —
     the loosest reading that still rejects a span the source does not contain.
-    A finding with no line anchor is not checkable and passes.
+    A finding with no line anchor is not checkable. It passes, because a finding
+    about a missing file or a whole module has no line to cite, but it is not
+    verified: `anchor_state` reports it as `unanchored`, and the CLI counts it
+    apart so a reader never takes it for a quote that was matched.
     """
     if not finding.quoted_span.strip():
         return False, "quoted_span is empty"
@@ -163,6 +166,19 @@ def _check_quoted_span(finding: ReviewFinding, repo_root: str) -> tuple[bool, st
             ),
         )
     return True, ""
+
+
+def anchor_state(finding: ReviewFinding) -> str:
+    """Say whether `quoted_span` was, or could be, matched against a cited line.
+
+    `anchored` means the first file location carries a start line, so check 4
+    compared the quote to the source. `unanchored` means there was no line to
+    compare against: the finding is kept, and its evidence is unverified.
+    """
+    files = finding.location.files
+    if files and files[0].start_line is not None:
+        return "anchored"
+    return "unanchored"
 
 
 def _check_spec_citation(finding: ReviewFinding) -> tuple[bool, str]:

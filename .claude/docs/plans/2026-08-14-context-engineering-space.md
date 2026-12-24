@@ -1,7 +1,9 @@
 # Context engineering space — skills, agents, hooks, specs
 
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Track: agent
 Issue: #4 (phase 3)
 Branch: GAL-3-leakage-unrun-not-clean
@@ -288,3 +290,7 @@ Measured in galactus sessions only, against skills that can actually be reached.
 ## Open decisions
 
 None blocking. D2 (Phase 4 may write to `pocs/`) resolved by operator 2026-08-14.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run.

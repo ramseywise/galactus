@@ -1,0 +1,9 @@
+# Copy to envs/staging.tfvars (gitignored) and edit. Contains no secret.
+# A separate host for staging, running the same image and services as prod.
+region          = "{{ aws_region }}"
+environment     = "staging"
+architecture    = "x86_64"
+instance_type   = "t3.medium" # PLACEHOLDER, not measured: size it from `docker stats`
+volume_size_gb  = 30          # PLACEHOLDER
+domain          = "staging.example.org"
+route53_zone_id = null

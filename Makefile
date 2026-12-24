@@ -1,7 +1,7 @@
 # Personal targets (ship, pull, md-lint, ...) — optional, absent in CI.
 -include ~/.claude/Makefile.common
 
-.PHONY: help lint lint-render test new_project new_project_dev run_copier check_tools preview_defaults project
+.PHONY: help lint lint-render render-baseline render-diff test test-hooks librarian-check new_project new_project_dev run_copier check_tools preview_defaults project
 
 input_dir := .
 
@@ -9,7 +9,7 @@ help:  ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 lint:  ## Validate template paths, copier config, and Python lint
-	@python3 tools/template/validate_paths.py
+	@uv run python tools/template/validate_paths.py
 	@ruff check tools/template/
 
 ## Lint the SCAFFOLD by rendering it and running the rendered project's own
@@ -76,9 +76,45 @@ lint-render: check_tools
 	if [ -n "$$failed" ]; then echo; echo "lint-render FAILED for:$$failed"; exit 1; fi; \
 	echo; echo "lint-render passed"
 
+## Did a tooling change disturb what the template renders? render-baseline saves one
+## path+sha256 listing per RENDER_MATRIX profile; render-diff renders again and compares.
+## Separate targets on purpose: a check must never compare a tree with a baseline it has
+## just written. Save the baseline once, on a tree you trust, BEFORE the change.
+## Usage: make render-baseline            (refuses to replace an existing baseline)
+##        make render-baseline FORCE=1    (replace it)
+##        make render-diff                (exit 1 and the differing paths on any change)
+RENDER_BASELINE ?= .render-baseline
+render-baseline:  ## Save the rendered-output baseline for all template profiles
+	@uv run python tools/template/render_diff.py --save $(RENDER_BASELINE) $(if $(FORCE),--force,)
+
+render-diff:  ## Re-render all template profiles and compare with the saved baseline
+	@uv run python tools/template/render_diff.py --check $(RENDER_BASELINE)
+
 test:  ## Validate paths + catalog check
-	@python3 tools/template/validate_paths.py
-	@python3 tools/template/validate_paths.py --catalog-check
+	@uv run python tools/template/validate_paths.py
+	@uv run python tools/template/validate_paths.py --catalog-check
+	@uv run pytest tools/benchmark/tests -q
+
+test-hooks:  ## Run the shell tests for .claude/hooks
+	@failed=""; for t in .claude/hooks/tests/test_*.sh; do \
+	  echo "== $$t"; out=$$(bash "$$t" 2>&1); rc=$$?; echo "$$out" | tail -1; \
+	  if [ $$rc -ne 0 ]; then echo "$$out" | grep '^FAIL'; failed="$$failed $$t"; fi; \
+	done; \
+	if [ -n "$$failed" ]; then echo; echo "hook tests FAILED:$$failed"; exit 1; fi
+
+## .mcp.json launches Librarian from $LIBRARIAN_DIR, or from ../librarian (a sibling
+## checkout) when that is unset. This resolves the same path from the repo root and
+## checks the entry point starts, so a missing checkout is an error here instead of
+## a server that quietly never connects.
+librarian-check:  ## Check the Librarian checkout that .mcp.json will launch
+	@dir="$${LIBRARIAN_DIR:-../librarian}"; \
+	if [ ! -f "$$dir/pyproject.toml" ]; then \
+	  echo "Librarian checkout not found at '$$dir'."; \
+	  echo "Clone it beside this repo, or export LIBRARIAN_DIR=/absolute/path/to/librarian before starting Claude Code."; \
+	  exit 1; fi; \
+	uv run --directory "$$dir" librarian --help >/dev/null 2>&1 || { \
+	  echo "Found '$$dir' but 'uv run librarian --help' failed there. Run 'uv sync' in it."; exit 1; }; \
+	echo "Librarian OK: $$(cd "$$dir" && pwd)"
 
 ## Render the ML matrix entry to a real directory and run its pytest suite.
 ## validate_paths.py's run_render_tests() renders this same combination but only

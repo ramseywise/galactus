@@ -1,7 +1,7 @@
 """Record-assembly tests — a dry-run result becomes a validated in-memory `RunRecord`.
 
-Toolkit-coupled (imports `experiments.*` and `run.py`): skips with the reason naming
-`ML_PACKAGE_ROOT` when the toolkit is absent, same posture as `test_dry_run.py`.
+Toolkit-coupled (imports `experiments.*` and `run.py`): skips with an explicit
+reason when the toolkit cannot be imported, same posture as `test_dry_run.py`.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def test_code_state_carries_a_real_sha(dry_run_record):
 @requires_toolkit
 def test_resolved_config_carries_the_toolkit_state(dry_run_record):
     toolkit = dry_run_record.execution.resolved_config["toolkit"]
-    assert toolkit["root"], "the toolkit root must be recorded when ML_PACKAGE_ROOT is set"
+    assert toolkit["root"], "the toolkit root must be recorded"
     # A rendered tree inside a git repo records its SHA; a tree outside version control
     # records a reasoned tagged NotApplicable (JSON-native, since resolved_config is a
     # plain pass-through for `experiments.io`). Either is a recordable answer; None
@@ -120,9 +120,8 @@ def test_bare_none_seed_still_raises():
 @requires_toolkit
 def test_frame_hash_covers_the_fitted_frame_not_the_source(dry_run_record):
     """Two different fitted frames must not share a hash; the same frame must."""
-    from experiments.fingerprint import fingerprint_frame
-
     import synthetic
+    from experiments.fingerprint import fingerprint_frame
     from frame import GROUP_COL, SEED, prepare_frame
 
     fitted = prepare_frame(synthetic.clean_frame(SEED)).drop(columns=[GROUP_COL])

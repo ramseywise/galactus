@@ -13,8 +13,8 @@ Two layers here, on purpose:
   artefacts the phase actually committed, and turns "the diff is the phase's proof" from
   a manual instruction in the Test Plan into an assertion that runs every time.
 * `TestSummariseFunction` calls `summarise()` directly and needs the ML toolkit, because
-  `run.py` imports it at module scope. It skips where the toolkit is absent — which is
-  this checkout, since `ml/` holds no source and `ML_PACKAGE_ROOT` is unset.
+  `run.py` imports it at module scope. It skips where the `ml` dependency group is
+  not installed.
 """
 
 from __future__ import annotations
@@ -178,7 +178,7 @@ class TestSummariseFunction:
             class_balance={"0": 786, "1": 14},
             split_plan=Ns(kind="stratified", n_splits=5),
             skipped=[],
-            beats_baseline=False,
+            beats_baseline=lambda: False,
             models=[baseline, best],
             baseline=baseline,
             best=best,

@@ -157,13 +157,18 @@ def test_valid_payload_computes_verdict(monkeypatch, capsys):
     assert out["merge_decision"] == MergeDecision.REQUEST_CHANGES.value
 
 
-def test_empty_object_defaults_to_approve(monkeypatch, capsys):
-    """Every field is optional and defaults to empty. An empty review is a
-    clean diff, which rung 4 approves — the guard must not turn absent fields
-    into a rejection."""
+def test_empty_object_is_insufficient_context(monkeypatch, capsys):
+    """Every field is optional and defaults to empty, and the guard must not
+    turn absent fields into a payload rejection. But an empty dispatch table
+    means no reporter is on record, so the verdict is `insufficient_context`:
+    a clean diff still carries a row per dimension.
+
+    Conflict — resolved (CLAUDE.md order, step 1): this test used to pin
+    `{}` -> approve. Ramsey, 2026-12-23: "fix the verdict findings".
+    """
     code, out = run_verdict(monkeypatch, capsys, "{}")
     assert code == 0
-    assert out["merge_decision"] == MergeDecision.APPROVE.value
+    assert out["merge_decision"] == MergeDecision.INSUFFICIENT_CONTEXT.value
 
 
 def test_bad_payload_is_not_insufficient_context(monkeypatch, capsys):
@@ -178,3 +183,25 @@ def test_bad_payload_is_not_insufficient_context(monkeypatch, capsys):
     assert code == 1
     assert "merge_decision" not in out
     assert out["error"] == "invalid_payload"
+
+
+def test_verdict_counts_unanchored_findings_apart(monkeypatch, capsys):
+    """The decision comes from severity; `evidence` says how many findings rest
+    on a quote nobody matched. One anchored, one not: both counted, the
+    unanchored one named."""
+    anchored = {
+        **VALID_FINDING,
+        "id": "CR-002",
+        "location": {"files": [{"path": "a.py", "start_line": 3}]},
+    }
+    payload = {"findings": [VALID_FINDING, anchored], "dispatch": [VALID_DISPATCH]}
+    code, out = run_verdict(monkeypatch, capsys, json.dumps(payload))
+    assert code == 0
+    assert out["merge_decision"] == MergeDecision.REQUEST_CHANGES.value
+    assert out["evidence"] == {"anchored": 1, "unanchored": 1, "unanchored_ids": ["CR-001"]}
+
+
+def test_empty_review_reports_zero_evidence(monkeypatch, capsys):
+    code, out = run_verdict(monkeypatch, capsys, "{}")
+    assert code == 0
+    assert out["evidence"] == {"anchored": 0, "unanchored": 0, "unanchored_ids": []}

@@ -1,6 +1,9 @@
 # Guard hooks — fire in every session, not only galactus-rooted ones
 
-Status: PLANNED
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Date: 2026-10-30
 Issue: — (none yet)
 
@@ -62,3 +65,7 @@ they must work on a machine without galactus.
   Their plan docs are untracked by decision, so the value is low. Recommendation: no.
 - Q2 (S2): scope `pip_guard` to `uv` projects, or block `pip install` everywhere?
   Recommendation: everywhere, matching the global rule.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance, given with these loose ends open: the manual check still owed: in a kiez session, that `rm -rf` and `pip install` are blocked, and in galactus that only one block message shows. The header said `PLANNED` until then, though the work was built.

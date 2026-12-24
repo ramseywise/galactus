@@ -1,0 +1,156 @@
+# infra: one {{ project_name }} host on AWS
+
+Terraform for a single host that runs this project's Docker Compose stack
+(`../infrastructure/containers/`). Generated because `deployment_target` is
+`single-host-aws`. **Nothing here has been planned or applied against AWS, and
+nothing in it has been verified by you yet:** see "Not verified" at the bottom
+and the ledger in `../DEPLOYMENT.md`.
+
+The files are plain HCL and are meant to work with both Terraform and OpenTofu
+(`tofu` in place of `terraform` in every command below). Both need version 1.10
+or later, the first with S3 state locking through a lock object instead of
+DynamoDB. It is not the ECS skeleton in `../infrastructure/terraform/`: that one
+is not generated for this target.
+
+## What it creates
+
+| Resource | Notes |
+|---|---|
+| `aws_instance.host` | Ubuntu 24.04 LTS (Canonical's public SSM image parameter), IMDSv2 required, `user_data.sh` |
+| root volume | encrypted gp3, `volume_size_gb` GiB, deleted with the instance |
+| `aws_security_group.host` + 3 rules | in: TCP 80 and 443 from anywhere; out: all. **No port 22.** |
+| `aws_eip.host` | the address DNS points at |
+| `aws_iam_role.host`, `aws_iam_instance_profile.host`, one policy attachment | AWS-managed `AmazonSSMManagedInstanceCore` only |
+| `aws_route53_record.host` | only if both `domain` and `route53_zone_id` are set |
+
+It uses the account's default VPC and one of its default subnets. `bootstrap/`
+creates the state bucket (versioned, encrypted, public access blocked, TLS-only
+policy). Resources are tagged `Project`, `Environment`, `ManagedBy` and
+`DataClassification` (default `{{ data_sensitivity }}`, from this project's
+`data_sensitivity` answer).
+
+`user_data.sh` installs Docker Engine and Compose v2 from Docker's apt
+repository, installs `git` and `rsync`, and creates `/srv/{{ project_slug | replace('_', '-') }}`. It does not
+clone the repository, pull an image or start anything, and it contains no
+secret. **No secret belongs in Terraform variables, `*.tfvars` or state**:
+application secrets stay in a `.env` or `_FILE` secrets on the host, never in
+this folder. Real `*.tfvars`, `.terraform/`, state and plan files are
+gitignored; the `*.tfvars.example` files are the committed form.
+
+## Instance size and architecture (placeholders)
+
+Defaults: `architecture = "x86_64"`, `instance_type = "t3.medium"`,
+`volume_size_gb = 30`. **These are placeholders, not measurements.** Nothing has
+been run on them.
+
+To size the host: run the real stack locally with Compose under realistic load,
+read `docker stats` (memory above all, then CPU) at idle, at peak and while any
+batch job runs, add headroom for the OS and Docker, and pick the instance type
+and volume from those numbers. Change `instance_type` afterwards (an in-place
+stop and resize). `t3` is burstable and runs in unlimited mode by default, which
+can bill extra when credits run out. Costs were not looked up: check the AWS
+price list for your region before applying.
+
+`architecture` must match the image your CI builds. If CI builds `linux/amd64`
+only, an ARM host (`t4g`, `m7g`) cannot run it until the build is
+multi-platform.
+
+## One-time bootstrap (remote state)
+
+Needs AWS credentials on your machine with rights to create an S3 bucket. The
+bootstrap keeps its own state in a local file (`infra/bootstrap/terraform.tfstate`,
+gitignored); keep that file, it is the only record of the bucket.
+
+```sh
+cd infra/bootstrap
+terraform init
+terraform apply -var="bucket_name={{ project_slug | replace('_', '-') }}-tfstate-<your account id>"    # prints bucket and region
+```
+
+## Plan and apply by hand
+
+The backend block names neither bucket nor key; pass them at init. One key per
+environment keeps prod and staging state apart.
+
+```sh
+cd infra
+terraform init \
+  -backend-config="bucket={{ project_slug | replace('_', '-') }}-tfstate-<your account id>" \
+  -backend-config="region={{ aws_region }}" \
+  -backend-config="key={{ project_slug | replace('_', '-') }}/prod.tfstate"
+cp envs/prod.tfvars.example envs/prod.tfvars       # gitignored; edit domain, zone, size
+terraform plan  -var-file=envs/prod.tfvars -out=prod.plan
+terraform apply prod.plan
+```
+
+For staging, run `terraform init -reconfigure` with `key={{ project_slug | replace('_', '-') }}/staging.tfstate` and use
+`envs/staging.tfvars`. Read the plan before applying. `terraform output` prints
+the address, the SSM command and what to do about DNS. Run these only from your
+own machine: CI holds no AWS credentials and never plans or applies.
+
+## Reach the host (SSM, no SSH key)
+
+Needs the AWS CLI and its Session Manager plugin on your machine, and
+credentials allowed to call `ssm:StartSession`.
+
+```sh
+aws ssm start-session --region {{ aws_region }} --target <instance_id>      # also printed as `ssm_command`
+```
+
+You land as `ssm-user`. Docker needs root and `/srv/{{ project_slug | replace('_', '-') }}` belongs to `ubuntu`, so
+`sudo -iu ubuntu` first, then `sudo docker ...`. The instance appears in Systems
+Manager a few minutes after boot; if it does not, see
+`/var/log/cloud-init-output.log` (not reachable until SSM works) and the "Not
+verified" list. Because there is no SSH, anything that must reach the host does
+so by being pulled from a registry or bucket, or by an SSM-tunnelled SSH key you
+add yourself; this configuration deliberately creates no key.
+
+## Hand-over to the release procedure
+
+Terraform stops at a host with Docker and an empty `/srv/{{ project_slug | replace('_', '-') }}`. From there follow
+the release steps in `../DEPLOYMENT.md` (single host section): put the compose
+file and `.env` on the host, pin an immutable image tag, start the stack. Point
+the domain at the Elastic IP (Route 53 record or by hand) before the first
+request so the reverse proxy can obtain its certificate.
+
+## Destroy
+
+```sh
+cd infra
+terraform destroy -var-file=envs/prod.tfvars
+```
+
+This deletes the instance **and its volume**: the database, uploaded data and
+certificates go with it. Take and verify a backup first. The Elastic IP is
+released, so the address changes on a rebuild. The state bucket is separate and
+has `prevent_destroy`; remove that line and empty the bucket (it is versioned)
+to delete it.
+
+## CI
+
+`.github/workflows/ci.yml` job `infra` runs `fmt -check -recursive` and, for
+`infra/` and `infra/bootstrap/`, `init -backend=false` and `validate`. It holds
+no AWS credentials and never plans or applies. `.terraform.lock.hcl` is not
+generated; run `terraform init` once and commit it to pin provider hashes.
+
+## Not verified
+
+**Everything.** Nothing in this folder has been planned, applied or run by you,
+and the template could not do it for you. A green `infra` CI job proves syntax
+and provider schema only: `validate` reads nothing from AWS. Strike an item
+only when you have done it, and record the date and host in the ledger in
+`../DEPLOYMENT.md`.
+
+- That `fmt -check` and `validate` pass for `infra/` and `infra/bootstrap/` for your answers (the CI job has not run).
+- That the same files validate and plan under OpenTofu.
+- That `use_lockfile` on the S3 backend works: `validate` runs with `-backend=false`, so the backend block is never exercised.
+- That the bootstrap bucket, versioning, policy and locking work as a backend, including a second `init`.
+- That the Canonical SSM parameter path is right and returns an AMI, and that the image's SSM agent registers with Session Manager without a VPC endpoint.
+- That the account has a default VPC with a default subnet in the region.
+- That `user_data.sh` runs to the end on a real instance (Docker's apt repository, the `ubuntu` user, Compose v2 present).
+- That the instance type fits the stack, that your image runs on it, and the volume size: all placeholders.
+- That `lifecycle.ignore_changes = [ami]` and `user_data_replace_on_change` together behave as intended.
+- The architecture rule in the instance-type precondition (a regex on the type name).
+- That the reverse proxy gets a certificate through the Elastic IP, and that the Route 53 record resolves.
+- That `destroy` removes everything, and that the bootstrap's `prevent_destroy` behaves as described.
+- Cost: no prices were looked up.

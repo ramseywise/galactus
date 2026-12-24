@@ -691,3 +691,14 @@ still apply wherever that rule eventually lands):
   config whose nbstripout entry has just been reverted — every later commit on the branch
   then runs ruff/gitleaks/eof-fixer for the first time. No destructive operation is proposed;
   `rm` appears nowhere.
+
+## Carried in on 2026-12-17
+
+Done: the segmentation README. Still open:
+
+- RH1. Untrack the personal PDF with `git rm --cached` (Ramsey).
+- RH2. nbstripout 0.9.1 with `--keep-id`, a one-time rewrite of the credit notebook, and
+  `pre-commit install` (Ramsey).
+- RH3. Redact `runs/ml/LTV.ipynb` cells 0, 4 and 79 (strip, redact and keep: already decided).
+- RH4. An ignore rule for credit data.
+- RH5. Findings FA-002, FA-004, FA-005 and FA-006.

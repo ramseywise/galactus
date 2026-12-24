@@ -1,0 +1,55 @@
+name: Bug
+description: Something is broken or behaves incorrectly
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: What happens
+      description: The observed behaviour, not the diagnosis.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen instead
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Exact commands, or the skill you ran and what you typed.
+      placeholder: |
+        1. uv run pytest -q review/
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Error output or logs, pasted verbatim. Remove secrets first.
+      render: shell
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Review engine (review/)
+        - Project template (template/, copier.yaml)
+        - Hooks (.claude/hooks/)
+        - Skills or agents (.claude/)
+        - Benchmark (tools/benchmark/)
+        - A run under runs/
+        - Docs
+        - Not sure
+    validations:
+      required: true

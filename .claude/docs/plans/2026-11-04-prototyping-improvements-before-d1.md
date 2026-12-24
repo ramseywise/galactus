@@ -1,10 +1,14 @@
 # Improvements to `/proto-research` and the D1 setup, before any full D1 run
 
-Status: PLANNED
+Status: SUPERSEDED
+Superseded-by: [`2026-11-04-knowledge-grounded-prototyping.md`](2026-11-04-knowledge-grounded-prototyping.md)
 Date: 2026-11-04
 Parent: `.claude/docs/plans/2026-11-04-knowledge-grounded-prototyping.md` (D1)
 
 The full D1 run is on hold. This plan does not authorise it. The most this plan spends on generators is about $8.
+
+> **Superseded 2026-12-17: do not execute from here.** Steps 1 to 6 ran, with a negative result. Open items were carried to
+> [`2026-11-04-knowledge-grounded-prototyping.md`](2026-11-04-knowledge-grounded-prototyping.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## Research
 

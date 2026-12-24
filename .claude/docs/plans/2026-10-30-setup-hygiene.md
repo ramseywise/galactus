@@ -1,6 +1,8 @@
 # Setup hygiene — CI repoint, global settings, stale cruft
 
 Status: PLANNED
+Track: agent
+Describes: partly (S2, S3 and part of S1 done; S4, S5 and the carried items open)
 Date: 2026-10-30
 Issue: — (none yet)
 
@@ -73,3 +75,43 @@ description to drift. Verify: `grep -c "review/driver.py" AGENTS.md` → 0.
 - Q1: Default model. Plan says `opus`. Say if you want something else.
 - Q2: Branch names for S1. No issues exist yet. Plan uses `bug/repoint-ci-to-galactus`
   unless you file issues first.
+
+## Carried in on 2026-12-17
+
+Checked against the repos on 2026-12-17. This is the one open plan for setup work.
+
+**This plan's own steps.** S1 is done for guacamayo; atlas, listen-wiseer and librarian still need
+their branches pushed and a green run each (Ramsey). S2 and S3 are done, except that the model reads
+`opus[1m]`, not `opus`: confirm it is meant. S4 (guacamayo venv, `live` marker) and S5 (guacamayo
+`AGENTS.md`) are not done. Branch naming for S1 (`bug/` or `chore/`) is open.
+
+**From `2026-10-30-specs-canonical.md`** (S1, S2 and the galactus half of S5 done):
+
+- SC1. `~/.claude/refs/agent-skills` is still a real directory, not a link.
+- SC2. guacamayo `agent-safety.md` and `agent-uncertainty.md` are regular files. Decide: link, or copy
+  plus a drift test.
+- SC3. The refs-mirror target in guacamayo's `.sounding/refs` is not settled.
+- SC4. guacamayo's `CLAUDE.md` row for the specs is unchecked.
+
+**From `2026-10-28-absorb-ai-project-template.md`** (steps 0 to 5 done, PR #44; step 6 left):
+
+- AT1. atlas's `copier update` / `_src_path` branch is unmerged.
+- AT2. Archive ai-project-template on GitHub, after S1 is green everywhere (Ramsey).
+- AT3. Triage that repo's open issues.
+- AT4. guacamayo carries a stale `new-agent` fork.
+- AT5. `stash@{0}` "experiments-vendoring" (20 files, GAL-39) needs a decision. Do not drop it unread.
+
+**From `2026-11-07-claude-setup-intent-routing.md`** (S1 to S5 built):
+
+- IR1. S6 measurement: a guacamayo `/track` row and five driven items, then keep or cut the build loop.
+- IR2. D2 triage dispositions and the D3 scope decision.
+- IR3. A2: check in a fresh session. A1: proof from a live run was not found.
+- IR4. S2's after-figure was never recorded.
+- IR5. Optional: `CLAUDE.md` is 9.7 KB against a goal of about 5 KB.
+- IR6. `/fog` was removed in cd86b19 but is still named in `CLAUDE.md`, `pipeline.md`, `proto-refine`,
+  `decide-shared` and the `fog-advisor` agent. Restore it or remove the pointers (Ramsey).
+
+## Not verified
+
+- Anything in guacamayo, atlas, listen-wiseer or librarian after 2026-12-17.
+- Whether IR3's A1 ever ran live.

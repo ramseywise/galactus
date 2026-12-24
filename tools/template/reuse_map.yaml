@@ -1,0 +1,427 @@
+# Pairing map for tools/template/reuse_report.py. Drafted by the worker; Ramsey reviews it.
+# A pair means the run's file does the same job as the template's. No pair is inferred by the tool.
+# Paths are relative to the repo root. `twin: none` means the template has no file doing this job.
+expect_src: [knowledge-graph, marketing-comms, order-voice]
+entries:
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/build.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/cli.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/config.py"
+    capability: "settings"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja"
+    note: "Env-backed settings whose credential and path checks are one explicit require_* gate each, naming the missing variable; the template settings class has plain defaults and no named refusal."
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/conformance.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/contract/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/contract/approve.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/contract/schema.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/gates/__init__.py"
+    capability: "guards"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/gates/attested.py"
+    capability: "guards"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/gates/dedupe.py"
+    capability: "guards"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/gates/quote_verbatim.py"
+    capability: "guards"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/gates/schema_conform.py"
+    capability: "guards"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/judge/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/judge/calibration.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/judge/claude.py"
+    capability: "gateway"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py"
+    note: "Builds the async client and also sends the judge call and parses its verdict; the template only constructs the clients."
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/judge/jev.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/judge/prompt.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/judge/seat.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/label.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/models.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/observability.py"
+    capability: "tracing"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja"
+    note: "One span per proposer or judge call with OTel GenAI attribute names and quote text cut to its length; the template wraps spans through a provider tracer and redacts by field name."
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/profile/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/profile/census.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/profile/normalise.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/profile/prices_table.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/propose/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/propose/anthropic.py"
+    capability: "gateway"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py"
+    note: "Builds the async client and also sends the call and maps each SDK error class to a named refusal; the template only constructs the clients."
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/propose/prompt.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/propose/proposer.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/retrieve/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/retrieve/_librarian_probe.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/retrieve/hybrid.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/retrieve/librarian_baseline.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/retrieve/weak_gold.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/route/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/route/prices.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/route/review_queue.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/route/tiers.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/store/__init__.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/store/export.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/store/neo4j.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/store/passages.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/store/protocol.py"
+    twin: none
+  - run: knowledge-graph
+    run_path: "runs/ai/knowledge-graph/src/kg/store/sqlite.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/__init__.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/api.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/config.py"
+    capability: "settings"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja"
+    note: "Plain dataclass loaded from the environment with an explicit require_api_key refusal and rate and page limits; the template is a pydantic settings class without those limits."
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/generate.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/guardrails/__init__.py"
+    capability: "guards"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/guardrails/fallback.py"
+    capability: "guards"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/guardrails/validator.py"
+    capability: "guards"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/ingest/__init__.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/ingest/facts.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/ingest/tables.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/ingest/text.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/ingest/vision.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/layout/__init__.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/layout/contract.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/model/__init__.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/model/gateway.py"
+    capability: "gateway"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py"
+    note: "Provider-agnostic LLM port with structured-output requests, SDK exception mapping and an adapter; the template only builds the cached clients."
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/models.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/observability/__init__.py"
+    capability: "tracing"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja"
+    note: "AgentSpan with one span per model call plus structlog set-up, keeping repair attempts as separate events; the template wraps a provider tracer and adds feedback capture."
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/store.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/cli.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/config.py"
+    capability: "settings"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja"
+    note: "Constants, path layout and generator settings in one module with no environment reading and no credential; the template settings class holds env-backed model and timeout fields. (The template ML config.py is a symlink out of template/, so the path rules rule it out.)"
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/erp.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/gateway.py"
+    capability: "gateway"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py"
+    note: "One interface per role with provider choice, code-computed cost from a price table, a spend ledger, retries, fallback and record or replay providers; the template builds two cached clients."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/guards.py"
+    capability: "guards"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/orders.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/route.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/session.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/tracing.py"
+    capability: "tracing"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja"
+    note: "Spans written to JSONL with OTel field names, text replaced by its hash and length unless a flag is set, and no provider dependency; the template goes through a provider tracer."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/tracking.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/types.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/vocab.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/voice_limits.py"
+    capability: "guards"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/asrscore.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/audio.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/corrections.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/e2e.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/floors.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/gate_eval.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/harness.py"
+    capability: "eval runner"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja"
+    note: "Refuses an untrusted input, scores before any floor and writes a scorecard whose first line can be REFUSED; the template runner grades retrieval from a golden file through a CLI."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/messages.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/metrics.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/rank_eval.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/readcard.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/readlog.py"
+    capability: "read log"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/records.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/resolver.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/voice_callers.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/voice_eval.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/voice_run.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/graphs/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/graphs/order_agent.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/graphs/voice_agent.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/calibrate.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/catalogue.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/embedders.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/features.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/gate.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/match.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/parsing.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/ranker.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/retrievers.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/matching/systems.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/data.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/finetune.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/freeze.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/gate_fit.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/generator.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/leakage.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/ranker_train.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/deps.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/erp_read.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/erp_write.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/extract_lines.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/gate_lines.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/search_catalog.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/voice_edit.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/tools/voice_reads.py"
+    twin: none

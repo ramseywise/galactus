@@ -106,6 +106,20 @@ Timeout bound and cold start still apply, but they bind differently: the ceiling
 
 ---
 
+## 3a. Time budget and abort signal
+
+Give every run a **wall-clock budget** and an **abort signal** that is threaded into every
+model call, tool call and wait, not checked only between turns. When the budget runs out or the
+caller cancels, the signal fires, in-flight calls stop, and the run ends with a distinct
+termination reason (`timed_out` or `cancelled`) and whatever partial result exists, flagged as
+partial. The reason: a step cap bounds how many things happen, not how long one of them takes,
+and a hung tool call inside a "bounded" loop holds the run, its sandbox and its cost open
+indefinitely. Set the budget below the host's own timeout (§1–2) so the run ends itself before
+the platform kills it mid-write. This is the clock counterpart of the cost ceiling in
+`agent-safety.md §5a`: fail closed, loudly, with a partial.
+
+---
+
 ## 4. Cost and latency levers
 
 Know where spend goes before optimizing. Typical cost distribution for a RAG agent:

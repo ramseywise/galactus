@@ -1,0 +1,35 @@
+name: Proposal
+description: A new capability, a design change, or a benchmark case
+title: "[Proposal] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What goes wrong or is missing today. Give one concrete example.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+    validations:
+      required: true
+
+  - type: textarea
+    id: check
+    attributes:
+      label: How we would know it worked
+      description: A test, a measurement, or a benchmark result that would change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cost
+    attributes:
+      label: Cost and alternatives
+      description: What this adds to maintain, and what else you considered.
+    validations:
+      required: false

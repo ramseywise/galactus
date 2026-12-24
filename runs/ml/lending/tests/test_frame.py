@@ -1,6 +1,6 @@
 """Unit tests for `frame.py` — label, survivorship drop, group key, column drops.
 
-Toolkit-free: everything here runs in galactus's own venv with no `ML_PACKAGE_ROOT`.
+Toolkit-free: everything here runs in galactus's own venv with no toolkit import.
 Frames are hand-built minima, one concern per test.
 """
 

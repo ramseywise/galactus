@@ -690,6 +690,236 @@ git -C "$SPIKE" checkout -q -b spike/grounding
 run "$SPIKE/.claude/docs/plans/g.md"
 assert_exit0 "RESEARCHED with no section on a spike/* branch"
 
+echo "=== Malformed and conflicting headers (regression) ==="
+# Added as a block: duplicate/conflicting fields, encodings, quoting, hostile payloads.
+# Expected outcomes come from what the hook's code and comments intend. Every gap found
+# in the first pass of this block is fixed and promoted to a counted assertion; a new
+# unfixed gap should be added as a printed, uncounted KNOWN-GAP line.
+export CLAUDE_TELEMETRY_DIR="$TMP"
+
+# run_raw <stdin-payload> — hook payloads that are not the well-formed shape.
+run_raw() {
+  local err="$TMP/stderr.$$"
+  printf '%s' "$1" > "$TMP/raw.json"
+  set +e
+  bash "$HOOK" < "$TMP/raw.json" >/dev/null 2>"$err"
+  LAST_RC=$?
+  set -e
+  LAST_MSG=$(cat "$err")
+}
+
+# -- Duplicate Status:/From: — one header field, one line --------------------------
+write_doc "m-dup-bogus-first.md" "Status: BOGUS\nStatus: PLANNED\n"
+run "$PLANS/m-dup-bogus-first.md"
+assert_blocked "two Status: lines, first is invalid"
+
+write_doc "m-dup-same.md" "Status: PLANNED\nStatus: PLANNED\n"
+run "$PLANS/m-dup-same.md"
+assert_blocked "two Status: lines with the same value (identical duplicates rejected too)"
+case "$LAST_MSG" in *"declared 2 times"*) pass "explains — identical duplicate" ;; *) fail "identical duplicate message — $LAST_MSG" ;; esac
+
+write_doc "m-dup-body.md" "Status: PLANNED\n\n## Notes\n**Status:** PLANNED -> READY (prose, not a declaration of this doc)\n"
+run "$PLANS/m-dup-body.md"
+assert_exit0 "a Status:-shaped line in the body, after a ## heading, is not a header duplicate"
+
+write_doc "m-dup-fenced.md" "Status: PLANNED\n\n\`\`\`\nStatus: COMPLETE\n\`\`\`\n"
+run "$PLANS/m-dup-fenced.md"
+assert_exit0 "a fenced second Status: is not a duplicate"
+
+# Conflicting duplicates: the second line is never read, so an invalid or contradictory
+# second declaration lands silently. A doc that declares two states is ambiguous.
+write_doc "m-dup-conflict.md" "Status: PLANNED\nStatus: COMPLETE\n"
+run "$PLANS/m-dup-conflict.md"
+assert_blocked "two Status: lines, PLANNED then COMPLETE"
+case "$LAST_MSG" in *"conflicting values"*) pass "explains — conflicting Status:" ;; *) fail "conflict message — $LAST_MSG" ;; esac
+
+write_doc "m-dup-conflict-bogus.md" "Status: PLANNED\nStatus: BOGUS\n"
+run "$PLANS/m-dup-conflict-bogus.md"
+assert_blocked "two Status: lines, PLANNED then BOGUS"
+
+# -- Duplicate From: ----------------------------------------------------------------
+write_doc "m-from-first-illegal.md" "Status: REFINED\nFrom: READY\nFrom: PLANNED\n"
+run "$PLANS/m-from-first-illegal.md"
+assert_blocked "two From: lines, first is an illegal edge (first-match-wins)"
+
+write_doc "m-from-conflict.md" "Status: REFINED\nFrom: PLANNED\nFrom: READY\n"
+run "$PLANS/m-from-conflict.md"
+assert_blocked "two From: lines, legal then illegal"
+write_doc "m-from-same.md" "Status: REFINED\nFrom: PLANNED\nFrom: PLANNED\n"
+run "$PLANS/m-from-same.md"
+assert_blocked "two identical From: lines"
+
+# -- Status vocabulary: case and emptiness ------------------------------------------
+write_doc "m-lower.md" "Status: planned\n"
+run "$PLANS/m-lower.md"
+assert_blocked "lowercase state token"
+case "$LAST_MSG" in *"not a canonical state"*) pass "explains — lowercase token" ;; *) fail "no reason for lowercase (got: ${LAST_MSG:-<empty>})" ;; esac
+
+write_doc "m-title.md" "Status: Planned\n"
+run "$PLANS/m-title.md"
+assert_blocked "Title-case state token"
+
+write_doc "m-empty-value.md" "Status:\n"
+run "$PLANS/m-empty-value.md"
+assert_blocked "Status: with no value"
+
+# -- Quoted blocks are not declarations (the key must start the line) ----------------
+write_doc "m-quote-only.md" "# Design\n\n> Status: BOGUS\n"
+run "$PLANS/m-quote-only.md"
+assert_exit0 "Status: only inside a blockquote does not register"
+
+write_doc "m-quote-after.md" "Status: PLANNED\n\n> Status: COMPLETE\n> Review: passed\n"
+run "$PLANS/m-quote-after.md"
+assert_exit0 "a quoted Status: does not override the real one"
+
+write_doc "m-quote-companion.md" "Status: EXECUTED\n\n> Review: passed\n"
+run "$PLANS/m-quote-companion.md"
+assert_blocked "a quoted Review: does not satisfy EXECUTED"
+
+# -- CRLF line endings ---------------------------------------------------------------
+write_doc "m-crlf-ok.md" "Status: PLANNED\r\n"
+run "$PLANS/m-crlf-ok.md"
+assert_exit0 "CRLF, valid Status"
+
+write_doc "m-crlf-companion.md" "Status: EXECUTED\r\nReview: pending\r\n"
+run "$PLANS/m-crlf-companion.md"
+assert_exit0 "CRLF, EXECUTED with its Review:"
+
+write_doc "m-crlf-bad.md" "Status: BOGUS\r\n"
+run "$PLANS/m-crlf-bad.md"
+assert_blocked "CRLF, invalid Status"
+
+write_doc "m-crlf-edge.md" "Status: PLANNED\r\nFrom: READY\r\n"
+run "$PLANS/m-crlf-edge.md"
+assert_blocked "CRLF, illegal edge READY -> PLANNED"
+
+write_doc "m-crlf-fence.md" "Status: PLANNED\r\n\`\`\`\r\nStatus: BOGUS\r\n\`\`\`\r\n"
+run "$PLANS/m-crlf-fence.md"
+assert_exit0 "CRLF, fenced Status: still hidden"
+
+# -- Leading BOM ---------------------------------------------------------------------
+# A BOM makes line 1 start with U+FEFF, so the first line no longer matches and the
+# header is read as absent. The doc's real Status: is then never validated.
+write_doc "m-bom-bad.md" "\xef\xbb\xbfStatus: BOGUS\n"
+run "$PLANS/m-bom-bad.md"
+assert_blocked "BOM before an invalid Status: (header now read)"
+case "$LAST_MSG" in *"not a canonical state"*) pass "explains — BOM'd invalid Status:" ;; *) fail "BOM message — $LAST_MSG" ;; esac
+
+write_doc "m-bom-companion.md" "\xef\xbb\xbfStatus: EXECUTED\n"
+run "$PLANS/m-bom-companion.md"
+assert_blocked "BOM before EXECUTED with no Review: (header now read)"
+
+write_doc "m-bom-crlf.md" "\xef\xbb\xbfStatus: BOGUS\r\n"
+run "$PLANS/m-bom-crlf.md"
+assert_blocked "BOM plus CRLF, invalid Status:"
+
+write_doc "m-bom-dup.md" "\xef\xbb\xbfStatus: PLANNED\nStatus: PLANNED\n"
+run "$PLANS/m-bom-dup.md"
+assert_blocked "BOM on line 1 counts toward duplicate detection"
+
+write_doc "m-bom-ok.md" "\xef\xbb\xbfStatus: PLANNED\n"
+run "$PLANS/m-bom-ok.md"
+assert_exit0 "BOM before a valid Status: does not crash the hook"
+
+# -- Status outside the header --------------------------------------------------------
+# The hook has no notion of a header: it scans the whole (unfenced) file. The existing
+# t-only case relies on that, so a declaration under a heading is still a declaration.
+write_doc "m-body-bad.md" "# Plan\n\n## Notes\nStatus: BOGUS\n"
+run "$PLANS/m-body-bad.md"
+assert_blocked "Status: under a heading is still validated"
+
+write_doc "m-body-companion.md" "# Plan\n\n## Notes\nStatus: EXECUTED\n"
+run "$PLANS/m-body-companion.md"
+assert_blocked "EXECUTED declared under a heading still needs Review:"
+
+# -- Empty and whitespace-only files ----------------------------------------------------
+write_doc "m-empty.md" ""
+run "$PLANS/m-empty.md"
+assert_exit0 "empty file"
+[ -z "$LAST_MSG" ] && pass "silent — empty file" || fail "warned on empty file: $LAST_MSG"
+
+write_doc "m-blank.md" "\n\n   \n"
+run "$PLANS/m-blank.md"
+assert_exit0 "whitespace-only file"
+
+# -- Describes: is not this hook's field -------------------------------------------------
+# CLAUDE.md asks every plan header to carry `Describes:`. This hook reads the file AFTER
+# the write and cannot tell a new doc from an edit, so it never requires it (about 60
+# existing docs lack it); the origin-write rule lives in plan_transition_validate.sh only.
+# Pinned so the rule stays in one place.
+write_doc "m-no-describes.md" "Status: PLANNED\nTrack: agent\n"
+run "$PLANS/m-no-describes.md"
+assert_exit0 "Status: with no Describes: (not required by this hook)"
+
+# -- Undecodable bytes -----------------------------------------------------------------
+# Invalid UTF-8 is a clear rejection naming the file, not a traceback and not a pass.
+write_doc "m-badbytes.md" "Status: BOGUS\n\xff\xfe\n"
+run "$PLANS/m-badbytes.md"
+assert_blocked "invalid UTF-8 beside Status: BOGUS"
+case "$LAST_MSG" in
+  *"not valid UTF-8"*"m-badbytes.md"*|*"m-badbytes.md"*"not valid UTF-8"*) pass "explains — invalid UTF-8, names the file" ;;
+  *) fail "invalid UTF-8 message — $LAST_MSG" ;;
+esac
+case "$LAST_MSG" in *Traceback*) fail "invalid UTF-8 produced a traceback" ;; *) pass "no traceback on invalid UTF-8" ;; esac
+
+write_doc "m-badbytes-ok.md" "Status: PLANNED\n\xff\n"
+run "$PLANS/m-badbytes-ok.md"
+assert_blocked "invalid UTF-8 beside a VALID Status: is still blocked (header cannot be trusted)"
+
+# Any other crash of the embedded Python blocks too: only an explicit success code is a
+# pass. An unreadable file makes open() raise; skipped when running as root (chmod is moot).
+write_doc "m-unreadable.md" "Status: PLANNED\n"
+chmod 000 "$PLANS/m-unreadable.md"
+if [ -r "$PLANS/m-unreadable.md" ]; then
+  echo "SKIP: unreadable-file crash case (running with privileges that ignore chmod 000)"
+else
+  run "$PLANS/m-unreadable.md"
+  assert_blocked "python crash (unreadable file)"
+  case "$LAST_MSG" in
+    *"could not run"*"m-unreadable.md"*) pass "crash: message says the validator could not run and names the file" ;;
+    *) fail "crash message — $LAST_MSG" ;;
+  esac
+fi
+chmod 644 "$PLANS/m-unreadable.md"
+
+# A hook copied without plan_header.py must fail closed.
+NOHELPER="$TMP/nohelper"
+mkdir -p "$NOHELPER"
+cp "$(dirname "$HOOK")/plan_status_validate.sh" "$(dirname "$HOOK")/lib.sh" "$NOHELPER/"
+write_doc "m-nohelper.md" "Status: PLANNED\n"
+printf '{"tool_input":{"file_path":"%s"}}' "$PLANS/m-nohelper.md" > "$TMP/raw.json"
+set +e
+bash "$NOHELPER/plan_status_validate.sh" < "$TMP/raw.json" >/dev/null 2>"$TMP/stderr.$$"
+LAST_RC=$?
+set -e
+LAST_MSG=$(cat "$TMP/stderr.$$")
+assert_blocked "hook installed without plan_header.py"
+case "$LAST_MSG" in *"could not run"*) pass "missing helper: message says the validator could not run" ;; *) fail "missing helper message — $LAST_MSG" ;; esac
+
+# -- Line splitting: only \n (and \r\n) separate lines, the same in both hooks ------------
+# \x0c, \x0b, \x85 and \u2028 mid-line must not create a From:/Status: line.
+write_doc "m-ff.md" "Status: PLANNED\nnote\x0cFrom: READY\nx\xc2\x85From: READY\ny\xe2\x80\xa8From: READY\nz\x0bStatus: BOGUS\n"
+run "$PLANS/m-ff.md"
+assert_exit0 "control characters mid-line do not create header lines"
+write_doc "m-ff-ctl.md" "Status: PLANNED\nFrom: READY\n"
+run "$PLANS/m-ff-ctl.md"
+assert_blocked "control: a real From: READY line is still read"
+
+# -- Hook payloads that are not the usual shape ------------------------------------------
+run_raw ''
+assert_exit0 "empty stdin payload"
+run_raw '{"tool_input":{}}'
+assert_exit0 "payload with no file_path"
+run_raw '{"tool_input":{"content":"Status: BOGUS"}}'
+assert_exit0 "payload with content but no file_path"
+run_raw 'null'
+assert_exit0 "JSON null payload"
+# Post-write: the write has already landed, so a payload this hook cannot parse stays
+# NON-blocking (jq aborts the shell with its own code, never 2). Only the pre-write hook
+# blocks on this.
+run_raw 'this is not json'
+[ "$LAST_RC" -ne 2 ] && pass "payload that is not JSON does not block (post-write, unchanged)" || fail "non-JSON payload blocked the post-write hook"
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

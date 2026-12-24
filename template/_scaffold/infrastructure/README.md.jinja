@@ -2,6 +2,11 @@
 
 Ships with every full scaffold regardless of `deployment_target`, so the
 deploy story is versioned from day one instead of bolted on later.
+{%- if deployment_target == 'single-host-aws' %}
+
+Hosting for this project is the single AWS host in `../infra/` (Terraform; see
+`../infra/README.md`). The ECS skeleton is not generated for it.
+{%- endif %}
 
 - `containers/` — Dockerfiles + compose for the long-running services
   (see `containers/README.md`).

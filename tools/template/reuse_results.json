@@ -1,0 +1,96 @@
+{
+  "map_sha256": "633f0899b5fa796d02ec6593217856ac476d5e543e0d5e23fca196b3c5769da5",
+  "root_is_repo": true,
+  "runs": {
+    "knowledge-graph": {
+      "files": 45,
+      "mismatch": 1,
+      "pairs": {
+        "runs/ai/knowledge-graph/src/kg/config.py": {
+          "mismatch": true,
+          "run_lines": 153,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
+          "twin_lines": 50
+        },
+        "runs/ai/knowledge-graph/src/kg/judge/claude.py": {
+          "mismatch": false,
+          "run_lines": 122,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
+          "twin_lines": 116
+        },
+        "runs/ai/knowledge-graph/src/kg/observability.py": {
+          "mismatch": false,
+          "run_lines": 111,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
+          "twin_lines": 138
+        },
+        "runs/ai/knowledge-graph/src/kg/propose/anthropic.py": {
+          "mismatch": false,
+          "run_lines": 149,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
+          "twin_lines": 116
+        }
+      },
+      "total": 5464,
+      "twin_none": 41
+    },
+    "marketing-comms": {
+      "files": 19,
+      "mismatch": 0,
+      "pairs": {
+        "runs/ai/marketing-comms/src/config.py": {
+          "mismatch": false,
+          "run_lines": 129,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
+          "twin_lines": 50
+        },
+        "runs/ai/marketing-comms/src/model/gateway.py": {
+          "mismatch": false,
+          "run_lines": 261,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
+          "twin_lines": 116
+        },
+        "runs/ai/marketing-comms/src/observability/__init__.py": {
+          "mismatch": false,
+          "run_lines": 178,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
+          "twin_lines": 138
+        }
+      },
+      "total": 3437,
+      "twin_none": 16
+    },
+    "order-voice": {
+      "files": 64,
+      "mismatch": 2,
+      "pairs": {
+        "runs/ai/order-voice/src/order_voice/core/config.py": {
+          "mismatch": true,
+          "run_lines": 213,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
+          "twin_lines": 50
+        },
+        "runs/ai/order-voice/src/order_voice/core/gateway.py": {
+          "mismatch": true,
+          "run_lines": 775,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
+          "twin_lines": 116
+        },
+        "runs/ai/order-voice/src/order_voice/core/tracing.py": {
+          "mismatch": false,
+          "run_lines": 113,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
+          "twin_lines": 138
+        },
+        "runs/ai/order-voice/src/order_voice/evals/harness.py": {
+          "mismatch": false,
+          "run_lines": 677,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja",
+          "twin_lines": 558
+        }
+      },
+      "total": 17078,
+      "twin_none": 60
+    }
+  }
+}

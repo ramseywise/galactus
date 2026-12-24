@@ -1,9 +1,7 @@
 """Grouped split plan — computed here, verified here, and passed in pre-computed.
 
-Toolkit-coupled: imports `ml.evaluation.splitting`, so this module is importable only
-when `ML_PACKAGE_ROOT` (or the test environment) makes the `ml` package resolvable.
-`run.py` inserts that path and runs its import guard before importing this module;
-tests that need it skip with a reason naming the env var when it is unset.
+Toolkit-coupled: imports `ml.evaluation.splitting`, so the repo root must be on
+`sys.path`. `run.py` puts it there and runs its import guard before importing this module.
 """
 
 from __future__ import annotations

@@ -113,6 +113,12 @@ criteria, A/B decision procedure, monitoring checklist).
 
 Deployment has no exit gate — it's the terminal phase — but it **is re-entrant**:
 a rollback returns the project to delivery, and `/gate-check` re-audits.
+{%- if deployment_target == 'single-host-aws' %}
+
+Hosting is the single host in `infra/`. Release by immutable tagged image, roll
+back to the previous tag, expand-only migrations, backup before upgrade:
+`DEPLOYMENT.md` "Single host (AWS)".
+{%- endif %}
 
 ---
 

@@ -272,6 +272,9 @@ overrides this default list:
 | Seam conformance | Test fakes match the full signature of the port they stand in for, and a contract test pins the real adapter's wire shape independently of the fake (`review-testing` § Seam conformance) |
 | Runnable demo | The app starts and serves its demo path outside the test harness (real server, real config). `TestClient` green is not evidence the process runs — configuration knobs, per-request client construction, startup reconciliation of orphaned state, and lock contention only surface under the real process |
 | Reversibility | The change can be rolled back without a data migration, or the migration is written |
+| Route guards | Where the diff adds or changes an HTTP route: it declares auth, limit and schema in the repo's one entry shape, and the route-enumeration test still passes and was not widened by a new public-list entry without a reason (`app-boundaries.md` §2.1–2.4) |
+| Boundary schemas | Where the diff touches an API or message: server parses the input with a schema, the client parses the reply with a schema and takes its types from it, errors carry no exception text, and a limit states its fail direction (`app-boundaries.md` §2.5–2.7, §3.1) |
+| Rung stated | The change's report names the highest verification rung reached and lists what sits above it as not verified (`verification.md` §10) |
 
 Gaps become findings with appropriate merge_impact. When a prototype fails several
 of these at once, the fix path is `/proto-harden` (the checklist distilled from
@@ -318,8 +321,15 @@ All eleven dimensions get a row every run, including the skipped ones — an ele
 what Stage 7 reports, and rung 1 reads `status` across every row. `validation_failures` is
 a **count**, not a list; passing a list crashes the CLI rather than being rejected cleanly.
 
-It returns `{"merge_decision": "..."}`. That value is the verdict. Write it into the
-report as returned.
+It returns `{"merge_decision": "...", "evidence": {"anchored": N, "unanchored": M,
+"unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into the report as
+returned.
+
+`evidence` says how many findings had their quote matched against a cited line. An
+unanchored finding (no start line, such as one about a missing file) is kept, but nothing
+checked its quote: list each `unanchored_ids` entry in the report as **unverified
+evidence**, apart from the anchored findings, and never describe the review's evidence as
+checked without that count beside it.
 
 **Do not reimplement the ladder in prose here, and do not adjust its output.** The rungs
 live in `review/verdict.py` as a pure function precisely so the decision is reproducible

@@ -1,8 +1,7 @@
 """Dry-run tests — the full harness path on the synthetic twins.
 
 Toolkit-coupled: these tests import `run.py`, whose module scope imports `ml.*`, so the
-whole file skips with a reason naming `ML_PACKAGE_ROOT` when the toolkit is absent
-(plan Open Question 4's posture — a skip that reads as green is the hazard, so the
+whole file skips with an explicit reason when the toolkit cannot be imported (plan Open Question 4's posture — a skip that reads as green is the hazard, so the
 reason is explicit).
 
 `run.py` is loaded by explicit file path under a private module name: the bare name
@@ -15,6 +14,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -41,7 +41,6 @@ def _toolkit_available() -> bool:
         sys.path.insert(0, root)
     try:
         import experiments.record  # noqa: F401
-
         import ml.workflows.classification  # noqa: F401
     except Exception:  # noqa: BLE001 — any import failure means "cannot test", not "crash"
         return False
@@ -75,6 +74,7 @@ def test_dry_run_exits_zero_with_no_data_read(monkeypatch, capsys, tmp_path):
     assert run_mod.main() == 0
 
     summary = json.loads(capsys.readouterr().out)
+    assert summary["beats_baseline"] in (True, False, None)
     assert summary["models"], "dry run produced no model entries"
     names = [m["name"] for m in summary["models"]]
     assert "logistic" in names
@@ -121,3 +121,37 @@ def test_planted_twin_aborts_the_dry_run_path(tmp_path):
     assert "post_outcome_score" in str(exc_info.value)
     # The abort happened before any artifact was written.
     assert not (tmp_path / "report.html").exists()
+
+
+@requires_toolkit
+def test_default_report_spelled_another_way_is_still_protected(monkeypatch, capsys):
+    """SF-001: the guard compared spellings, so a `..` path reached the tracked report."""
+    run_mod = _load_run_module()
+    before = run_mod.DEFAULT_REPORT.read_bytes() if run_mod.DEFAULT_REPORT.exists() else None
+    alias = _POC / "src" / ".." / "docs" / "report.html"
+    # Nothing real is at stake if the guard regresses: the write itself is stubbed.
+    monkeypatch.setattr(run_mod, "write_report", lambda result, path, title: path)
+    monkeypatch.setattr(run_mod, "persist", lambda record, *, dry_run, target: target)
+    monkeypatch.setattr(sys, "argv", ["run.py", "--dry-run", "--report", str(alias)])
+    assert run_mod.main() == 0
+    written = Path(json.loads(capsys.readouterr().out)["report"]).resolve()
+    assert written != run_mod.DEFAULT_REPORT.resolve()
+    after = run_mod.DEFAULT_REPORT.read_bytes() if run_mod.DEFAULT_REPORT.exists() else None
+    assert after == before
+
+
+@requires_toolkit
+def test_script_starts_from_the_command_line(tmp_path):
+    """In-process tests inherit pytest's `pythonpath`; only a subprocess proves the
+    script finds the repo root by itself. Run from outside the repo for that reason."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "ML_PACKAGE_ROOT")}
+    done = subprocess.run(
+        [sys.executable, str(_SRC / "run.py"), "--dry-run", "--report", str(tmp_path / "r.html")],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert (tmp_path / "r.html").exists()

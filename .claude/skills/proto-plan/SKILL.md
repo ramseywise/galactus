@@ -1,6 +1,6 @@
 ---
 name: proto-plan
-description: "Phase 2. Review, iterate, and refine implementation plans. Reads the ## Research section of the active doc in .claude/docs/plans/ and appends the ## Plan section to it. Target-repo aware: pass repo:<name> to run against another workspace repo."
+description: "Phase 2. Writes, reviews, and refines the implementation plan: reads the ## Research section of the active doc in .claude/docs/plans/ and appends the ## Plan section to it. Target-repo aware: pass repo:<name> to run against another workspace repo. Triggers on: '/proto-plan <slug>', 'plan it', 'write the plan', 'plan this out', 'plan review', 'refine the plan steps'."
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash Write
 ---
@@ -59,6 +59,10 @@ The active doc is the `.claude/docs/plans/` file matching the slug, else the mos
 1. Read the active doc's `## Research` section. If no doc exists, create one: `.claude/docs/plans/$DATE-$SLUG.md` (`YYYY-MM-DD`; prefix slug with `lin-<id>-` when a Linear issue exists) with a `Status: PLANNED` line. If task is small/understood/low-risk/familiar, proceed without research.
 2. Run `git status` and `uv run pytest --tb=no -q` for baseline.
 3. Read every file that will be touched before specifying changes.
+4. **Re-measure before you count.** Every count or file name the plan inherits (from the
+   research doc, a roadmap, a ticket) is re-derived with a command now (`grep -c`, `ls`,
+   `git ls-files | wc -l`), and the command and output go in the plan. Where it differs from
+   what was inherited, say so and use the new number (`verification.md` §11).
 
 Append `## Plan` to the active doc. No SESSION.md — the dated filename and `Status:` line are the index.
 
@@ -99,10 +103,19 @@ Explicit list.
 **Test**: `uv run pytest tests/test_file.py::test_name -v`
 **Done when**: [verifiable condition]
 
+### Measured
+Each inherited count or file name, the command that re-measured it, and the result.
+
 ### Test Plan
 ### Risks & Rollback
 ### Open Questions
+### Not verified
+What this plan assumes but nobody has run or checked, one line each. Empty means "nothing",
+not "not looked at".
 ```
+
+The plan doc's header also carries `Describes:` (`current`, `partly (<what differs>)` or
+`historical`), set when the plan is written (see the root `CLAUDE.md`). Hooks ignore it.
 
 ## Review mode
 
@@ -112,6 +125,7 @@ Check the active doc's `## Plan` against its `## Research`:
 3. **Sequencing**: no step assumes something a later step creates
 4. **Scope creep**: no implied requirements missing as steps
 5. **Reuse**: no components rebuilt that already exist
+6. **Measured**: every count and file name has a re-measure command and result beside it (`### Measured`)
 
 Output: `Verdict: [ ] Execute-ready | [ ] Needs iteration — [N] blockers`
 Flag issues as **BLOCKER** / **QUESTION** / **NOTE**.

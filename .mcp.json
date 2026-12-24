@@ -5,10 +5,13 @@
       "args": [
         "run",
         "--directory",
-        "${LIBRARIAN_DIR:-/Users/ramsey-wise/workspace/librarian}",
-        "python",
-        "app/mcp_server/server.py"
-      ]
+        "${LIBRARIAN_DIR:-../librarian}",
+        "librarian",
+        "mcp"
+      ],
+      "env": {
+        "LIBRARIAN_CALLER": "galactus"
+      }
     }
   }
 }

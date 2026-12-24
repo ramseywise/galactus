@@ -1,0 +1,22 @@
+{
+  "build_id": "run-eval-ai-made-up-20261210T100000Z",
+  "headline_metric": "line_f1_permille",
+  "kind": "run_eval",
+  "metric_names": [
+    "line_f1_permille",
+    "scored",
+    "llm_calls"
+  ],
+  "metrics": {
+    "line_f1_permille": 667,
+    "scored": 12
+  },
+  "not_applicable": {
+    "llm_calls": "RUN_OUTPUT_UNREADABLE"
+  },
+  "run": "ai/made-up",
+  "schema": "benchmark-record/4",
+  "source": "live",
+  "source_file": "runs/ai/made-up/reports/one.summary.json",
+  "source_mtime": "2026-12-10T10:00:00+00:00"
+}

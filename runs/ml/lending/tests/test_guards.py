@@ -103,3 +103,28 @@ def test_metric_alarm_passes_at_094():
 def test_metric_alarm_tolerates_missing_scores():
     """A model whose ROC-AUC is None (skipped, refused) must not crash the guard."""
     final_metric_alarm({"logistic": 0.71, "skipped_model": None})
+
+
+# --- guard (b), second pass: missingness (LK-001) ---------------------------------
+
+
+@pytest.mark.parametrize("value", [1.0, "2016-03-01"], ids=["numeric", "non-numeric"])
+def test_column_filled_only_after_the_outcome_trips(value):
+    """Constant where present, so the value pass skips it: only the gaps carry the label."""
+    df = _clean_tiny_frame()
+    df["settlement_field"] = pd.Series([value] * len(df)).where(df["charged_off"] == 1)
+    with pytest.raises(GuardError) as exc_info:
+        single_feature_auc_alarm(df)
+    assert "settlement_field (missingness)" in str(exc_info.value)
+
+
+def test_random_missingness_passes():
+    df = _clean_tiny_frame()
+    df.loc[np.random.default_rng(3).random(len(df)) < 0.3, "noise"] = np.nan
+    single_feature_auc_alarm(df)
+
+
+def test_allowlist_covers_missingness():
+    df = _clean_tiny_frame()
+    df["settlement_field"] = pd.Series([1.0] * len(df)).where(df["charged_off"] == 1)
+    single_feature_auc_alarm(df, allowlist=("settlement_field",))

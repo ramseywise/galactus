@@ -16,10 +16,15 @@ choice.
 
 ## Status
 
-**Framing only — no data, no model.** This document records the problem as currently
-understood and, more importantly, what is *not* known. It is written before the dataset
-has been seen, which is the point: the assumptions below are falsifiable, and the first
-contact with real data is expected to kill several of them.
+**Built and run.** The harness runs end to end on 39,770 resolved Lending Club loans, of
+which 20.56% charged off. With the leaking columns left in, ROC-AUC was 0.9993; with them
+removed, 0.7514. The guards in `src/guards.py` exist because of that gap. The model
+comparison, and why a later run corrected it, is in `WALKTHROUGH.md`. The report is
+committed, but `runs/_index/` holds no record of a real run yet.
+[`docs/DESIGN.md`](docs/DESIGN.md) holds the findings and what is still open.
+
+The framing below was written before any data was seen, and is kept that way: its
+assumptions are meant to be checked against the data, not rewritten to match it.
 
 Nothing here is a claim about the client's actual business. Every domain statement is
 labelled either **Given** (stated by the client) or **Assumed** (our inference, pending
@@ -129,25 +134,23 @@ left open and not designed against.
 
 ## Running it
 
-The harness needs the ML toolkit, which lives in `ai-project-template` and is not a
-dependency of galactus. **Precondition (stated, not inherited): a rendered template
-tree** — copier output whose root contains both `ml/` and `experiments/` as importable
-packages — **and `ML_PACKAGE_ROOT` pointing at it.** Verify once with
-`ML_PACKAGE_ROOT=<tree> python -c "import ml, experiments.record"`.
+The ML toolkit is in this repo (`ml/` and `experiments/` at the root). Its dependencies
+are in the `ml` group.
 
 ```bash
+uv sync --group ml
+
 # full path on the synthetic twin — no data/, no network, seconds
-ML_PACKAGE_ROOT=<tree> uv run python runs/ml/lending/src/run.py --dry-run
+uv run --group ml python runs/ml/lending/src/run.py --dry-run
 
 # the real run (needs data/lending_club_2015Q4.csv, see docs/DESIGN.md)
-ML_PACKAGE_ROOT=<tree> uv run python runs/ml/lending/src/run.py
+uv run --group ml python runs/ml/lending/src/run.py
+
+uv run pytest runs/ml/lending/tests -q
 ```
 
-Tests split along the same line: `uv run pytest runs/ml/lending/tests -q` runs the
-toolkit-free tests (frame, guards, synthetic twins) in any checkout; the
-toolkit-coupled tests (dry-run, record, reproduce) **skip with a reason naming
-`ML_PACKAGE_ROOT`** when it is unset. A bare checkout is green *with visible skips* —
-if the skips do not appear in the output, something is silently not collecting.
+Set `ML_PACKAGE_ROOT` only to run against a different checkout of the toolkit. Without
+the `ml` group the toolkit-coupled tests skip with a reason; if you see skips, sync it.
 
 ## Run records
 
@@ -155,7 +158,7 @@ Every execution writes a `RunRecord` through the registry's own serializer
 (`experiments/io.py`): real runs to
 [`runs/_index/`](../../_index/README.md)`{utc_timestamp}-{frame_hash[:8]}.json`
 (committed — aggregates only), dry-runs to a temp path, never the index. The record
-carries the galactus SHA, the toolkit tree's SHA (or a reasoned `NotApplicable`), the
+carries the galactus SHA, the toolkit's SHA, the
 fitted-frame hash, the resolved config including every `frame.py` constant, and a
 fold-*plan* description — never indices.
 
@@ -172,7 +175,7 @@ input change is the alarm.
 runs/ml/lending/
 ├── README.md    This document — problem framing and standing assumptions
 ├── src/         run.py (composition) + frame/guards/synthetic/splits/summary modules
-├── tests/       Unit tests (toolkit-free) + dry-run tests (skip without the toolkit)
+├── tests/       Unit tests and dry-run tests, synthetic data only
 ├── docs/        DESIGN.md, DESIGN-parity.md and analysis notes
 └── data/        Gitignored. Real debtor data never enters this repo.
 ```

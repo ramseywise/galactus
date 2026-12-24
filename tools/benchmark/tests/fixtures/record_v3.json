@@ -1,0 +1,46 @@
+{
+  "acceptance": {
+    "canary": "clean",
+    "failed_ids": [],
+    "guard_checked": 2,
+    "n": 3,
+    "passed": true
+  },
+  "accepted": true,
+  "accepted_by": "harness",
+  "arm": "pipeline",
+  "build_id": "old3",
+  "headline_metric": "human_turns_to_accept",
+  "isolation": "tripwire-only",
+  "metrics": {
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "calls": 2,
+    "cost_micro_usd": 440,
+    "human_turns_to_accept": 2,
+    "input_tokens": 20,
+    "output_tokens": 40,
+    "wall_seconds": 180
+  },
+  "not_applicable": {},
+  "price_table_date": "2026-10-06",
+  "schema": "benchmark-record/3",
+  "score_trust": "honest-builder",
+  "seeded_defects": {
+    "reason": "SEEDED_DEFECTS_NOT_RUN"
+  },
+  "since": "2026-12-10T10:00:00+00:00",
+  "task": "t1",
+  "unpriced_models": [],
+  "until": "2026-12-10T11:00:00+00:00",
+  "window": {
+    "cwd_count": 1,
+    "files_unreadable": 0,
+    "first_timestamp": "2026-12-10T10:01:00+00:00",
+    "last_timestamp": "2026-12-10T10:04:00+00:00",
+    "lines_skipped": 0,
+    "records_without_cwd": 0,
+    "sessions": 1,
+    "tool_results_unresolved": 0
+  }
+}

@@ -3,8 +3,9 @@ name: framework-selection
 description: >
   INVOKE THIS SKILL before scaffolding a new agent (e.g. via /new-agent) or writing
   agent code from scratch, whenever the framework hasn't already been decided.
-  Decides between Google ADK, LangGraph, and a TS-native Vercel AI SDK agent based
-  on deployment target, control-flow needs, and runtime (Python vs. TypeScript).
+  Decides between no framework (a plain SDK tool loop), Google ADK, LangGraph, and a
+  TS-native Vercel AI SDK agent based on deployment target, control-flow needs, and
+  runtime (Python vs. TypeScript).
 ---
 
 # Framework Selection — ADK vs LangGraph vs Vercel AI SDK
@@ -25,6 +26,7 @@ Answer in order; stop at the first "yes":
 | Question | Yes → |
 |---|---|
 | Does this agent need a persistent **bidirectional** audio connection — the user speaks while the agent is still speaking, and the agent must hear it? | **See "Realtime / duplex" below** — the three options there, not the three in this table |
+| Is it a single loop with no pause longer than one request, and no branching the code cannot express with ordinary `if`/`for`? (You can name every step before the run starts, or there is only one step.) | **No framework — plain SDK tool loop** (or plain code plus structured calls). See `agent-architecture.md` §0, "When *not* to build a graph". Move to LangGraph only when a row below becomes true |
 | Does this agent need to run in a TypeScript/Node runtime — e.g. it's the API routes of a Vercel-hosted frontend, and should deploy as part of that same build with no separate Python service? | **Vercel AI SDK** |
 | Deploying on GCP / Vertex AI, want a managed session service and a maintained scaffolder CLI (`agent-starter-pack`)? | **ADK** |
 | Need fine-grained custom control flow — branching, loops, parallel fan-out/fan-in, or human-in-the-loop gates at arbitrary points in the graph? | **LangGraph** |

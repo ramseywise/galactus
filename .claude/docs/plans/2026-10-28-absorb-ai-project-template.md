@@ -1,7 +1,13 @@
 # Absorb ai-project-template into galactus
 Date: 2026-10-28
-Status: PLANNED
+Status: SUPERSEDED
+Superseded-by: [`2026-10-30-setup-hygiene.md`](2026-10-30-setup-hygiene.md)
 Issue: TBD (open as GAL-<n>; branch `GAL-<n>-absorb-template`)
+Describes: partly (Steps 0-5 are recorded done under Progress and merged in PR #44, GAL-43; Step 6 cutover is partial: ai-project-template deliberately not archived, its issues not moved; Status stays PLANNED because READY/REFINED are /proto-refine's to write and no legal single step reaches the truthful state)
+> **Note 2026-12-17:** `copier.yaml`, `template/` and root `ml/` exist; `git log` shows f738dc7 (cutover) and 81c16f3 (merge of PR #44). Not re-run: `make test_render`, atlas `copier update`.
+
+> **Superseded 2026-12-17: do not execute from here.** Steps 0 to 5 are done (PR #44). Open items were carried to
+> [`2026-10-30-setup-hygiene.md`](2026-10-30-setup-hygiene.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## Goal
 

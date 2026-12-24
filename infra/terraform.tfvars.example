@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Every value below is a placeholder.
+allowed_cidr               = "203.0.113.7/32" # your own address; never 0.0.0.0/0
+visibility_timeout_seconds = 300              # >= timeout_s * (retries + 1) * candidates + 30
+p99_processing_s           = 60               # measured, not guessed
+spend_cap_usd              = 10
+budget_usd                 = 20
+alert_email                = "you@example.invalid"
+bedrock_model_ids          = ["REPLACE-WITH-A-MODEL-ID"] # the one entered in configs/gw-bedrock.json
+assets_manifest_sha256     = "REPLACE-WITH-THE-HASH-PACK-ASSETS-PRINTS"

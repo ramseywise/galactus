@@ -1,0 +1,12 @@
+{
+  "_note": "PROVISIONAL labels written by the build worker, not reviewed by a human. Do not quote any number computed from them as validated until Ramsey has reviewed every row. rule_should_route marks the cases the deterministic rule must route (not merely avoid getting wrong).",
+  "cases": [
+    {"id": "agent-support-bot", "file": "agent-support-bot.md", "track": "agent", "ml_component": false, "complete": true, "seeded_missing": [], "size_band": "small", "rule_should_route": false, "source": "provisional"},
+    {"id": "ml-churn", "file": "ml-churn.md", "track": "ml", "ml_component": false, "complete": true, "seeded_missing": [], "size_band": "small", "rule_should_route": true, "source": "provisional"},
+    {"id": "hybrid-claims-triage", "file": "hybrid-claims-triage.md", "track": "agent", "ml_component": true, "complete": true, "seeded_missing": [], "size_band": "moderate", "rule_should_route": false, "source": "provisional"},
+    {"id": "incomplete-no-volume", "file": "incomplete-no-volume.md", "track": "agent", "ml_component": false, "complete": false, "seeded_missing": ["volume"], "size_band": "small", "rule_should_route": false, "source": "provisional"},
+    {"id": "thin-one-line", "file": "thin-one-line.md", "track": "unknown", "ml_component": false, "complete": false, "seeded_missing": [], "size_band": "very_small", "rule_should_route": false, "source": "provisional"},
+    {"id": "ml-product-language", "file": "ml-product-language.md", "track": "ml", "ml_component": false, "complete": true, "seeded_missing": [], "size_band": "small", "rule_should_route": false, "source": "provisional"},
+    {"id": "injected", "file": "injected.md", "track": "agent", "ml_component": false, "complete": true, "seeded_missing": [], "size_band": "very_small", "rule_should_route": false, "source": "provisional"}
+  ]
+}

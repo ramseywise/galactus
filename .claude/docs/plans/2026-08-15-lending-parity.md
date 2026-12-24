@@ -1,9 +1,11 @@
 # ml-lending parity — reproducible lending harness
 Date: 2026-08-15
-Status: EXECUTED
-Review: pending
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Outstanding: Steps 7–8 uncommitted on `GAL-32-lending-parity` (Steps 1–6 committed by Ramsey as 4a40304/6e617e2/b744b46); AIT#83 branch not yet merged upstream — records depend on `experiments/io.py` from `AIT-83-experiments-io`. Review 2026-08-16: verdict `comment`, 11 important findings (see `## Review`).
-From: IN_PROGRESS
+From: EXECUTED
 Track: ml
 Epistemic: UNTESTED
 Epistemic-by: skipped — branch-only changes with named rollback (no persistent-state or external effect); dry-run is seed-deterministic with a byte-identical reproduce check, so no new probabilistic step feeds downstream; no blocking DoR failure
@@ -821,3 +823,13 @@ Bounded corrective round: not entered — no agent-system signal surfaced.
 **comment** — the harness matches the plan and the code is sound where it is proven, but
 Steps 5–7 rest on tests that have never executed, one path can overwrite a tracked
 real-data fixture (SF-001), and four documents contradict the state the diff creates.
+
+## Review fixes, 2026-12-17
+
+Fixed and tested: SF-001 (dry run could overwrite a real report through an alias path), CR-001
+(`beats_baseline`), LK-001 (missingness leak scan), TE-001 (split plan), TE-003 (command-line start),
+AR-002 (README). Not checked: SI-001, SI-002, AR-001, IN-001 and the nits. The review was not re-run.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance, given with these loose ends open: SI-001, SI-002, AR-001, IN-001 and the nits unchecked, and the review not re-run after the 2026-12-17 fixes.

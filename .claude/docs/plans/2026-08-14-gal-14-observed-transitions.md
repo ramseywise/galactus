@@ -3,12 +3,11 @@
 > A second hook that reads the plan doc *before* the write, so the declared `From:` is
 > checked against the state that was actually there.
 
-Status: PLANNED
-Outstanding: Steps 1-3, 5-7 implemented and green; Step 4 registered but its live
-  probe is deferred (hook not loaded in the executing session — needs a restart).
-  Status stays PLANNED: the doc never cleared /proto-refine, so there is no legal
-  edge to EXECUTED. Advancing it would require the REFINED -> READY -> IN_PROGRESS
-  walk the gate owns.
+Status: COMPLETE
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
+Outstanding: Step 4's live probe. The hook is registered but was not loaded in the session that built it.
 Track: agent
 Issue: #14
 Branch: GAL-14-harden-from-pretooluse
@@ -665,3 +664,7 @@ One flagged for the operator at execute time, not a blocker: Steps 1, 3, 5 and 7
 under `.claude/hooks/`, which is permission-denied to the agent, and Step 4 edits
 `.claude/settings.json`. Each will prompt. An unattended `/proto-execute` run will stall on
 the first of them.
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance; no new review was run. The header said `PLANNED` until then, though the work was built. Accepted with one loose end: the live probe in Step 4 has not been run.

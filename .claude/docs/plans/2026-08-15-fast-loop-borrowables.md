@@ -1,6 +1,7 @@
 # Fast-loop architecture — what to borrow from ai-project-template's genesis/lifecycle design
 Date: 2026-08-15
-Status: RESEARCH
+Status: SUPERSEDED
+Superseded-by: [`2026-08-15-gal-27-band-contract-hitl-gates.md`](2026-08-15-gal-27-band-contract-hitl-gates.md)
 
 Scope note: this is **not** GAL-23. GAL-23 measures the current sequential `proto-*` chain;
 this doc asks what the chain should become. Separated deliberately — the dry-run's value as
@@ -17,6 +18,9 @@ it, so neither hook changes; triggering is **`Workflow` orchestration**, so the 
 payload (`template/.claude/skills/`) and only loads after copier renders a project, which
 galactus never was. Long-term the operator's intent is for galactus to render from
 `ai-project-template`; the short-term vendoring matches how `ml-*` already arrived.
+
+> **Superseded 2026-12-17: do not execute from here.** Research that GAL-27 turns into steps. Open items were carried to
+> [`2026-08-15-gal-27-band-contract-hitl-gates.md`](2026-08-15-gal-27-band-contract-hitl-gates.md), section "Carried in on 2026-12-17". Kept for its reasoning.
 
 ## The target, as stated by the operator (2026-08-15)
 

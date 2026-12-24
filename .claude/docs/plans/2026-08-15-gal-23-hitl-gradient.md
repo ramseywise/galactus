@@ -1,8 +1,10 @@
 # GAL-23 — The HITL gradient: measuring where human involvement stops paying
 Date: 2026-08-15
-Status: EXECUTED
-From: IN_PROGRESS
-Review: pending
+Status: COMPLETE
+From: EXECUTED
+Review: passed
+Completed: 2026-12-17
+Describes: historical (built and accepted; steps not re-compared with the code line by line on 2026-12-17)
 Track: agent
 Issue: #23
 Branch: GAL-23-hitl-gradient
@@ -353,3 +355,7 @@ Carried forward for `/proto-refine` — none block execute:
 ---
 
 **Next step**: `/proto-refine gal-23-hitl-gradient`
+
+## Acceptance, 2026-12-17
+
+Accepted by Ramsey on 2026-12-17: "yes accept all 13 and build the credit part". `Review: passed` rests on that acceptance, given with these loose ends open: L4 moved to gal-27, and no recorded review verdict found.
