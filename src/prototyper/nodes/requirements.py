@@ -111,8 +111,9 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         out["track"] = override
         out["track_source"] = "human"
     ml_component = bool(state.get("ml_component", False))  # D6: sections only; flag set below
-    # An unreadable count cannot rule ML out, so it keeps the ML sections on: the same
-    # direction as a tie (contract 6). Gate 1 shows that count as null, not 0.
+    # An unreadable count cannot rule ML out, so it keeps the ML headings required: the same
+    # direction as a tie (contract 6). Gate 1 shows that count as null, not 0. This sets the
+    # flag only; which spec sections load still follows D6 (`ml_component` from state).
     ml_hits = rule_hits(state, "ml_hits")
     rule_ml = ml_hits is None or ml_hits >= 1
     # A1: the code-side part of the flag is known before the first call, so the model is told

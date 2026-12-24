@@ -177,7 +177,10 @@ def review_design(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
 
         bad_reasons: list[str] = []
         count = 0
-        for data in reply.findings:
+        for item in reply.findings:
+            # Back to the dict the model sent (unset fields stay unset): the validator and
+            # the stored record both work on the reply, not on a defaulted copy of it.
+            data = item.model_dump(mode="json", exclude_unset=True)
             ok, tag, message = _validate_one(data, reporter, design, str(run.root))
             if not ok:
                 bad_reasons.append(f"{tag}: {message}")

@@ -42,6 +42,9 @@ errors=""
 # either misreports or silently disables the safety net.
 # --- Python checks ---
 if [ -n "$changed_py" ]; then
+  # The project's own ruff (the version its lockfile pins) when its venv has one;
+  # `uvx ruff` fetches whatever is latest, which can disagree with CI.
+  if [ -x ".venv/bin/ruff" ]; then ruff_cmd=(.venv/bin/ruff); else ruff_cmd=(uvx ruff); fi
   # Lint (ruff check, no --fix — report only).
   # Branch on EXIT STATUS, not output emptiness: a clean run prints
   # "All checks passed!", which is non-empty and used to block every task that
@@ -52,7 +55,7 @@ if [ -n "$changed_py" ]; then
   # it, a repo that excludes vendored/reference trees (examples/, third_party/)
   # still gets them linted here and blocks on code it does not own.
   set +e
-  lint_output=$(printf '%s\n' "$changed_py" | tr '\n' '\0' | xargs -0 uvx ruff check --no-fix --force-exclude 2>&1)
+  lint_output=$(printf '%s\n' "$changed_py" | tr '\n' '\0' | xargs -0 "${ruff_cmd[@]}" check --no-fix --force-exclude 2>&1)
   lint_status=$?
   set -e
   if [ $lint_status -ne 0 ]; then
@@ -62,7 +65,7 @@ if [ -n "$changed_py" ]; then
   # Format check — same exit-status rule (ruff exits 1 when files need
   # reformatting), so this no longer depends on matching output wording.
   set +e
-  format_output=$(printf '%s\n' "$changed_py" | tr '\n' '\0' | xargs -0 uvx ruff format --check --force-exclude 2>&1)
+  format_output=$(printf '%s\n' "$changed_py" | tr '\n' '\0' | xargs -0 "${ruff_cmd[@]}" format --check --force-exclude 2>&1)
   format_status=$?
   set -e
   if [ $format_status -ne 0 ]; then

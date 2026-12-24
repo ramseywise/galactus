@@ -69,6 +69,8 @@ runs/**/data/*
 # clone-access grant. This note is the carrier for that blocker; do not delete it.
 runs/ml/customer segmentation/*.pdf
 *.csv
+# The benchmark ML task's dataset is synthetic and is the task's input: tracked.
+!tools/benchmark/tasks/ml_planted_leak/data/loans.csv
 *.parquet
 *.xlsx
 

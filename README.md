@@ -110,7 +110,7 @@ files in the run directory. Nothing installs it, runs it, commits it or deploys 
 | The process is killed inside a node | The same. A charge already in `spend.ledger` is counted on resume, even though no checkpoint recorded it |
 | The process is killed while the scaffold is promoted | The next render first puts the previous scaffold back, or clears the leftover copy |
 | The render fails or times out | Exit 3. The previous scaffold, if any, is untouched |
-| A decision carries the token of a gate that is no longer pending | Exit 1 and no state change. The token is optional: a decision sent without one is taken by whichever gate is pending |
+| A decision carries the token of a gate that is no longer pending | Exit 1 and no state change. A decision sent with no token is refused the same way, and the error names the token of the pending gate |
 | A third revise at one gate, or an abort | Exit 4. The run is over |
 | The PRD file is edited or deleted after intake | No effect. A changed snapshot stops the next node that reads it (the three before gate 1) |
 | A run file is a symlink out of the run directory | The write is refused. This covers artifacts, trace, ledger, checkpoints and scaffold |

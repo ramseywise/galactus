@@ -649,7 +649,7 @@ recommendation: "go with all your recs". They are user decisions (shape per
 | # | Decision | Proposed default | Outcome | Reversibility | Notes |
 |---|---|---|---|---|---|
 | L1 | A refusal or a cut-off reply | Charged, raised as a `ModelOutputInvalid` subclass, no repair call | Confirmed | Trivial | The tokens were spent, and a repair call on a refusal spends again for the same answer |
-| L2 | `ReviewerFindings` sent without structured output | Accept for now; type the findings later | Confirmed | Trivial | `findings: list[dict]` has no schema to enforce. Follow-up: #66 |
+| L2 | `ReviewerFindings` sent without structured output | Accept for now; type the findings later | Confirmed | Trivial | `findings: list[dict]` has no schema to enforce. Follow-up: #66  Superseded 2026-12-24 by #66: `findings` is `list[FindingShape]` (`review/models.py`) and goes out as structured output; the cross-field rules stay in the review node |
 | L3 | Retries | SDK retries off; `calls._complete` keeps the one retry budget | Confirmed | Trivial | Two retry layers multiply, and only one of them is metered |
 | L4 | When the CLI spends | `PROTOTYPER_LIVE=1`, a key in the shell and no `--dry-run` | Confirmed | Trivial | `docs/DESIGN.md` D7 still says dry-run only; it is updated after the first live run, not before |
 | L5 | `5ba23a5` in PR #64 | Stays | Confirmed | Trivial | |

@@ -1,9 +1,10 @@
 # ml parity — one execute across fraud, segmentation, and credit sourcing
 Date: 2026-08-18
 Issue: #56
-Status: EXECUTED
-From: IN_PROGRESS
-Review: pending
+Status: COMPLETE
+From: EXECUTED
+Review: passed
+Completed: 2026-12-24
 Track: ml
 Epistemic: NO_CONFLICT
 Epistemic-by: fog
@@ -699,7 +700,7 @@ review outcome and the completion date are Ramsey's to write.
     `data/dataset.csv`, `sep=";"`), and `data/` is absent on this machine.
 - FS6. DROPPED as a build step 2026-12-24 (D2). Credit gates 1a and 1b, and the false-positive / false-negative costs.
   - Blocker 1: no cost ratio exists. Only the direction FN > FP is recorded. `COST_FP` and `COST_FN` stay
-    `None` in `runs/ml/credit/src/run.py:110-111`, and sourcing decision 8 refuses to borrow lending's 4:1.
+    `None` in `runs/ml/credit/src/run.py:111-112`, and sourcing decision 8 refuses to borrow lending's 4:1.
   - Blocker 2: gate 1b (do clients recur, is there time structure) cannot be answered from UCI as it stands.
     It has one row per account, no client id and no date column; 21 rows repeat another row's features with a
     different label. The split stays provisional (`GROUP_COL`/`TIME_COL` are `None`).
@@ -782,7 +783,7 @@ itself); CR-003 (credit record hard-codes "costs withheld"); AR-001 (fraud run c
 `ml-lending/src/run.py:266-283`, which does not exist); AR-002, AR-003, IN-004 (lending and
 fraud docstrings place `ml/` and `experiments/` at the repo root); AR-004 (four run
 scripts share the basename `run`); AR-005 (this plan cites `COST_FP` at lines 106-107;
-they are at 109-110).
+they are at 111-112 as of 2026-12-24).
 
 **Plan fidelity.** Steps 3, 5, 7 and credit FS1 to FS4 match. Step 4 deviates (IN-001,
 IN-003). FS5, FS6, CP1, CP2 dropped and M6 deferred by dated decisions, not counted as

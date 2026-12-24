@@ -208,7 +208,17 @@ class Severity(BaseModel):
 _FINDING_ID_PATTERN = re.compile(r"^[A-Z]{2,}-\d{3,}$")
 
 
-class ReviewFinding(BaseModel):
+class FindingShape(BaseModel):
+    """The fields and types of a finding, with no rule that relates one field to another.
+
+    This is what a model can be held to while it writes: a caller that requests structured
+    output sends this schema. The rules that need two fields at once (the id prefix against
+    the reporter, a question's merge impact) and the id pattern live on `ReviewFinding`, so
+    a breach of one is a tagged per-finding failure in `validate_finding`, not a rejected
+    reply. Every nested object is closed and every field is typed; an open `dict` here would
+    make the schema impossible to enforce.
+    """
+
     id: str
     reporter: Reporter
     category: Category
@@ -226,6 +236,10 @@ class ReviewFinding(BaseModel):
     spec_citation: str | None = None
     # True when the diff did not cause the problem — surgical scope.
     pre_existing: bool = False
+
+
+class ReviewFinding(FindingShape):
+    """A finding that also satisfies the cross-field rules. Same fields as `FindingShape`."""
 
     @field_validator("id")
     @classmethod

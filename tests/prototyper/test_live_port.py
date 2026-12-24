@@ -15,7 +15,7 @@ import anthropic
 import httpx
 import pytest
 from anthropic.types import Message
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from prototyper.calls import structured_call
 from prototyper.meter import Meter, cost_of
@@ -34,7 +34,9 @@ from prototyper.ports import (
     has_open_object,
 )
 from prototyper.schemas import Design, Requirements, ReviewerFindings, TrackDecision
+from prototyper.scripted import reporter_responder
 from prototyper.trace import TRACE_FILE, Tracer, read_events
+from tests.prototyper.conftest import finding
 
 KEY = "sk-ant-test-0000-not-a-real-key"
 ENV = {API_KEY_ENV: KEY}
@@ -376,7 +378,7 @@ def test_the_request_carries_the_priced_model_the_prompt_and_a_closed_schema():
     assert fmt["schema"]["required"] == ["x"]
 
 
-@pytest.mark.parametrize("schema", [TrackDecision, Requirements, Design])
+@pytest.mark.parametrize("schema", [TrackDecision, Requirements, Design, ReviewerFindings])
 def test_closed_node_schemas_are_sent_as_structured_output(schema):
     port, client, _ = live([recorded("{}")])
     port.complete(node="n", system="s", user="u", schema=schema)
@@ -385,10 +387,35 @@ def test_closed_node_schemas_are_sent_as_structured_output(schema):
     assert set(sent["required"]) == set(schema.model_fields)
 
 
-def test_the_open_findings_schema_is_sent_unconstrained_and_still_validated(tmp_path):
-    """Constrained, `findings: list[dict]` would force every finding to `{}`."""
-    finding = {"id": "SAFE-1", "quoted_span": "the design says"}
-    port, client, _ = live([recorded(json.dumps({"findings": [finding]}))])
+def test_findings_are_sent_as_structured_output_with_every_finding_field_closed(tmp_path):
+    """#66: an untyped `dict` item gave the API nothing to enforce, so this one schema went
+    out unconstrained. Typed, it is the same kind of request as `Design`."""
+    item = finding("intent", prefix="IN")
+    port, client, _ = live([recorded(json.dumps({"findings": [item]}))])
     reply = call(port, tmp_path, schema=ReviewerFindings)
+    sent = client.requests[0]["output_config"]["format"]["schema"]
+    shape = sent["$defs"]["FindingShape"]
+    assert sent["properties"]["findings"]["items"] == {"$ref": "#/$defs/FindingShape"}
+    assert shape["additionalProperties"] is False
+    assert {"id", "reporter", "location", "claim", "severity", "quoted_span"} <= set(
+        shape["required"]
+    )
+    assert [f.model_dump(mode="json", exclude_unset=True) for f in reply.findings] == [item]
+
+
+def test_an_open_schema_is_still_sent_unconstrained():
+    class Open(BaseModel):
+        items: list[dict]
+
+    port, client, _ = live([recorded("{}")])
+    port.complete(node="n", system="s", user="u", schema=Open)
     assert client.requests[0]["output_config"] is None
-    assert reply.findings == [finding]
+
+
+def test_a_malformed_finding_is_a_schema_failure_but_a_wrong_prefix_is_not():
+    """The shape goes to the API; the cross-field rules stay with the review node."""
+    with pytest.raises(ValidationError):
+        ReviewerFindings.model_validate({"findings": [{"id": "IN-001", "quoted_span": "x"}]})
+    wrong_prefix = finding("intent", prefix="AR")
+    assert ReviewerFindings.model_validate({"findings": [wrong_prefix]}).findings
+    assert ReviewerFindings.model_validate(reporter_responder("", "")).findings == []

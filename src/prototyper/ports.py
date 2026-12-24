@@ -258,9 +258,10 @@ def has_open_object(json_schema: Any) -> bool:
     """True when the schema has an object that accepts keys it does not name.
 
     Structured output can only promise closed objects: an open one is sent as an object
-    with no properties, so every reply would be forced to `{}`. Such a schema
-    (`ReviewerFindings`, whose items are checked one by one in the review node) goes out
-    unconstrained, and its reply is held to the schema by `structured_call` as before.
+    with no properties, so every reply would be forced to `{}`. Such a schema goes out
+    unconstrained, and its reply is held to the schema by `structured_call` as before. No
+    node schema is open today (`test_live_port.py` asserts it); this is the guard for one
+    that becomes so.
     """
     if isinstance(json_schema, dict):
         if json_schema.get("type") == "object" and (

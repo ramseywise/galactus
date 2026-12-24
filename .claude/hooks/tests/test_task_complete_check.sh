@@ -310,6 +310,16 @@ RUN_SUBDIR=""
 eq "$RC" 2 "exit"; has "$CALLS" "src/a.py" "file linted"; has "$ERR" "LINT ERRORS" "blocked"
 end_case
 
+begin "a project venv's pinned ruff is used instead of uvx"
+new_repo src/a.py
+touch_file src/a.py
+mkdir -p "$REPO/.venv/bin"
+printf '#!/usr/bin/env bash\nprintf "venv-ruff %%s\\n" "$*" >> "%s"\nexit 0\n' "$STUB_LOG" > "$REPO/.venv/bin/ruff"
+chmod +x "$REPO/.venv/bin/ruff"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "venv-ruff check" "venv ruff lints"; hasnt "$CALLS" "uvx" "uvx not used"
+end_case
+
 echo
 echo "passed: $PASSES  failed: $FAILS"
 [ "$FAILS" -eq 0 ]

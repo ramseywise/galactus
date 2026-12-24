@@ -194,3 +194,39 @@ def test_guarded_profile_denies_self_edit_of_hooks_and_settings() -> None:
     for tool in ("Edit", "Write"):
         assert f"{tool}(.claude/settings*.json)" in deny
         assert f"{tool}(.claude/hooks/**)" in deny
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+@pytest.mark.parametrize(
+    ("payload", "rc"),
+    [
+        ({"tool_name": "Write", "tool_input": {"file_path": "evals/runners/x.py"}}, 2),
+        ({"tool_name": "MultiEdit", "tool_input": {"file_path": "evals/runners/x.py"}}, 2),
+        ({"tool_name": "Bash", "tool_input": {"command": "mkdir evals/services"}}, 2),
+        ({"tool_name": "Write", "tool_input": {"file_path": "evals/cases/x.py"}}, 0),
+    ],
+)
+def test_structure_guard_reads_tool_name_from_stdin(tmp_path: Path, payload: dict, rc: int) -> None:
+    """CLAUDE_TOOL_NAME is never set; the guard used to branch on it and so never ran."""
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    (hooks / "structure_guard.sh").write_text(
+        env.from_string((HOOKS / "structure_guard.sh.jinja").read_text()).render(
+            eval_root="evals", eval_allowed_dirs="cases pipelines"
+        )
+    )
+    shutil.copy(REPO_ROOT / ".claude" / "hooks" / "lib.sh", hooks / "lib.sh")
+    result = subprocess.run(
+        ["bash", str(hooks / "structure_guard.sh")],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "CLAUDE_TELEMETRY_DIR": str(tmp_path),
+        },
+    )
+    assert result.returncode == rc, result.stderr

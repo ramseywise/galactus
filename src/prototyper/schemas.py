@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from review.models import FindingShape
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -84,9 +86,13 @@ class Design(_Strict):
 
 class ReviewerFindings(_Strict):
     """Envelope for one reviewer's reply: the port returns objects, never a bare list.
-    Items are validated per finding by review.validate in the review node (A3)."""
 
-    findings: list[dict]
+    Each item is held to the finding's shape here, so the live port can send the schema as
+    structured output. Shape is not validity: the review node still checks every finding
+    with review.validate (A3), because a well-typed finding can carry the wrong id prefix
+    or quote a span the design does not contain."""
+
+    findings: list[FindingShape]
 
 
 class GateDecision(_Strict):
