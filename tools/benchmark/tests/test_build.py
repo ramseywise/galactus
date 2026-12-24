@@ -508,3 +508,50 @@ def test_the_cap_is_the_reserve_written_at_start(env):
     env.start(build_id="b1")
     reserve = next(x for x in env.lines() if x["type"] == "reserve")
     assert reserve["micro_usd"] == CAP and Tty("x").isatty()
+
+
+# ---- the suite a build is scored against, and a build in a directory of its own ------------
+
+
+def test_finish_scores_against_the_suite_named_by_the_marker_task(env):
+    seen = {}
+
+    def scorer(*args, **kw):
+        seen.update(kw)
+        return accepted_scorer()
+
+    env.clock.at(10, 0)
+    assert env.start(task="doc_task", build_id="b1")[0] == 0
+    env.spend(10, 5, 300_000)
+    env.clock.at(10, 30)
+    assert env.end("b1")[0] == 0
+    code, out = env.finish(
+        "b1", "--build-dir", str(env.repo), "--telemetry-dir", str(env.projects), scorer=scorer
+    )
+    assert code == 0, out
+    assert seen == {"suite": "doc_task"}
+
+
+def _second_repo(env) -> str:
+    other = env.repo.parent / "repo2"
+    other.mkdir()
+    subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
+    return str(other.resolve())
+
+
+def test_start_in_another_directory_is_admitted_after_a_build_elsewhere(env):
+    env.build_done("b1")
+    env.clock.at(11, 0)
+    code, out = env.start(build_id="b2", cwd=_second_repo(env))
+    assert code == 0, out
+    assert json.loads(env.marker_bytes())["id"] == "b2"
+
+
+def test_start_elsewhere_still_counts_late_spend_where_the_last_build_ran(env):
+    env.build_done("b1", spend_micro=300_000)
+    assert env.ledger().largest("b1") == CAP
+    env.spend(10, 40, 900_000)  # after `end`, in the first build's directory
+    env.clock.at(11, 0)
+    code, out = env.start(build_id="b2", cwd=_second_repo(env))
+    assert code == 0, out
+    assert env.settles("b1")[-1]["micro_usd"] == 1_200_000

@@ -910,7 +910,17 @@ def cmd_start(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) ->
             )
         until = _now()
         if last is not None:
-            reread_window(state, last["id"], until, args.projects_dir, cwd, only_if_changes=True)
+            # The previous build is re-read in the working directory it ran in, not this
+            # build's: each build may have a directory of its own. The projects directory is
+            # still this command's, so one that differs from the last build's refuses.
+            reread_window(
+                state,
+                last["id"],
+                until,
+                args.projects_dir,
+                last.get("cwd", cwd),
+                only_if_changes=True,
+            )
             ledger = load_ledger(state)
         unmeasured = ledger.unmeasured_ids()
         if unmeasured:
@@ -1049,8 +1059,16 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
         elif args.build_dir:
             run = scorer if scorer is not None else harness.score_build
             try:
+                # The task names its own suite: without it the harness would run every task's
+                # tests against this build and find no canary at the top of the hidden directory.
                 result = run(
-                    args.build_dir, since, until, marker["cwd"], projects_dir, args.telemetry_dir
+                    args.build_dir,
+                    since,
+                    until,
+                    marker["cwd"],
+                    projects_dir,
+                    args.telemetry_dir,
+                    suite=marker["task"],
                 )
                 acceptance = result.as_record()
                 accepted_by = "harness"
