@@ -4,6 +4,8 @@ description: "Translate a product requirement into an agent system spec, then st
 job: design
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Write Edit Bash mcp__librarian__search_wiki mcp__librarian__read_page
+stage: Plan
+family: proto
 ---
 
 You are running a design dry run: producing an agent spec from a requirement, then

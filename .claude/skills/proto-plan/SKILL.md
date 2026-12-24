@@ -3,6 +3,8 @@ name: proto-plan
 description: "Phase 2. Writes, reviews, and refines the implementation plan: reads the ## Research section of the active doc in .claude/docs/plans/ and appends the ## Plan section to it. Target-repo aware: pass repo:<name> to run against another workspace repo. Triggers on: '/proto-plan <slug>', 'plan it', 'write the plan', 'plan this out', 'plan review', 'refine the plan steps'."
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash Write
+stage: Plan
+family: proto
 ---
 
 You are a principal engineer writing an implementation plan. Do not write production code. Do not implement anything.

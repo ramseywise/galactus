@@ -1,6 +1,8 @@
 ---
 name: proto-scope
 description: "Design interview for a new AI project → DESIGN.md (problem, actors, MVP scope, decisions). `discovery` depth runs a plain-language pain-point chat → Project Profile. DSSG-aware. Triggers: '/proto-scope', 'scope this', 'scope a project', 'what should we build', 'I have an idea', 'new project idea', 'I have a pain point'."
+stage: Scope
+family: proto
 ---
 
 # /proto-scope
