@@ -32,14 +32,14 @@
       ".claude/docs/specs/2026-11-08-ledger-assistant.md": {
         "citations": {
           "meets_target": false,
-          "rate": 0.8571428571428571,
-          "resolved": 6,
-          "total": 7,
+          "rate": 0.8888888888888888,
+          "resolved": 8,
+          "total": 9,
           "unresolved": [
             "DESIGN.md"
           ]
         },
-        "components": 9,
+        "components": 12,
         "unsourced_numbers": {
           "count": 32,
           "rate": 0.6808510638297872,
@@ -65,7 +65,7 @@
       {
         "cap": 10000,
         "dimension": null,
-        "est_tokens": 2449,
+        "est_tokens": 3759,
         "ml_component": false,
         "node": "draft_requirements",
         "track": "agent",
@@ -74,7 +74,7 @@
       {
         "cap": 10000,
         "dimension": null,
-        "est_tokens": 4063,
+        "est_tokens": 5373,
         "ml_component": true,
         "node": "draft_requirements",
         "track": "agent",
@@ -83,7 +83,7 @@
       {
         "cap": 10000,
         "dimension": null,
-        "est_tokens": 4063,
+        "est_tokens": 5373,
         "ml_component": false,
         "node": "draft_requirements",
         "track": "ml",
@@ -92,7 +92,7 @@
       {
         "cap": 10000,
         "dimension": null,
-        "est_tokens": 4063,
+        "est_tokens": 5373,
         "ml_component": true,
         "node": "draft_requirements",
         "track": "ml",
@@ -101,7 +101,7 @@
       {
         "cap": 10000,
         "dimension": null,
-        "est_tokens": 1222,
+        "est_tokens": 2311,
         "ml_component": false,
         "node": "draft_requirements",
         "track": "unknown",
@@ -110,7 +110,7 @@
       {
         "cap": 25000,
         "dimension": null,
-        "est_tokens": 7242,
+        "est_tokens": 8520,
         "ml_component": false,
         "node": "draft_design",
         "track": "agent",
@@ -119,7 +119,7 @@
       {
         "cap": 25000,
         "dimension": null,
-        "est_tokens": 8856,
+        "est_tokens": 10134,
         "ml_component": true,
         "node": "draft_design",
         "track": "agent",
@@ -128,7 +128,7 @@
       {
         "cap": 25000,
         "dimension": null,
-        "est_tokens": 7810,
+        "est_tokens": 10134,
         "ml_component": true,
         "node": "draft_design",
         "track": "ml",
@@ -192,7 +192,7 @@
   "gold_labels": "provisional",
   "hashes": {
     "baseline/.claude/docs/specs/2026-11-07-knowledge-graph-run.md": "f4d90a4a08112da058858b797caa0e98aa08376c2d6996e1bf743f301584252e",
-    "baseline/.claude/docs/specs/2026-11-08-ledger-assistant.md": "ec29d87f2c2bc6977b765c13c63dcdb9a189728f06ff5dba6b29861a108f09dd",
+    "baseline/.claude/docs/specs/2026-11-08-ledger-assistant.md": "c7581db7454f72dd363c255e344f5d4bd342587480fd2217e721965f2fdc60c4",
     "gold/agent-support-bot.md": "6003739b87635056761637a6d2e3b5fab49b100228e4a27d4a028b7cb31cd1cd",
     "gold/hybrid-claims-triage.md": "22105ab3306c5727eb8b88533ae1a244ddc46d4a0137ffef99d8e066ff4f24bd",
     "gold/incomplete-no-volume.md": "e8ca79e27cf6695052765c186d18fbd40ecdbd597eab2a7637bed33e33f27676",
@@ -215,9 +215,9 @@
     "prompt_sha256/review_design/agent/False/review-leakage": "473161e3c951f6a780c871fbcacc8b9caa6a83d87d0df179cee87c090d993563",
     "prompt_sha256/review_design/agent/False/review-silent-failure": "473161e3c951f6a780c871fbcacc8b9caa6a83d87d0df179cee87c090d993563",
     "router/.claude/skills/ml-select/SKILL.md#Emit the config": "9be69570da6d2f278215bdf8f9763f7eefaf941a15b1a2334cf2802d981d74d8",
-    "router/.claude/skills/proto-design/SKILL.md#Input": "06ad7cfb7727cd31967333b9b3df2b64146edd1a3431ed55b56a2e93297306a0",
-    "router/.claude/skills/proto-design/SKILL.md#Output format": "06aaee5eda11bb5687afbc0490e8e0e8172dd191bef6e0e038812a8b8e926d98",
-    "router/.claude/skills/proto-design/SKILL.md#Stage 0 \u2014": "678c76b7a433a51045a743c89edc2fe6428972df4249a1197303fbe9f1b4643d",
+    "router/.claude/skills/proto-design/SKILL.md#Input": "b6c418277bda51ec170c518d6f3e3a844eeb0ad68e1968a0edc86a855d5873b9",
+    "router/.claude/skills/proto-design/SKILL.md#Output format": "228fbae5e51808942125bc74b37b0ab2d8431d7ef750fc602ec484064180191f",
+    "router/.claude/skills/proto-design/SKILL.md#Stage 0 \u2014": "2719318318a981daaf2b0f05a0ecc49bfa21447ce5ed1e8556df482370df84e6",
     "router/.claude/skills/proto-design/SKILL.md#Stage 1": "f371b5ce5783f0c0f14c925a09da9d9bab8137b39f536c18e0c94b8c69cce873",
     "router/.claude/skills/proto-design/SKILL.md#Stage 2": "db3b1aab241ca2ed7a2b51ae98b9d9660f0e7fb6b636e4d4403334a527285852",
     "router/.claude/skills/proto-design/SKILL.md#Stage 3": "6ac2e38c17153a47bb0971b2fb7a5da2c6e315ade8ee2f4ca68b448bff8e3aca",

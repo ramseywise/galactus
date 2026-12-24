@@ -6,12 +6,15 @@ write to each other's file.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import structlog
+
+from prototyper.runfs import RunDir, RunWriteError, torn_tail_lead
 
 TRACE_FILE = "trace.jsonl"
 _PER_WRITE_FIELDS = frozenset({"ts"})
@@ -25,9 +28,18 @@ def decision_id(gate: str, gate_revision: int, decision: dict[str, Any]) -> str:
 
 class Tracer:
     def __init__(self, run_dir: Path | str):
-        self.path = Path(run_dir).resolve() / TRACE_FILE
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._fh = open(self.path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        self.path = RunDir(run_dir).path(TRACE_FILE)  # guarded: never through a symlink out
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            # A process killed mid-write leaves half a line. Start a new one, so the first
+            # event of this process is not fused onto the fragment and lost with it.
+            with open(self.path, "a+b") as raw:
+                lead = torn_tail_lead(raw)
+                if lead:
+                    raw.write(lead)
+            self._fh = open(self.path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        except OSError as err:
+            raise RunWriteError(f"cannot write {self.path}: {err.strerror or err}") from err
         self._log = structlog.wrap_logger(
             structlog.WriteLogger(self._fh),
             processors=[
@@ -37,7 +49,12 @@ class Tracer:
         )
 
     def event(self, name: str, **fields: Any) -> None:
-        self._log.msg(name, **fields)
+        try:
+            self._log.msg(name, **fields)
+        except RunWriteError:
+            raise
+        except OSError as err:
+            raise RunWriteError(f"cannot write {self.path}: {err.strerror or err}") from err
 
     def start(self, node: str, **fields: Any) -> None:
         self.event(f"graph.{node}.start", **fields)
@@ -56,7 +73,8 @@ class Tracer:
         return did
 
     def close(self) -> None:
-        self._fh.close()
+        with contextlib.suppress(OSError):  # a flush that fails here was already reported
+            self._fh.close()
 
     def __enter__(self) -> Tracer:
         return self
@@ -66,13 +84,21 @@ class Tracer:
 
 
 def read_events(trace_path: Path | str) -> list[dict[str, Any]]:
+    """Every whole event. A line that is not a JSON object is a write torn by a kill or a
+    full disk: it is skipped, so one lost event never makes the rest unreadable."""
     p = Path(trace_path)
     if not p.exists():
         return []
     events = []
-    for line in p.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            events.append(json.loads(line))
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
     return events
 
 

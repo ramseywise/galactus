@@ -32,8 +32,8 @@ TOOLKIT_SKIP_REASON = (
 def _toolkit_available() -> bool:
     """Gate on whether the imports actually succeed, not on an env var.
 
-    Both `ml/` and `experiments/` are first-party packages tracked at the repo root
-    (git ls-files ml → 36 files; experiments/ → 10 files). ML_PACKAGE_ROOT, when set,
+    Both `ml/` and `experiments/` are first-party packages tracked under
+    `template/_scaffold/{{ py_project_root }}/`. ML_PACKAGE_ROOT, when set,
     adds an additional path — but its absence no longer gates the skip.
     """
     root = os.environ.get("ML_PACKAGE_ROOT")

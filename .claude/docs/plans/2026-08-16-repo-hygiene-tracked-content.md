@@ -696,7 +696,10 @@ still apply wherever that rule eventually lands):
 
 Done: the segmentation README. Still open:
 
-- RH1. Untrack the personal PDF with `git rm --cached` (Ramsey).
+- RH1. Untrack the personal PDF with `git rm --cached` (Ramsey). BUILT 2026-12-24 under the consolidated ML
+  parity plan (FS7), staged and not committed; the file is still on disk. It remains in git history, and a
+  history rewrite is not done (required before any public publication). Marking RH1 done in this plan is
+  Ramsey's call; this note records what happened only.
 - RH2. nbstripout 0.9.1 with `--keep-id`, a one-time rewrite of the credit notebook, and
   `pre-commit install` (Ramsey).
 - RH3. Redact `runs/ml/LTV.ipynb` cells 0, 4 and 79 (strip, redact and keep: already decided).

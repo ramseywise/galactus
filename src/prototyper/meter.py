@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from prototyper.ports import SpendCeilingExceeded, Usage
-from prototyper.prices import UnpricedModel, price_for
+from prototyper.prices import cost_micro_usd, price_for
 
 # spec § Scale: tokens per run (input, output).
 NOMINAL_TOKENS = (70_000, 15_000)
@@ -13,18 +13,21 @@ WORST_TOKENS = (190_000, 40_000)
 
 
 def cost_of(usage: Usage) -> float:
-    """Dollar cost of one call. The price table is consulted first; a call that used no
-    tokens on a model with no price (the scripted port) costs nothing. A paid port that
-    reports zero tokens is rejected by GuardedPort, not priced here."""
-    try:
-        price = price_for(usage.model)
-    except UnpricedModel:
-        if usage.input_tokens == 0 and usage.output_tokens == 0:
-            return 0.0
-        raise
-    return (
-        usage.input_tokens * price.input_per_mtok + usage.output_tokens * price.output_per_mtok
-    ) / 1e6
+    """Dollar cost of one call, from `prices.cost_micro_usd`: all four token counts
+    (input, output, cache write, cache read), rounded up to a whole micro-dollar so a call
+    is never under-counted. A call that used no tokens on a model with no price (the
+    scripted port) costs nothing. A paid port that reports zero tokens is rejected by
+    GuardedPort, not priced here."""
+    micro = cost_micro_usd(
+        usage.model,
+        {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "cache_creation_tokens": usage.cache_creation_tokens,
+            "cache_read_tokens": usage.cache_read_tokens,
+        },
+    )
+    return micro / 1e6
 
 
 class Meter:
@@ -40,7 +43,9 @@ class Meter:
         self.ceiling_usd = ceiling_usd
         self._ledger = ledger
         self._spent = spent
-        self._tripped = spent > ceiling_usd
+        # `not (a <= b)` rather than `a > b`: a NaN on either side trips the meter
+        # instead of disabling it.
+        self._tripped = not (spent <= ceiling_usd)
 
     @property
     def spent(self) -> float:
@@ -55,7 +60,7 @@ class Meter:
         if cost and self._ledger is not None:
             self._ledger(cost)
         self._spent += cost
-        if self._spent > self.ceiling_usd:
+        if not (self._spent <= self.ceiling_usd):
             self._tripped = True
             raise SpendCeilingExceeded(self._spent)
         return cost

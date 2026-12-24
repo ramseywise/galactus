@@ -2,6 +2,8 @@
 name: proto-harden
 description: "Pre-demo hardening of a run dir — seam conformance, runnable demo, service-surface safety, eval falsifiability, doc parity — fixing gaps in-session with tests. Triggers: 'harden this run', 'make it demo-ready', 'harden the demo', 'pre-demo hardening', 'get this ready to demo', '/proto-harden <run-dir>'."
 allowed-tools: Read Grep Glob Bash Edit Write
+stage: Build
+family: proto
 ---
 
 # Prototype hardening

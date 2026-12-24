@@ -2,6 +2,8 @@
 name: proto-build
 description: "Entry point for the proto-* pipeline: drives one work item through BUILD without typing each phase, routing research → plan → refine, then (after Ramsey's go) execute → review → fix, running research/plan/execute/fix in Sonnet proto-worker agents so the main context holds summaries only. Triggers: 'take this to ready', 'plan this properly', 'build this', 'scope and plan', 'execute and review', 'build #12', 'which proto phase next', '/proto-build <slug|plan-path>'."
 allowed-tools: Read Grep Glob Bash Edit Write Agent AskUserQuestion
+stage: Build
+family: proto
 ---
 
 # /proto-build

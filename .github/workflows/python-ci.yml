@@ -5,8 +5,12 @@ name: Python CI
 # Extracted from template/_scaffold/.github/workflows/ci.yml.jinja so the
 # scaffold and the standalone repos share one definition rather than copies.
 #
-# Consumers pin @main today. Once stable, prefer a tag (@v1) so a bad push
-# here cannot break every consumer at once.
+# Consumers pin the tag @v1, not @main, so a bad push here cannot break every
+# consumer at once (generated projects get @v1 from the scaffold's ci.yml.jinja;
+# tests/unit/template/test_ci_workflow_pin.py fails on a branch ref). A change to
+# this file reaches consumers only when v1 is moved to a CI-green commit on purpose:
+#   git tag -f v1 <commit> && git push -f origin v1
+# Move v1 only for compatible changes; an input change that breaks callers gets v2.
 
 on:
   workflow_call:

@@ -67,7 +67,7 @@ later request.
 | Env var | Default | Meaning |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | Provider credential (Secret Manager) |
-| `GALACTUS_API_KEY` | unset = open | Shared-secret `X-API-Key` gate |
+| `GALACTUS_API_KEY` | unset = 503 | Shared-secret `X-API-Key` gate (fails closed) |
 | `GALACTUS_MODEL` | `claude-sonnet-5` | Generation model |
 | `GALACTUS_MAX_REPAIRS` | `3` | Repair-loop budget |
 | `GALACTUS_DB_PATH` | unset = in-memory | SQLite file path |

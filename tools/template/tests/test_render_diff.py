@@ -1,14 +1,20 @@
-"""render_diff: the save/check logic, with the copier render replaced by a stub.
+"""render_diff: the save/check logic with the copier render replaced by a stub, then the
+three functions that touch copier and git (`render_profile`, `render_all`, `tree_meta`).
 
-No test here needs copier; the real renders run under `make render-baseline` and
-`make render-diff`.
+Only the last test needs copier, and it skips without it; the full seven-profile renders
+run under `make render-baseline` and `make render-diff`.
 """
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 import render_diff
+from validate_paths import RENDER_MATRIX, REPO_ROOT
 
 META = "head: abc\ndirty: no\n"
 
@@ -116,3 +122,123 @@ def test_check_fails_when_a_profile_has_no_saved_listing(tmp_path: Path, capsys)
     two = {**one, "typescript-only": one["python-only defaults"]}
     assert render_diff.check(baseline, render=lambda: two) == 1
     assert "no saved listing" in capsys.readouterr().out
+
+
+# --- the functions that run copier and git ---------------------------------------------
+
+
+def _fake_copier(monkeypatch, *, returncode: int = 0, stderr: str = "", files=None) -> list:
+    """Replace `subprocess.run` in render_diff; the fake writes `files` into the destination."""
+    calls: list[SimpleNamespace] = []
+
+    def run(cmd, **kwargs):
+        calls.append(SimpleNamespace(cmd=cmd, kwargs=kwargs))
+        _tree(Path(cmd[-1]), files or {})
+        return SimpleNamespace(returncode=returncode, stdout="", stderr=stderr)
+
+    monkeypatch.setattr(render_diff.subprocess, "run", run)
+    return calls
+
+
+def test_render_profile_renders_head_with_the_profile_flags_and_lists_the_result(
+    monkeypatch, tmp_path: Path
+) -> None:
+    files = {"a.txt": "one\n", "pkg/b.py": "two\n"}
+    calls = _fake_copier(monkeypatch, files=files)
+
+    listing = render_diff.render_profile(["-d", "has_frontend=false"])
+
+    assert listing == render_diff.listing_for_tree(_tree(tmp_path / "same", files))
+    (call,) = calls
+    assert call.cmd[:2] == ["copier", "copy"]
+    assert call.cmd[call.cmd.index("--vcs-ref") + 1] == "HEAD"
+    assert {"--defaults", "--trust", "--overwrite"} <= set(call.cmd)
+    assert call.cmd[-4:-1] == ["-d", "has_frontend=false", "."]
+    assert call.kwargs["cwd"] == REPO_ROOT
+    assert not Path(call.cmd[-1]).exists()  # the temp render is gone once listed
+
+
+def test_render_profile_raises_with_the_end_of_copier_stderr_on_a_failed_render(
+    monkeypatch,
+) -> None:
+    _fake_copier(monkeypatch, returncode=3, stderr="x" * 2000 + "the real reason")
+    with pytest.raises(RuntimeError) as exc:
+        render_diff.render_profile([])
+    message = str(exc.value)
+    assert "copier exited 3" in message and message.endswith("the real reason")
+    assert len(message) < 700  # the tail, not the whole stream
+
+
+def test_render_all_renders_every_matrix_profile_under_its_label(monkeypatch) -> None:
+    seen: list[list[str]] = []
+
+    def profile(flags: list[str]) -> str:
+        seen.append(flags)
+        return f"listing {len(seen)}\n"
+
+    monkeypatch.setattr(render_diff.shutil, "which", lambda _name: "/somewhere/copier")
+    monkeypatch.setattr(render_diff, "render_profile", profile)
+
+    listings = render_diff.render_all()
+
+    assert list(listings) == [combo["label"] for combo in RENDER_MATRIX]
+    assert seen == [combo["flags"] for combo in RENDER_MATRIX]
+    assert len(set(listings.values())) == len(RENDER_MATRIX)  # each label got its own render
+
+
+def test_render_all_names_the_profile_that_failed(monkeypatch) -> None:
+    failing = RENDER_MATRIX[1]
+
+    def profile(flags: list[str]) -> str:
+        if flags == failing["flags"]:
+            raise RuntimeError("copier exited 1: boom")
+        return "ok\n"
+
+    monkeypatch.setattr(render_diff.shutil, "which", lambda _name: "/somewhere/copier")
+    monkeypatch.setattr(render_diff, "render_profile", profile)
+    with pytest.raises(RuntimeError) as exc:
+        render_diff.render_all()
+    assert str(exc.value) == f"[{failing['label']}] copier exited 1: boom"
+
+
+def test_render_all_refuses_without_copier_on_path(monkeypatch) -> None:
+    monkeypatch.setattr(render_diff.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(render_diff, "render_profile", lambda _flags: pytest.fail("rendered"))
+    with pytest.raises(RuntimeError, match="copier is not on PATH"):
+        render_diff.render_all()
+
+
+@pytest.mark.parametrize(("porcelain", "dirty"), [("", "no"), (" M Makefile\n", "yes")])
+def test_tree_meta_records_head_and_whether_the_tree_is_dirty(
+    monkeypatch, porcelain: str, dirty: str
+) -> None:
+    def run(cmd, **kwargs):
+        assert cmd[0] == "git" and kwargs["cwd"] == REPO_ROOT and kwargs["check"] is True
+        out = porcelain if cmd[1] == "status" else "abc123\n"
+        return SimpleNamespace(stdout=out)
+
+    monkeypatch.setattr(render_diff.subprocess, "run", run)
+    assert render_diff.tree_meta() == f"head: abc123\ndirty: {dirty}\n"
+
+
+def test_tree_meta_agrees_with_git_on_this_checkout() -> None:
+    def git(*args: str) -> str:
+        done = subprocess.run(
+            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    dirty = "yes" if git("status", "--porcelain") else "no"
+    assert render_diff.tree_meta() == f"head: {git('rev-parse', 'HEAD')}\ndirty: {dirty}\n"
+
+
+@pytest.mark.skipif(shutil.which("copier") is None, reason="copier is not on PATH")
+def test_render_profile_really_renders_one_profile_and_is_repeatable() -> None:
+    """The one test here that runs copier: the first matrix profile, twice. `make
+    render-diff` compares a render with a saved one, which only means something if two
+    renders of the same commit list the same."""
+    flags = RENDER_MATRIX[0]["flags"]
+    first = render_diff.render_profile(flags)
+    paths = [line.split("\t")[0] for line in first.splitlines()]
+    assert render_diff.ANSWERS_FILE in paths and len(paths) > 10
+    assert render_diff.render_profile(flags) == first

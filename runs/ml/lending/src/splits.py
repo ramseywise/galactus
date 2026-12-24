@@ -9,9 +9,9 @@ from __future__ import annotations
 import logging
 
 import pandas as pd
+from ml.evaluation.splitting import SplitPlan, assert_no_group_leakage, make_splitter
 
 from frame import GROUP_COL, SEED, TARGET
-from ml.evaluation.splitting import SplitPlan, assert_no_group_leakage, make_splitter
 
 logger = logging.getLogger("ml_lending.splits")
 

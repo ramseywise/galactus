@@ -35,24 +35,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .claude/hooks/risky_git_guard.sh",
-            "timeout": 5,
-            "statusMessage": "Blocking risky git commands..."
-          }
-          , {
-            "type": "command",
-            "command": "bash .claude/hooks/branch_guard.sh",
-            "timeout": 5,
-            "statusMessage": "Checking branch naming..."
-          }
-          , {
-            "type": "command",
-            "command": "status=$(echo \"$CLAUDE_TOOL_RESPONSE\" | jq -r '.exitCode // empty' 2>/dev/null); [ -z \"$status\" ] || [ \"$status\" = \"0\" ] && exit 0; mkdir -p .claude && echo \"$CLAUDE_TOOL_INPUT\" | jq -c --arg rc \"$status\" '{ts:(now|todate),cmd:.command,rc:$rc}' >> .claude/friction-log.jsonl 2>/dev/null; exit 0",
+            "command": "in=$(cat); status=$(printf '%s' \"$in\" | jq -r 'if (.tool_response|type) == \"string\" then (try (.tool_response|capture(\"Exit code (?<n>[0-9]+)\").n) catch \"error\") else empty end' 2>/dev/null); [ -z \"$status\" ] || [ \"$status\" = \"0\" ] && exit 0; mkdir -p .claude && printf '%s' \"$in\" | jq -c --arg rc \"$status\" '{ts:(now|todate),cmd:.tool_input.command,rc:$rc}' >> .claude/friction-log.jsonl 2>/dev/null; exit 0",
             "timeout": 5
           }
           {% if enable_macos_notifications %}, {
             "type": "command",
-            "command": "cmd=$(jq -r '.tool_input.command // empty'); echo \"$cmd\" | grep -qE 'pytest' || exit 0; duration=$(echo \"$CLAUDE_TOOL_RESPONSE\" | jq -r '.duration // 0' 2>/dev/null); [ \"${duration:-0}\" -gt 30000 ] 2>/dev/null && osascript -e 'display notification \"Tests finished (>30s)\" with title \"Claude Code\"' 2>/dev/null; exit 0",
+            "command": "in=$(cat); cmd=$(printf '%s' \"$in\" | jq -r '.tool_input.command // empty'); echo \"$cmd\" | grep -qE 'pytest' || exit 0; duration=$(printf '%s' \"$in\" | jq -r '.duration_ms // 0 | floor' 2>/dev/null); [ \"${duration:-0}\" -gt 30000 ] 2>/dev/null && osascript -e 'display notification \"Tests finished (>30s)\" with title \"Claude Code\"' 2>/dev/null; exit 0",
             "timeout": 5
           }{% endif %}
         ]
@@ -113,6 +101,18 @@
         "hooks": [
           {
             "type": "command",
+            "command": "bash .claude/hooks/risky_git_guard.sh",
+            "timeout": 5,
+            "statusMessage": "Blocking risky git commands..."
+          }
+          , {
+            "type": "command",
+            "command": "bash .claude/hooks/branch_guard.sh",
+            "timeout": 5,
+            "statusMessage": "Checking branch naming..."
+          }
+          , {
+            "type": "command",
             "command": "cmd=$(jq -r '.tool_input.command // empty'); echo \"$cmd\" | grep -qE 'git commit' || exit 0; uv run pytest tests/ --tb=short -q 2>&1; rc=$?; [ $rc -eq 0 ] && exit 0; echo 'Tests are failing. Fix them before committing.' >&2; exit 2",
             "timeout": 120,
             "statusMessage": "Running tests before commit..."
@@ -158,9 +158,13 @@
 
   "permissions": {
     "allow": [
-      "Edit(.claude/**)",
-      "Write(.claude/**)",
-      "Bash(uv run *)",
+      "Edit(.claude/specs/**)",
+      "Write(.claude/specs/**)",
+      "Edit(.claude/docs/**)",
+      "Write(.claude/docs/**)",
+      "Bash(uv run pytest *)",
+      "Bash(uv run ruff *)",
+      "Bash(uv run pyright *)",
       "Bash(make *)"
       {% if agent_config_profile == "independent" %},
       "Bash(npm *)",
@@ -182,6 +186,10 @@
       "Write(.env.*)",
       "Write(production.*)"
       {% if agent_config_profile == "guarded" %},
+      "Edit(.claude/settings*.json)",
+      "Write(.claude/settings*.json)",
+      "Edit(.claude/hooks/**)",
+      "Write(.claude/hooks/**)",
       "Bash(curl *)",
       "Bash(wget *)",
       "Bash(ssh *)",

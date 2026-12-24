@@ -26,7 +26,7 @@ DATA HANDLING
     distributional detail derived from real records.
 
 RUNNING IT
-    `ml/` and `experiments/` are first-party packages at the repo root:
+    `ml/` and `experiments/` are first-party packages under `template/_scaffold/`:
 
         uv run python runs/ml/fraud/src/run.py [--dry-run]
 
@@ -58,8 +58,9 @@ DEFAULT_DATA = RUN_ROOT / "data" / "dataset.csv"
 DEFAULT_REPORT = RUN_ROOT / "docs" / "report.html"
 
 # --- toolkit import ---------------------------------------------------------------
-# `ml/`, `experiments/` and `runs/` are packages at the repo root, and `pythonpath` in
-# pyproject.toml is pytest-only, so a plain `python run.py` has to add the root itself.
+# `runs/` is a package at the repo root and `ml/` and `experiments/` sit in the template
+# scaffold; `pythonpath` in pyproject.toml is pytest-only, so a plain `python run.py` has
+# to add both itself.
 # The `remove` puts the root first even when it is already present further down:
 # `runs/ml/` has no __init__.py, so if `runs/` precedes the root it satisfies
 # `import ml` as an empty namespace package.
@@ -67,6 +68,8 @@ _ROOT = Path(__file__).resolve().parents[4]
 if str(_ROOT) in sys.path:
     sys.path.remove(str(_ROOT))
 sys.path.insert(0, str(_ROOT))
+# `ml` and `experiments` live in the template scaffold, not at the repo root.
+sys.path.insert(0, str(_ROOT / "template" / "_scaffold" / "{{ py_project_root }}"))
 # Optional override: run against another checkout of the toolkit.
 _ml_root = os.environ.get("ML_PACKAGE_ROOT")
 if _ml_root:
@@ -75,14 +78,15 @@ if _ml_root:
 try:
     import numpy as np
     import pandas as pd
-
     from ml.evaluation.splitting import make_splitter
     from ml.workflows.classification import run_classification
+
+    from runs._shared.leakage import single_feature_auc_alarm
     from runs._shared.parity import persist, record_destination
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
         f"could not import the ML toolkit ({exc}).\n"
-        "`ml/` and `experiments/` live at the repo root; their libraries are in the `ml`\n"
+        "`ml/` and `experiments/` live under `template/_scaffold/`; their libraries are in the `ml`\n"
         "dependency group. Run `uv sync --group ml`, and unset ML_PACKAGE_ROOT if it\n"
         "points at a tree that is missing either package."
     ) from exc
@@ -108,7 +112,7 @@ DRY_RUN_POSITIVES_PASS = 200  # enough per fold → guard passes
 #: Row identifiers. `uuid` is 800/800 distinct, so `infer_column_types` buckets it as
 #: high-cardinality and `TabularPreprocessor` TARGET-ENCODES it — a per-row key encoded
 #: against 14 positives, i.e. near-perfect memorisation. Same defect class the lending
-#: poc routed around (`ml-lending/src/run.py:266-283`, the "TOOLKIT GAP" docstring —
+#: poc routed around (`runs/ml/lending/src/splits.py`, the "TOOLKIT GAP" docstring —
 #: this is the second real frame the toolkit has created this hazard on). Dropped before
 #: inference.
 IDENTIFIER_COLUMNS = ["uuid"]
@@ -117,7 +121,7 @@ IDENTIFIER_COLUMNS = ["uuid"]
 #: 36 missing) as a numeric feature — `lebanese-blonde/src/features.py:28`. Age is a
 #: protected characteristic in most credit/fraud jurisdictions. Kept raw here to reproduce
 #: the reference, and surfaced in the summary and report so it is a recorded decision
-#: rather than a silent one. Precedent: `ml-lending/src/run.py:154` (zip_code, dropped as
+#: rather than a silent one. Precedent: `runs/ml/lending/src/frame.py` (zip_code, dropped as
 #: a protected-characteristic proxy) — this poc records instead of dropping because the
 #: brief is to reproduce the reference frame, not to fix it.
 AGE_FAIRNESS_NOTE = (
@@ -310,6 +314,11 @@ def main() -> int:
         logger.info("dry-run: synthetic frame %d rows, %d positives", args.n_rows, args.n_positives)
     else:
         df = build_frame(args.data)
+    # Before any fit: a lone column that nearly separates the label is a leak, and a
+    # leak aborts. This is a different outcome from the sufficiency refusal below, which
+    # still exits 0.
+    single_feature_auc_alarm(df.drop(columns=IDENTIFIER_COLUMNS, errors="ignore"), target=TARGET)
+
     split_plan = make_splitter(n_splits=args.n_splits, random_state=SEED)
     y = df[TARGET].to_numpy()
 

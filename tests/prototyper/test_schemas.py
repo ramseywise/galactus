@@ -54,15 +54,24 @@ def test_component_kinds_are_identifiers():
 
 def test_gate_decision_rejects_bad_values():
     with pytest.raises(ValidationError):
-        GateDecision(decision="maybe")
+        GateDecision(token="requirements:0", decision="maybe")
     with pytest.raises(ValidationError):
-        GateDecision(decision="approve", track_override="unknown")
-    assert GateDecision(decision="approve", track_override="ml").track_override == "ml"
+        GateDecision(token="requirements:0", decision="approve", track_override="unknown")
+    assert (
+        GateDecision(token="requirements:0", decision="approve", track_override="ml").track_override
+        == "ml"
+    )
+
+
+def test_gate_decision_requires_a_token():
+    with pytest.raises(ValidationError) as err:
+        GateDecision.model_validate({"decision": "approve"})
+    assert [e["loc"] for e in err.value.errors()] == [("token",)]
 
 
 def test_extra_fields_forbidden():
     with pytest.raises(ValidationError):
-        GateDecision.model_validate({"decison": "approve"})
+        GateDecision.model_validate({"decison": "approve", "token": "requirements:0"})
     with pytest.raises(ValidationError):
         TrackDecision.model_validate({"track": "agent", "evidence": [], "reason": "r", "extra": 1})
     with pytest.raises(ValidationError):

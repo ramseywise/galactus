@@ -8,11 +8,15 @@ or the final summary); the price estimate and the not-run lines go to stderr.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
+import math
 import os
+import sqlite3
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,7 +39,8 @@ from prototyper.ports import (
     AnthropicPort,
     GuardedPort,
     LiveCallBlocked,
-    LiveNotImplemented,
+    LiveCallFailed,
+    LivePortRefused,
     ModelPort,
     SpendCeilingExceeded,
     live_enabled,
@@ -52,6 +57,7 @@ EXIT_PAUSED = 10
 ESTIMATE_MODEL = "claude-sonnet-5-5"
 DEFAULT_CEILING_USD = 5.0
 LIVE_REQUIRED = "live calls require PROTOTYPER_LIVE=1"
+LOCK_FILE = "run.lock"
 STATUS_EXIT = {
     "complete": EXIT_COMPLETE,
     "render_failed": EXIT_RENDER_FAILED,
@@ -75,14 +81,15 @@ def _out(obj: Any) -> None:
 def _build_port(
     dry_run: bool, meter: Meter, script: Mapping[str, Any] | None, env: Mapping[str, str]
 ) -> ModelPort:
-    """The guarded port. Dry run: scripted, never paid. Otherwise the live stub, which is
-    only built when PROTOTYPER_LIVE=1 is in `env`: no caller gets a paid port without it."""
+    """The guarded port. Dry run: scripted, never paid. Otherwise the live port, which is
+    only built when PROTOTYPER_LIVE=1 is in `env`: no caller gets a paid port without it.
+    It calls the model the estimate was priced for, and reads its key from `env` per call."""
     if dry_run:
         scripted = ScriptedModelPort({**default_script(), **(script or {})})
         return GuardedPort(scripted, live=False, meter=meter)
     if not live_enabled(env, dry_run):
         raise LiveCallBlocked(LIVE_REQUIRED)
-    return GuardedPort(AnthropicPort(), live=True, meter=meter)
+    return GuardedPort(AnthropicPort(env, model=ESTIMATE_MODEL), live=True, meter=meter)
 
 
 def _estimate_line() -> str:
@@ -158,6 +165,42 @@ def _guarded_invoke(ctx: NodeContext, fn: Any) -> Any:
             ctx.tracer.close()
 
 
+@contextlib.contextmanager
+def _exclusive(run_dir: Path) -> Iterator[None]:
+    """Hold the run directory for one process, and refuse before any state is touched when
+    that cannot be done: the directory is not writable, or another process holds it.
+
+    The lock is an ``flock`` on ``run.lock``. The file stays behind; the lock itself ends
+    with the process, so a killed run never blocks the next one. Two processes on one run
+    would each replay the pending node and each pay for it.
+    """
+    if not os.access(run_dir, os.W_OK | os.X_OK):
+        raise CliError(f"run directory {run_dir} is not writable; nothing was changed")
+    path = RunDir(run_dir).path(LOCK_FILE)
+    try:
+        fh = open(path, "a")  # noqa: SIM115 - held for the whole command
+    except OSError as err:
+        raise CliError(f"cannot open {path}: {err.strerror}; nothing was changed") from err
+    try:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise CliError(
+                f"another process is running {run_dir} (it holds {LOCK_FILE}); nothing was changed"
+            ) from None
+        except OSError as err:  # a lock that cannot be taken is not a lock that is free
+            raise CliError(f"cannot lock {path}: {err.strerror}; nothing was changed") from err
+        try:
+            yield
+        except sqlite3.Error as err:
+            raise CliError(
+                f"checkpoint database {run_dir / CHECKPOINT_FILE}: {err}; "
+                "the last checkpoint written stands"
+            ) from err
+    finally:
+        fh.close()
+
+
 def cmd_run(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
     prd = Path(args.prd).expanduser()
     try:
@@ -169,10 +212,25 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> in
     slug = make_slug(prd)
     run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(repo_root(), slug, run_id)
     run_dir = run_dir.resolve()
-    if (run_dir / CHECKPOINT_FILE).exists():
-        raise CliError(f"{run_dir} already holds a run; use `resume --run-dir`")
-    run_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as err:
+        raise CliError(f"cannot create run directory {run_dir}: {err.strerror}") from err
+    with _exclusive(run_dir):
+        if (run_dir / CHECKPOINT_FILE).exists():
+            raise CliError(f"{run_dir} already holds a run; use `resume --run-dir`")
+        return _run(args, env, script, prd, run_dir, run_id, slug)
 
+
+def _run(
+    args: argparse.Namespace,
+    env: Mapping[str, str],
+    script: Any,
+    prd: Path,
+    run_dir: Path,
+    run_id: str,
+    slug: str,
+) -> int:
     meter = Meter(args.ceiling_usd, ledger=RunDir(run_dir).record_spend)
     port = _build_port(args.dry_run, meter, script, env)
     ctx = _make_ctx(env, meter, port)
@@ -202,9 +260,24 @@ def _read_decision(args: argparse.Namespace) -> dict[str, Any] | None:
         return None
     try:
         value = json.loads(raw)
+        if isinstance(value, dict) and value.get("token") is None:
+            # Everything but the token is checked here. The missing token is refused in
+            # `cmd_resume`, which knows the pending gate and can print the token to send.
+            checked = GateDecision.model_validate({**value, "token": ""})
+            return checked.model_dump(mode="json", exclude={"token"})
         return GateDecision.model_validate(value).model_dump(mode="json")  # A14
     except (ValueError, ValidationError) as err:
         raise CliError(f"invalid gate decision: {err}") from err
+
+
+def _unsaved_step(snap: Any) -> bool:
+    """A node's writes are stored but the checkpoint after it is not.
+
+    The saver stores a node's writes and the next checkpoint separately. When the second
+    write fails or the process dies between them, the snapshot has nothing in `next` and
+    reads like a finished run, with the finished node still listed as a task.
+    """
+    return any(t.result is not None for t in snap.tasks)
 
 
 def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
@@ -212,7 +285,7 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
     if not (run_dir / CHECKPOINT_FILE).is_file():
         raise CliError(f"no {CHECKPOINT_FILE} in {run_dir}")
     decision = _read_decision(args)  # validated before anything is opened or resumed
-    with open_checkpointer(run_dir) as saver:
+    with _exclusive(run_dir), open_checkpointer(run_dir) as saver:
         ids = run_ids(saver)
         if len(ids) != 1:
             raise CliError(f"expected one run in {run_dir}, found {len(ids)}")
@@ -231,14 +304,42 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
         if pending is not None:
             if decision is None:
                 raise CliError("a gate is pending: pass --decision or --decision-file")
+            expected, sent = pending.get("decision_token"), decision.get("token")
+            if sent is None:
+                raise CliError(
+                    f'the decision has no token: add "token": {json.dumps(expected)} to answer '
+                    "the pending gate; nothing was changed"
+                )
+            if sent != expected:
+                raise CliError(
+                    f"decision token {sent!r} is not for the pending gate (expected "
+                    f"{expected!r}); nothing was changed"
+                )
             _guarded_invoke(ctx, lambda: graph.invoke(Command(resume=decision), config))
-        elif snap.next:
+        elif snap.next or _unsaved_step(snap):
             if decision is not None:
-                raise CliError("no gate is pending; the decision would be ignored")
-            _guarded_invoke(ctx, lambda: graph.invoke(None, config))  # a run killed mid-node
+                raise CliError(
+                    "no gate is pending; the decision would be ignored (resume without one)"
+                )
+            # A run killed mid-node, or one whose node finished and whose checkpoint was not
+            # written: the node's stored writes are applied, it is not run a second time.
+            _guarded_invoke(ctx, lambda: graph.invoke(None, config))
         elif decision is not None:
             raise CliError("the run has finished; the decision would be ignored")
         return _report(graph, config, run_dir, args.dry_run)
+
+
+def _ceiling_usd(text: str) -> float:
+    """A finite, non-negative dollar amount. NaN compares false against every spend,
+    so `--ceiling-usd nan` would never trip the meter; inf and negatives are refused
+    for the same reason (no ceiling, or one already exceeded)."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"must be a finite amount >= 0, got {text!r}")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -247,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--dry-run", action="store_true", help="scripted model, no paid call")
-        sp.add_argument("--ceiling-usd", type=float, default=DEFAULT_CEILING_USD)
+        sp.add_argument("--ceiling-usd", type=_ceiling_usd, default=DEFAULT_CEILING_USD)
 
     run = sub.add_parser("run", help="start a run on a PRD and go to the first gate")
     run.add_argument("prd")
@@ -283,7 +384,7 @@ def main(
     except LiveCallBlocked as err:
         _err(f"error: {err}")
         return EXIT_LIVE_GUARD
-    except (LiveNotImplemented, SpendCeilingExceeded) as err:
+    except (LivePortRefused, LiveCallFailed, SpendCeilingExceeded) as err:
         _err(f"error: {err}")
     except Exception as err:  # noqa: BLE001 - the CLI's contract is an exit code, never a traceback
         _err(f"error: {type(err).__name__}: {err}")

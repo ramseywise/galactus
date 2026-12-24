@@ -12,7 +12,7 @@
 ├── {{ eval_root }}/                 Eval suite ({{ eval_allowed_dirs }})
 {%- endif %}
 {%- if include_mcp_server %}
-├── mcp_servers/{{ mcp_server_slug }}/   MCP server — see mcp_servers/{{ mcp_server_slug }}/app/server.py
+├── mcp/{{ mcp_server_slug }}/   MCP server — see mcp/{{ mcp_server_slug }}/app/server.py
 {%- endif %}
 {%- if has_typescript %}
 ├── {{ ts_source_root }}/            TypeScript/frontend source

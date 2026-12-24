@@ -101,10 +101,15 @@ def world(tmp_path) -> World:
 # ---- the two lists cover the real directories ------------------------------------------------
 
 
-# `runs/` is git-ignored and these three were never force-added, so a checkout from git
-# (CI) does not hold them. Their absence is expected; where they exist they are checked
-# like every other run. Drop a name from here when its run is committed.
-NOT_COMMITTED = {"ai/document-assistant", "ai/order-voice", "ml/best-time-to-call-challenge"}
+# Runs are local until `.gitignore` lists them by name, and these two are not listed, so a
+# checkout from git (CI) does not hold them. Their absence is expected; where they exist
+# they are checked like every other run. Drop a name from here when its run is committed.
+# `ml/customer segmentation` left git in 1daca69 (real customer records, local-only).
+NOT_COMMITTED = {
+    "ai/order-voice",
+    "ml/best-time-to-call-challenge",
+    "ml/customer segmentation",
+}
 
 
 def test_every_real_run_has_exactly_one_of_wrapper_or_gap() -> None:

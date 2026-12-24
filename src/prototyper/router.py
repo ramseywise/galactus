@@ -130,8 +130,9 @@ def select(
             load_section(PROTO_DESIGN, "Stage 3", root=root),
             load_section(PROTO_DESIGN, "Output format", root=root),
         ]
-        if track != "ml":
-            out.append(load_section(AGENT_ARCHITECTURE, "0.", root=root))
+        # Every design loads section 0, ML included: ML designs routinely wrap a call to a
+        # model. This loads text only; ML designs' headings are not checked for agent parts.
+        out.append(load_section(AGENT_ARCHITECTURE, "0.", root=root))
         out += [load_section(AGENT_UNCERTAINTY, h, root=root) for h in ("2.", "3.", "4.")]
         out.append(load_file(LANGGRAPH, root=root))
         out += [durable_question(f"{SPECS}/{n}", root=root) for n in DURABLE_QUESTION_SPECS]

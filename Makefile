@@ -174,7 +174,11 @@ project: check_tools
 	copier copy --vcs-ref HEAD --trust --defaults $$overwrite_flag --data-file "$$answers" $(input_dir) "$$output_dir"
 
 ## Preview resolved copier defaults without rendering any files.
-## Usage: make preview_defaults project_type=rag external_systems="[slack,github]"
+## Usage: make preview_defaults ARGS='project_type=rag'
+##        make preview_defaults ARGS='project_type=rag "external_systems=[slack,github]"'
 ##        make preview_defaults ARGS="--all"
+## Overrides go through ARGS only: make reads a bare key=value as a make variable and
+## would drop it, so that form is refused instead of run with defaults.
 preview_defaults:
-	@python3 tools/template/preview_defaults.py $(filter-out $@,$(MAKECMDGOALS)) $(ARGS)
+	@if [ -n "$(strip $(filter-out ARGS,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(v)))))" ]; then echo "preview_defaults: pass overrides as ARGS='key=value'" >&2; exit 2; fi
+	@uv run python tools/template/preview_defaults.py $(ARGS)

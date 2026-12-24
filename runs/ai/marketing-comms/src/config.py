@@ -40,8 +40,12 @@ class Settings:
     fine for tests and throwaway demos, but uploads and results then die with
     the process, and multiple workers each get a private database."""
     api_key: str | None = None
-    """Shared secret for the HTTP surface (`X-API-Key`). None leaves the API
-    open — acceptable on localhost, never behind a public listener."""
+    """Shared secret for the HTTP surface (`X-API-Key`). None refuses every
+    protected request (503) unless `auth_disabled` is set."""
+    auth_disabled: bool = False
+    """Opt-out for local development (`GALACTUS_AUTH_DISABLED=1`): with no
+    `api_key`, protected routes stay open. Never set it behind a public
+    listener. Ignored when `api_key` is set."""
     max_pdf_pages: int = DEFAULT_MAX_PDF_PAGES
     """Page cap on one ingested PDF. The vision path bills per rendered page,
     so an unbounded upload is an unbounded spend; over the cap the upload is
@@ -100,6 +104,8 @@ class Settings:
             log_level=os.environ.get("GALACTUS_LOG_LEVEL", DEFAULT_LOG_LEVEL).upper(),
             db_path=os.environ.get("GALACTUS_DB_PATH") or None,
             api_key=os.environ.get("GALACTUS_API_KEY") or None,
+            auth_disabled=os.environ.get("GALACTUS_AUTH_DISABLED", "").strip().lower()
+            in {"1", "true", "yes"},
             max_pdf_pages=max_pdf_pages,
             rate_limit_per_minute=rate_limit_per_minute,
             max_concurrent_jobs=max_concurrent_jobs,

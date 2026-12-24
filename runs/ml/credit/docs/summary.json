@@ -1,0 +1,69 @@
+{
+ "frame": {
+  "name": "uci",
+  "source_url": "https://archive.ics.uci.edu/static/public/350/data.csv",
+  "license": "CC BY 4.0",
+  "doi": "10.24432/C55S3H",
+  "citation": "Yeh, I-C. (2009). Default of Credit Card Clients. UCI Machine Learning Repository.",
+  "horizon": "one month",
+  "horizon_source": "UCI variables table, column Y ('default payment next month')"
+ },
+ "n_rows": 29965,
+ "n_positives": 6630,
+ "pr_auc_floor": 0.2213,
+ "n_features": 23,
+ "sampling": "class_weight",
+ "split": {
+  "kind": "stratified",
+  "n_splits": 5,
+  "provisional": true
+ },
+ "open_gates": [
+  "1a: cost ratio not set, so no threshold is reported",
+  "1b: recurrence and time structure not confirmed, so the split is provisional"
+ ],
+ "skipped": {},
+ "models": [
+  {
+   "name": "catboost",
+   "is_baseline": false,
+   "pr_auc": 0.5517425296663737,
+   "roc_auc": 0.7773271915613009,
+   "brier": 0.13518855403294977,
+   "calibration": {
+    "method": "isotonic",
+    "brier_before": 0.13518855403294977,
+    "brier_after": 0.13418972264662168
+   }
+  },
+  {
+   "name": "random_forest",
+   "is_baseline": false,
+   "pr_auc": 0.5360143504824563,
+   "roc_auc": 0.7651377648849257,
+   "brier": 0.1381225642109939,
+   "calibration": {
+    "method": "isotonic",
+    "brier_before": 0.1381225642109939,
+    "brier_after": 0.13619358303800383
+   }
+  },
+  {
+   "name": "logistic",
+   "is_baseline": true,
+   "pr_auc": 0.504259877392945,
+   "roc_auc": 0.7235603371575592,
+   "brier": 0.1448515895807432,
+   "calibration": {
+    "method": "isotonic",
+    "brier_before": 0.1448515895807432,
+    "brier_after": 0.14071568809483567
+   }
+  }
+ ],
+ "verdict": {
+  "baseline": "logistic",
+  "best": "catboost",
+  "beats_baseline": true
+ }
+}

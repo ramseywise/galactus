@@ -137,8 +137,8 @@ for how to raise it via `vercel.json`.
 `POST /chat`{% if include_rag_agent %} (and `rag_agent`'s `POST /api/v1/retrieval`){% endif %} is plain JSON over
 HTTP — callable directly from n8n's HTTP Request node.
 {%- if primary_chat_agent in ["adk_agent", "both"] %} `{{ adk_agent_dir }}`'s gateway
-already supports an optional `X-API-Key` header (`GATEWAY_API_KEY` env var, a
-no-op when unset); the LangGraph FastAPI apps don't have this yet — add the
+requires an `X-API-Key` header (`GATEWAY_API_KEY` env var; with it unset the
+gateway answers 503 unless `AUTH_DISABLED=1` is set for local development); the LangGraph FastAPI apps don't have this yet — add the
 same pattern before exposing one outside a private network.
 {%- else %} None of the FastAPI apps require auth out of the box — add an
 API-key check before exposing one outside a private network.
@@ -240,8 +240,9 @@ route gate (session check, redirects unauthenticated requests to `/login`);
 `{{ py_project_root }}/{{ ai_source_root }}/middleware/auth.py`'s `get_current_user_id` FastAPI
 dependency verifies the same JWT server-side (HS256 or RS256/JWKS,
 auto-detected) and is mounted on every present agent's FastAPI app.
-Local dev needs no live Supabase project — `get_current_user_id` returns a
-fixed `DEV_USER_ID` whenever `SUPABASE_URL` is unset.
+Local dev needs no live Supabase project — with `SUPABASE_URL` unset and
+`AUTH_DISABLED=1` (the local `.env` default), `get_current_user_id` returns a
+fixed `DEV_USER_ID`. Without `AUTH_DISABLED` it answers 503.
 
 Run both sides locally: `make ts-install && make ts-dev` (frontend, port
 3000) and {% if include_rag_agent %}`make rag-up` (backend, port 8011){% else %}`make {{ lgmk }}-up` (backend){% endif %} in separate
@@ -249,7 +250,7 @@ terminals. Deploy split: `vercel.json` builds the frontend for Vercel;
 `railway.toml` starts the backend under uvicorn for Railway. Fill in
 `SUPABASE_URL`/`SUPABASE_ANON_KEY`/`SUPABASE_JWT_SECRET`/`BACKEND_CORS_ORIGINS`
 (backend) and `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY`
-(frontend) from a real Supabase project before first deploy — both sides run
-without them locally, but auth is a no-op (everyone is `DEV_USER_ID`) until
-they're set.
+(frontend) from a real Supabase project before first deploy — the backend
+refuses requests (503) when `SUPABASE_URL` is unset, unless `AUTH_DISABLED=1`,
+which belongs in a local `.env` only.
 {%- endif %}

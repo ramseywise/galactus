@@ -120,8 +120,9 @@ def test_bare_none_seed_still_raises():
 @requires_toolkit
 def test_frame_hash_covers_the_fitted_frame_not_the_source(dry_run_record):
     """Two different fitted frames must not share a hash; the same frame must."""
-    import synthetic
     from experiments.fingerprint import fingerprint_frame
+
+    import synthetic
     from frame import GROUP_COL, SEED, prepare_frame
 
     fitted = prepare_frame(synthetic.clean_frame(SEED)).drop(columns=[GROUP_COL])

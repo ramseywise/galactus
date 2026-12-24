@@ -104,6 +104,7 @@ def render_scaffold(
     """
     repo = Path(repo_root).resolve()
     dest = check_destination(run_dir, destination or run_dir.root / "scaffold.tmp")
+    run_dir.recover_scaffold()  # a promotion killed part-way is settled before this render
     run_dir.remove_stale_tmp()
     if choices is None:
         choices = load_choices(repo)

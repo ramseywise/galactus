@@ -13,9 +13,16 @@ source "$(dirname "$0")/lib.sh" 2>/dev/null || true
 # to drop these is here, before ruff is invoked.
 VENDOR_RE='^(examples|third_party|vendor)/|/(\.venv|venv|node_modules|site-packages)/'
 
-# Get changed files (staged + unstaged vs HEAD), skip deleted files
-changed_py=$(git diff --name-only HEAD 2>/dev/null | grep '\.py$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
-changed_ts=$(git diff --name-only HEAD 2>/dev/null | grep -E '\.(ts|tsx)$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
+# git prints paths relative to the repo root; run from there so they resolve when the
+# session started in a subdirectory (before, every path failed the -f test and the
+# hook logged "pass" having checked nothing).
+top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top"
+
+# Changed files: tracked changes vs HEAD (staged + unstaged) plus untracked files not
+# ignored, so a brand-new module is linted and tested too. Deleted files are skipped.
+all_changed=$( { git diff --name-only HEAD 2>/dev/null; git ls-files -o --exclude-standard 2>/dev/null; } | sort -u || true)
+changed_py=$(printf '%s\n' "$all_changed" | grep '\.py$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
+changed_ts=$(printf '%s\n' "$all_changed" | grep -E '\.(ts|tsx)$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
 
 # No code changes → nothing to check
 if [ -z "$changed_py" ] && [ -z "$changed_ts" ]; then
@@ -93,14 +100,14 @@ fi
 #   0 → pass.  5 → no tests collected: not a failure, but logged, since zero tests
 #   reads exactly like passing.  Anything else blocks, with the status shown.
 #
-# Time budget: all test runs together get TASK_CHECK_TEST_BUDGET seconds (default 180).
+# Time budget: all test runs together get TASK_CHECK_TEST_BUDGET seconds (default 300).
 # A Stop hook that runs a ten-minute suite on every turn gets switched off, which
 # verifies nothing. A suite that is cut off, or never started because the budget was
 # spent, is NOT VERIFIED, which is neither a pass nor a failure: it blocks once, so
 # the turn has to say which suites went unverified, and is let through on the retry
 # (`stop_hook_active`), because blocking on it again would never end. Real failures
 # block every time.
-TEST_BUDGET="${TASK_CHECK_TEST_BUDGET:-180}"
+TEST_BUDGET="${TASK_CHECK_TEST_BUDGET:-300}"
 unverified=""
 
 # run_with_budget <seconds> <outfile> <cmd...>: status of cmd, or 124 when cut off.
@@ -129,7 +136,21 @@ if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject
     [ -n "$f" ] || continue
     d=$(dirname "$f")
     while :; do
-      if [ -d "$d/tests" ]; then
+      # An unrendered template path (a `{{ ... }}` segment) holds the generated project's
+      # test tree. Most of it imports packages that exist only after rendering and cannot
+      # run in place, so the whole `tests/` dir is never picked. The exception is a
+      # package with no template variables of its own: for a file in `<pkg>/` or in
+      # `tests/unit/<pkg>/`, run `tests/unit/<pkg>` when it exists (this is how the
+      # template's `ml` and `experiments` tests run). Otherwise keep walking up.
+      if [ -d "$d/tests" ] && [[ "$d" == *'{{'* ]]; then
+        rest=${f#"$d"/}
+        rest=${rest#tests/unit/}
+        pkg=${rest%%/*}
+        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ -d "$d/tests/unit/$pkg" ]; then
+          test_dirs="${test_dirs}${d}/tests/unit/${pkg}"$'\n'
+          break
+        fi
+      elif [ -d "$d/tests" ]; then
         test_dirs="${test_dirs}${d}/tests"$'\n'
         break
       fi

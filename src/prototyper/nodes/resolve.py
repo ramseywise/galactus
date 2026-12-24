@@ -8,7 +8,7 @@ from prototyper import router
 from prototyper.calls import structured_call, wrap_prd
 from prototyper.nodes import NodeContext, build_system, read_prd, trace_context
 from prototyper.schemas import TrackDecision
-from prototyper.state import GraphState
+from prototyper.state import GraphState, rule_hits
 
 MIN_EVIDENCE_WORDS = 4  # A2
 
@@ -17,13 +17,23 @@ def _norm(text: str) -> str:
     return " ".join(text.split())
 
 
-def check_decision(decision: TrackDecision, prd: str, ml_hits: int) -> tuple[str, list[str], str]:
+def check_decision(
+    decision: TrackDecision, prd: str, ml_hits: int | None
+) -> tuple[str, list[str], str]:
     """(track, evidence kept, reason). Code decides whether the model's answer stands.
 
     Downgrades to ``unknown``: no evidence, a quote under four words, a quote that is not a
     substring of the PRD, or an ``agent`` answer when the rule saw an ML signal (the expensive
     direction to get wrong, agent-uncertainty.md section 3). ``ml`` is never blocked on that
-    ground: the cheap direction.
+    ground: the cheap direction. ``ml_hits`` of ``None`` means the rule's count could not be
+    read; ``agent`` is refused then too, because a check that cannot run must not wave the
+    expensive answer through (CLAUDE.md contract 6).
+
+    Limit, by decision 2026-12-24 (D3 in
+    ``.claude/docs/decisions/2026-12-24-track-routing-mixed-prd.md``): this proves the quotes
+    exist and are long enough, not that they support the answer. A real quote about a fitted
+    model can back ``agent`` when the rule saw no ML hit. Gate 1 shows ``track.evidence`` and
+    ``other_track_signal`` to a person, who is the support check.
     """
     if decision.track == "unknown":
         return "unknown", [], decision.reason
@@ -35,6 +45,8 @@ def check_decision(decision: TrackDecision, prd: str, ml_hits: int) -> tuple[str
     haystack = _norm(prd)
     if any(q not in haystack for q in quotes):
         return "unknown", [], "evidence not in PRD"
+    if decision.track == "agent" and ml_hits is None:
+        return "unknown", [], "rule signals missing, agent cannot be confirmed"
     if decision.track == "agent" and ml_hits >= 1:
         return "unknown", [], "rule saw an ML signal and the model said agent"
     return decision.track, quotes, decision.reason
@@ -56,9 +68,11 @@ def resolve_track(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         tracer=tracer,
     )
     assert isinstance(decision, TrackDecision)
-    ml_hits = int((state.get("track_signals") or {}).get("ml_hits", 0))
-    track, evidence, reason = check_decision(decision, prd, ml_hits)
+    track, evidence, reason = check_decision(decision, prd, rule_hits(state, "ml_hits"))
+    refusal: str | None = None
     if track != decision.track:
+        # code-written text only: the model's own `reason` stays in the trace
+        refusal = f"model answered {decision.track}; refused: {reason}"
         tracer.event(
             "abstention",
             node="resolve_track",
@@ -71,5 +85,6 @@ def resolve_track(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         "track": track,
         "track_source": "model",  # kept as "model" even when downgraded to unknown
         "track_evidence": evidence,
+        "track_refusal": refusal,  # None when the model's answer stood or was itself unknown
         "spent_usd": ctx.meter.spent,
     }

@@ -230,7 +230,7 @@ entries:
     run_path: "runs/ai/order-voice/src/order_voice/core/config.py"
     capability: "settings"
     template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja"
-    note: "Constants, path layout and generator settings in one module with no environment reading and no credential; the template settings class holds env-backed model and timeout fields. (The template ML config.py is a symlink out of template/, so the path rules rule it out.)"
+    note: "Constants, path layout and generator settings in one module with no environment reading and no credential; the template settings class holds env-backed model and timeout fields. (The template ML config.py is a real file under template/ since 2026-12-24; it was not considered as a twin here, because until then it was a symlink out of template/ and the path rules ruled it out.)"
   - run: order-voice
     run_path: "runs/ai/order-voice/src/order_voice/core/erp.py"
     twin: none

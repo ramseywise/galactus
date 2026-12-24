@@ -58,6 +58,6 @@ Review can be slow. If a week passes with no reply, comment on the pull request.
 Contributions are accepted under the MIT licence. Read [LICENSING.md](LICENSING.md) before
 adding anything you did not write.
 
-## Conduct and security
+## Security
 
-See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md).
+See [SECURITY.md](SECURITY.md).

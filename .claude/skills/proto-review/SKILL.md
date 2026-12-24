@@ -3,6 +3,8 @@ name: proto-review
 description: "Phase 4 review — plan fidelity + multi-reporter code review + DoD assessment + merge verdict. Run BEFORE committing (pre-commit quality gate) so fixes avoid amend/fixup commits. Also usable for PR reviews. Triggers: 'review PR #42', '/proto-review', '/proto-review my-feature', 'check the PR', 'review the diff', 'code-pr 42'."
 skills: [review-shared]
 allowed-tools: Read Grep Glob Bash Agent mcp__librarian__read_page
+stage: Review
+family: proto
 ---
 
 Review implementation against plan (if one exists) AND review code quality via

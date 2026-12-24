@@ -19,6 +19,7 @@ class GraphState(TypedDict, total=False):
     track_source: str | None
     track_signals: dict[str, Any]
     track_evidence: list[str]
+    track_refusal: str | None  # why code refused the model's track answer; shown at gate 1
     requirements_path: str
     open_questions: list[dict[str, Any]]
     ml_component: bool
@@ -37,6 +38,7 @@ class GraphState(TypedDict, total=False):
     run_id: str
     slug: str
     requirements_track: str
+    requirements_revision: int  # requirements drafts replaced so far; numbers the rev copies
     gate1_revisions: int
     gate2_revisions: int
     loop_end_reason: str | None
@@ -70,7 +72,7 @@ WRITERS: dict[str, tuple[str, ...]] = {
         "course_grounding",
     ),
     "route_track": ("track", "track_source", "track_signals"),
-    "resolve_track": ("track", "track_source", "track_evidence", "spent_usd"),
+    "resolve_track": ("track", "track_source", "track_evidence", "track_refusal", "spent_usd"),
     # `track` and `track_source` only when a gate-1 `track_override` is applied (Step 15).
     "draft_requirements": (
         "track",
@@ -79,6 +81,7 @@ WRITERS: dict[str, tuple[str, ...]] = {
         "open_questions",
         "ml_component",
         "requirements_track",
+        "requirements_revision",
         "spent_usd",
     ),
     "requirements_gate": ("gate1", "gate1_revisions", "gate1_error", "status"),
@@ -107,3 +110,14 @@ WRITERS: dict[str, tuple[str, ...]] = {
         "status",
     ),
 }
+
+
+def rule_hits(state: GraphState, key: str) -> int | None:
+    """One of the rule's hit counts (``ml_hits``, ``agent_hits``), or None when unreadable.
+
+    The single reader of ``track_signals`` counts. None means ``route_track`` left no integer
+    to read, which is not the same as a count of zero: each caller says what it does then.
+    """
+    signals = state.get("track_signals")
+    hits = signals.get(key) if isinstance(signals, dict) else None
+    return hits if isinstance(hits, int) and not isinstance(hits, bool) else None

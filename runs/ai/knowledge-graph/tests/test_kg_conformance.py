@@ -5,11 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from experiments.io import read_record
+from experiments.record import NotApplicable
 from kg_fakes import ScriptedProposer, ScriptedSeat
 from test_kg_build import CAL, Env, good_proposer
 
-from experiments.io import read_record
-from experiments.record import NotApplicable
 from kg.build import load_report
 from kg.conformance import RUN_KIND, record_from_report, write_conformance
 

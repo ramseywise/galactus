@@ -51,8 +51,8 @@ try:
     )
     # Applied to the POST routes below. Without this the split-service backend
     # accepts unauthenticated calls and middleware/auth.py ships as
-    # documentation nothing executes (AIT-51). Degrades to DEV_USER_ID when
-    # Supabase is unconfigured, so local dev needs no token.
+    # documentation nothing executes (AIT-51). With Supabase unconfigured it
+    # answers 503, or serves DEV_USER_ID when AUTH_DISABLED=1 (local dev).
     chat_auth: list = [Depends(get_current_user_id)]
 except ImportError:
     # frontend_backend_topology != split_service — middleware/ wasn't scaffolded
@@ -79,7 +79,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
 @app.post("/api/v1/retrieval", response_model=RetrievalResponse, dependencies=chat_auth)
 async def retrieval(request: RetrievalRequest) -> RetrievalResponse:
     """Retrieval only — no answer synthesis. This is the endpoint the project's
-    MCP server (mcp_servers/<slug>) search tool calls into — see
+    MCP server (mcp/<slug>) search tool calls into — see
     .claude/skills/mcp-builder/SKILL.md's "Consuming your server" section for
     the client side of this same integration."""
     result = retrieve_node({"message": request.query})

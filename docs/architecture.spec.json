@@ -6,7 +6,7 @@
   "meta": [
     [
       "Built",
-      "FRAME, BUILD, REVIEW and CROSS skills; five agents; the review engine; the template; nine runs"
+      "FRAME, BUILD, REVIEW and CROSS skills; seven agents; the review engine; the template; nine runs"
     ],
     [
       "Built, not wired",
@@ -826,7 +826,7 @@
           "title": "Who may do what",
           "tag": "TRUST",
           "toc": "One row per principal, the model included",
-          "claim": "Six principals. Only the engineer can commit, push or move a plan to `READY`; the agents that judge cannot edit.",
+          "claim": "Seven principals. Only the engineer can commit, push or move a plan to `READY`; the agents that judge cannot edit.",
           "tables": [
             {
               "head": [
@@ -864,6 +864,13 @@
                   "The files they are given",
                   "Nothing: no `Edit` or `Write` tool",
                   "A finding that the engine may reject"
+                ],
+                [
+                  "`design-claims`, `design-reader` (sonnet)",
+                  "Claim verdicts, or the questions a page leaves open",
+                  "The files they are given",
+                  "Nothing: no `Edit` or `Write` tool",
+                  "A report the session may act on"
                 ],
                 [
                   "`research-scout` (haiku)",
@@ -949,8 +956,8 @@
                   "Stated in `CLAUDE.md`; nothing detects it"
                 ],
                 [
-                  "A guard hook is not registered",
-                  "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are files in `.claude/hooks/` that the repo's `settings.json` does not name. On a clone they do nothing",
+                  "A guard hook is bypassed",
+                  "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are registered since 2026-12-24, but they match command or content text: `bash -c`, a script, or a reworded command gets past them",
                   "[q3](#q3)"
                 ],
                 [
@@ -1576,7 +1583,7 @@
             ]
           },
           "finding": "It stops where the skills pipeline starts: it renders a scaffold and writes no implementation code.",
-          "caption": "Not drawn: `resolve_track` returns to `draft_requirements`; either gate can send the work back one node or end the run. Exit codes: 0 complete, 10 paused at a gate, 3 render failed, 4 abandoned, 2 the live guard refused.",
+          "caption": "Not drawn: `resolve_track` returns to `draft_requirements`; either gate can send the work back one node or end the run. Exit codes: 0 complete, 1 error, 2 the live guard refused, 3 render failed, 4 abandoned, 10 paused at a gate.",
           "tables": [
             {
               "head": [
@@ -1742,7 +1749,7 @@
                 [
                   "Tree",
                   "`template/`",
-                  "Jinja files, `_scaffold/`, `llm_kit/`, `mcp_servers/`, lifecycle docs",
+                  "Jinja files, `_scaffold/`, `llm/`, `mcp/`, lifecycle docs",
                   "@built"
                 ],
                 [
@@ -1773,7 +1780,7 @@
           "title": "Enforcement",
           "tag": "C3",
           "toc": "Each hook, the event it answers and whether the repo registers it",
-          "claim": "Seven hooks are registered in the repo's settings and three guards are not. Two of the ten have tests.",
+          "claim": "Eleven hooks are registered in the repo's settings and 0 guards are not: the three guards were registered on 2026-12-24. Four of the eleven have tests.",
           "tables": [
             {
               "head": [
@@ -1834,25 +1841,32 @@
                   "@built"
                 ],
                 [
+                  "`hidden_tests_guard.sh`",
+                  "PreToolUse, Bash, Read, Grep or Glob",
+                  "A tripwire and audit log for the benchmark's hidden test directory; does nothing unless `GALACTUS_BENCH_HIDDEN` is set. It fails open on a hook fault, by a recorded decision",
+                  "Yes",
+                  "@built"
+                ],
+                [
                   "`pip_guard.sh`",
-                  "",
+                  "PreToolUse, Bash",
                   "Blocks `pip install`",
-                  "No",
-                  "@partial:q3 file exists, not registered here"
+                  "Yes",
+                  "@built"
                 ],
                 [
                   "`secrets_scan.sh`",
-                  "",
+                  "PreToolUse, Write, Edit or MultiEdit",
                   "Scans a write for secrets",
-                  "No",
-                  "@partial:q3 file exists, not registered here"
+                  "Yes",
+                  "@built"
                 ],
                 [
                   "`destructive_cmd_guard.sh`",
-                  "",
+                  "PreToolUse, Bash",
                   "Blocks destructive shell commands",
-                  "No",
-                  "@partial:q3 file exists, not registered here"
+                  "Yes",
+                  "@built"
                 ]
               ]
             }
@@ -1875,23 +1889,24 @@
           "title": "Code map",
           "tag": "C4 · COMPUTED",
           "toc": "The two agent packages file by file, the rest by directory",
-          "claim": "Python lives in five places at the top level, and no test holds an import rule between them.",
+          "claim": "Python lives in four places at the top level, and no test holds an import rule between them.",
           "prose": [
-            "This table is computed from the source when the page is rendered. The prototyper and the review engine are read file by file; `experiments/`, `ml/` and `tools/` are counted by directory. Runs are not on this plate: each run has its own page under its `docs/`.",
+            "This table is computed from the source when the page is rendered. The prototyper and the review engine are read file by file; `experiments/`, `ml/` and `tools/` are counted by directory; `experiments/` and `ml/` live under `template/_scaffold/` and are counted there. Runs are not on this plate: each run has its own page under its `docs/`.",
             "Import rule: not enforced. By convention `review/` imports nothing else in the repo, `src/prototyper/` may import `review/`, and runs may import `ml/`, `experiments/` and `runs/_shared/`. The layer column shows what the code does today."
           ],
           "inventory": {
             "src": [
               "../src/prototyper",
               "../review",
-              "../experiments",
-              "../ml",
+              "../template/_scaffold/{{ py_project_root }}/experiments",
+              "../template/_scaffold/{{ py_project_root }}/ml",
               "../tools"
             ],
             "tests": [
               "../tests",
               "../review/tests",
-              "../experiments/tests"
+              "../template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
+              "../template/_scaffold/{{ py_project_root }}/tests/unit/ml"
             ],
             "mode": "both",
             "include": [
@@ -1900,8 +1915,7 @@
             ],
             "rollup": 1,
             "rollup_purpose": {
-              "experiments": "Run record shape, provenance, fingerprint; writes `runs/_index/`",
-              "ml": "Shared ML toolkit: ingest, features, clustering, comparison, evaluation, monitoring, API",
+              "template": "The ML toolkit and the experiments library (run record, provenance, fingerprint). The files live only in the template scaffold",
               "tools": "Template validation scripts used by `make` and CI",
               "src": "The LangGraph prototyper",
               "review": "The deterministic review engine"
@@ -2053,7 +2067,7 @@
                   "id": "q8",
                   "cells": [
                     "P8",
-                    "Nothing shows that what galactus builds is correct. The one eval (`evals/prototyping`, 2026-11-04) scores plan documents, on eight cases, with judges marked experimental",
+                    "Nothing shows that what galactus builds is correct. The one eval (`evals/proto-research`, 2026-11-04) scores plan documents, on eight cases, with judges marked experimental",
                     "A benchmark of 10 to 15 specs. Each has acceptance tests the builder never sees and defects seeded for the reviewers. Every run records model calls, tokens, cost, time and human interventions, and an unaided session builds the same specs. It reports acceptance pass rate, defects that escaped review, interventions, and cost and time per accepted build; the seeded defects also compare all reporters, one reporter and a human sample",
                     "The largest item here: the tasks and hidden tests have to be written, and both arms spend on models. Needs a plan doc and the engineer's goal",
                     "@gap"
@@ -2084,9 +2098,9 @@
                   "cells": [
                     "P3",
                     "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are not named in the repo's `settings.json`; `CLAUDE.md` says `pip_guard` enforces the uv rule",
-                    "Register the three in `.claude/settings.json`, with a test each",
+                    "Done 2026-12-24: the three are registered in `.claude/settings.json` (PreToolUse), and `.claude/hooks/tests/test_guard_hooks.sh` holds a block and an allow case for each plus a registration check",
                     "Small; a false block on a legitimate command is the risk",
-                    "@gap"
+                    "@built"
                   ]
                 },
                 {
@@ -2134,7 +2148,7 @@
                   "cells": [
                     "P2",
                     "The prototyper has run with scripted answers only",
-                    "One priced live run on the gold PRDs, scored against `evals/prototyper/labels.json`",
+                    "One priced live run on the gold PRDs, scored against `evals/prototyper/gold/labels.json`",
                     "Model spend, estimated by `meter.py` before the run; needs approval",
                     "@planned"
                   ]
@@ -2380,7 +2394,7 @@
                   "Dry-run baseline only"
                 ],
                 [
-                  "Plan quality (`evals/prototyping`, 2026-11-04)",
+                  "Plan quality (`evals/proto-research`, 2026-11-04)",
                   "Not set",
                   "8 cases, experimental judges: 235 of 282 claims supported (83.3%), 42 ungradable; 287 of 449 numbers unsourced (63.9%); 2.0 extra components per case"
                 ]

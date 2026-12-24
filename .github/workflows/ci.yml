@@ -2,7 +2,8 @@ name: CI
 
 # galactus's own checks. The render matrix (every copier profile rendered,
 # linted and tested) lives in test-render.yml; this workflow covers what that
-# one does not: the repo's own suite (runs/, review/, experiments/, ml/), the
+# one does not: the repo's own suite (runs/, review/, and the template's ml/ and
+# experiments/ toolkit, imported in place), the
 # template's static path checks, and lint of the scaffold as rendered.
 
 on:
@@ -25,11 +26,13 @@ jobs:
           enable-cache: true
           python-version: "3.12"
       # default-groups in pyproject.toml pulls dev + ml; without ml the
-      # tests/unit/ml suite fails at collection.
+      # template's tests/unit/ml suite fails at collection.
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+      # The shell hook suites under .claude/hooks/tests (need bash + jq; ubuntu-latest has both).
+      - run: make test-hooks
 
   template:
     runs-on: ubuntu-latest
@@ -48,6 +51,9 @@ jobs:
       # Renders the defaults and ml profiles and runs each render's own
       # `make lint-check` — the only lint the Jinja scaffold gets before push.
       - run: make lint-render
+      # Layering renders into a pre-populated repo must leave its own mcp/, llm/,
+      # .agents/ and .claude/ paths intact (slow, so excluded from the plain run).
+      - run: UV_NO_SYNC=1 uv run pytest tools/template/tests/test_layering_preserves_host.py -m slow -q
       # Shared dep versions vs versions.toml, plus stale Claude model IDs in
       # template/ and .claude/. Consumers outside this repo are skipped in CI.
       - run: bash tools/template/check-versions.sh

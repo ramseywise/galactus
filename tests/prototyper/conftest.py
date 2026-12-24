@@ -45,6 +45,13 @@ for name in ("README.md", "pyproject.toml", "src/app.py"):
 """
 
 
+@pytest.fixture(autouse=True)
+def _no_live_credentials(monkeypatch):
+    """No test in this directory sees a real key or the live flag, whatever the shell holds."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("PROTOTYPER_LIVE", raising=False)
+
+
 class FakeCopier:
     def __init__(self, root: Path):
         self.script = root / "fake_copier.py"

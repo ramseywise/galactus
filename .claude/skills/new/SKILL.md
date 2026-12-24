@@ -128,7 +128,7 @@ first, implementation only where Phase 1 makes it relevant.
    (free text, one sentence).
 2. **What type of project?** → `project_type` (`chat_app`/`agent`/`workflow`/`rag`/
    `mcp_server`/`ai_backend`/`eval_suite`/`prototype`/`existing_repo` — the last
-   one is layering-only mode: `.claude/` + `mcp_servers/` if
+   one is layering-only mode: `.claude/` + `mcp/` if
    they want, nothing else touched). This is the derivation root — 54 vars key off it.
 3. **Who uses it?** → `primary_users` (`internal`/`customers`/`developers`/`public_api`).
    Seeds data sensitivity and deployment target.
@@ -309,7 +309,7 @@ in DESIGN.md only), and surface the template's own next steps (mirrors `_message
 in `copier.yaml`: review `CLAUDE.md`'s Hard Rules, `chmod +x .claude/hooks/*.sh`
 if needed, `make setup` then the chat agent's `make <agent_slug>-up` (or
 `make rag-up` when only rag_agent ships) if `scaffold_full_project`, `uv sync` inside
-`mcp_servers/<slug>` if `include_mcp_server`, and `/sanyi init` to define the
+`mcp/<slug>` if `include_mcp_server`, and `/sanyi init` to define the
 project's change-contract now that its shape is set).
 
 ## Re-entry — running genesis again

@@ -12,6 +12,7 @@ from prototyper.nodes import (
     NodeContext,
     NodeFailed,
     build_system,
+    draft_at_the_gate,
     read_prd,
     trace_context,
     typed_json,
@@ -19,7 +20,7 @@ from prototyper.nodes import (
 )
 from prototyper.schemas import Question, Requirements
 from prototyper.sections import Fence, track_fence
-from prototyper.state import GraphState
+from prototyper.state import GraphState, rule_hits
 
 TRACK_QUESTION = Question(
     id="q-track",
@@ -110,10 +111,13 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         out["track"] = override
         out["track_source"] = "human"
     ml_component = bool(state.get("ml_component", False))  # D6: sections only; flag set below
-    ml_hits = int((state.get("track_signals") or {}).get("ml_hits", 0))
+    # An unreadable count cannot rule ML out, so it keeps the ML sections on: the same
+    # direction as a tie (contract 6). Gate 1 shows that count as null, not 0.
+    ml_hits = rule_hits(state, "ml_hits")
+    rule_ml = ml_hits is None or ml_hits >= 1
     # A1: the code-side part of the flag is known before the first call, so the model is told
     # the headings it will be checked against. The reply can only add to it.
-    flag_before = ml_component or ml_hits >= 1
+    flag_before = ml_component or rule_ml
 
     loaded = router.assemble("draft_requirements", track, ml_component)
     trace_context(tracer, "draft_requirements", loaded)
@@ -127,9 +131,15 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         "required_headings": required_headings(track, flag_before),
     }
     answers = dict(gate.get("answers") or {}) if revising else {}
+    gate_revisions = int(state.get("gate1_revisions", 0))
     previous_draft = ""
+    # The copy of a replaced draft is numbered by drafts written, not by revises counted: an
+    # invalid decision redrafts without counting (A14) and still owes its own copy. A
+    # checkpoint from before this key existed falls back to the old numbering.
+    draft_no = int(state.get("requirements_revision", max(gate_revisions - 1, 0)))
+    rev_rel = f"requirements.rev{draft_no}.md"
     if revising:
-        previous_draft = run.path(state["requirements_path"]).read_text(encoding="utf-8")
+        previous_draft = draft_at_the_gate(run, state["requirements_path"], rev_rel)
         payload["revision"] = {
             "feedback": gate.get("feedback", ""),
             "gate_error": state.get("gate1_error"),
@@ -187,10 +197,9 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
             tracer.event("requirements.check_failed", failures=report.failures, attempt=2)
             raise NodeFailed(f"draft_requirements: check failed twice: {report.failures}")
 
-    ml_flag = bool(reply.ml_component) or ml_hits >= 1
+    ml_flag = bool(reply.ml_component) or rule_ml
     questions = normalise_questions(reply.open_questions, track)
-    n = max(int(state.get("gate1_revisions", 0)) - 1, 0)
-    write_with_rev(run, "requirements.md", f"requirements.rev{n}.md", markdown, revising=revising)
+    write_with_rev(run, "requirements.md", rev_rel, markdown, revising=revising)
 
     out.update(
         {
@@ -198,6 +207,7 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
             "open_questions": [q.model_dump(mode="json") for q in questions],
             "ml_component": ml_flag,
             "requirements_track": track,
+            "requirements_revision": draft_no + 1 if revising else 0,
             "spent_usd": ctx.meter.spent,
         }
     )

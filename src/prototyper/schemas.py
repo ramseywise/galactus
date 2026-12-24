@@ -94,3 +94,7 @@ class GateDecision(_Strict):
     feedback: str = ""
     answers: dict[str, str] = Field(default_factory=dict)
     track_override: Literal["agent", "ml"] | None = None
+    # Required. The `decision_token` of the gate payload this decision answers. A decision
+    # is refused unless it matches the gate that is pending, so a retry of an
+    # already-consumed decision cannot be taken by the next gate.
+    token: str

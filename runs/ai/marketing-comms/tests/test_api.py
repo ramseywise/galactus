@@ -53,7 +53,11 @@ def _fresh_process_state():
     """
     api._rate_limiter = RateLimiter(api._settings.rate_limit_per_minute)
     api._job_slots = None
+    # The gate fails closed without a key; the route tests run as local dev.
+    saved_settings = api._settings
+    api._settings = dataclasses.replace(saved_settings, api_key=None, auth_disabled=True)
     yield
+    api._settings = saved_settings
     api._job_slots = None
 
 
@@ -511,6 +515,27 @@ def test_api_key_gate_when_configured(store, llm, settings, monkeypatch):
 
     assert denied.status_code == 401
     assert allowed.status_code == 200
+    assert health.status_code == 200
+
+
+def test_api_key_gate_fails_closed_when_unconfigured(store, llm, settings, monkeypatch):
+    """No GALACTUS_API_KEY and no explicit opt-out refuses, it does not open up."""
+    monkeypatch.setattr(
+        api, "_settings", dataclasses.replace(api._settings, api_key=None, auth_disabled=False)
+    )
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_llm] = lambda: llm
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    with TestClient(app) as client:
+        refused = client.get("/companies/meridian/context")
+        with_any_key = client.get("/companies/meridian/context", headers={"X-API-Key": "x"})
+        health = client.get("/health")
+
+    app.dependency_overrides.clear()
+
+    assert refused.status_code == 503
+    assert with_any_key.status_code == 503
     assert health.status_code == 200
 
 

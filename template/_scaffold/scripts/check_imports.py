@@ -141,8 +141,11 @@ SKIP_DIRS = {
     ".pytest_cache",
     "frontend",
     "infrastructure",
-    "mcp_servers",
 }
+# Skipped only as the first path segment: `mcp/` at the project root holds the
+# MCP servers, each its own project. A package named `mcp` deeper in the source
+# tree is project code and is still checked.
+SKIP_TOP_DIRS = {"mcp"}
 
 
 def python_files(base: Path) -> list[Path]:
@@ -151,7 +154,9 @@ def python_files(base: Path) -> list[Path]:
         return []
     found = []
     for path in base.rglob("*.py"):
-        if any(part in SKIP_DIRS for part in path.relative_to(base).parts):
+        parts = path.relative_to(base).parts
+        from_root = path.relative_to(ROOT).parts if path.is_relative_to(ROOT) else parts
+        if from_root[0] in SKIP_TOP_DIRS or any(part in SKIP_DIRS for part in parts):
             continue
         found.append(path)
     return found

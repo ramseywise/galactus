@@ -83,7 +83,7 @@ jobs:
             assert_no_agentic: "true"
           # include_mcp_server is derived (when: false) and defaults OFF for
           # chat_app, so it must be forced here — without it this row rendered
-          # no mcp_servers/ at all and the test-mcp-ts step had no working dir.
+          # no mcp/ at all and the test-mcp-ts step had no working dir.
           - name: mcp-ts
             args: "-d include_mcp_server=true -d mcp_server_language=typescript"
             tier: test-mcp-ts
@@ -240,7 +240,7 @@ jobs:
           fail=0
           # Absent: the agentic tree, the LLM starter kit, the eval suite, the
           # corpus ETL home, and the lifecycle/change-contract docs.
-          for p in backend/src src/agents evals llm_kit core \
+          for p in backend/src src/agents evals llm core \
                    LIFECYCLE.md DELIVERY.md DEPLOYMENT.md RELEASE.md SANYI.md \
                    tests/unit/agents tests/unit/evals tests/unit/core tests/smoke; do
             if [ -e "$p" ]; then echo "FAIL: $p rendered for project_type=ml_model"; fail=1; fi
@@ -372,7 +372,7 @@ jobs:
         if: matrix.tier == 'test-ts'
         working-directory: out
         run: |
-          for p in pyproject.toml backend src core evals llm_kit tests; do
+          for p in pyproject.toml backend src core evals llm tests; do
             test ! -e "$p" || { echo "FAIL: $p rendered in a typescript-only project"; exit 1; }
           done
 
@@ -401,8 +401,8 @@ jobs:
       - name: TS MCP server — install/build
         if: matrix.tier == 'test-mcp-ts'
         run: |
-          ! ls -d out/mcp_servers/*__unchosen* 2>/dev/null
-          cd out/mcp_servers/render-test
+          ! ls -d out/mcp/*__unchosen* 2>/dev/null
+          cd out/mcp/render-test
           npm install
           npm run build
 
@@ -412,7 +412,7 @@ jobs:
       - name: Python MCP server — assert tree + sync
         if: matrix.tier == 'test-mcp-py'
         run: |
-          test -f out/mcp_servers/render-test/src/server.py
-          test -f out/mcp_servers/render-test/pyproject.toml
-          ! ls -d out/mcp_servers/*__unchosen* 2>/dev/null
-          cd out/mcp_servers/render-test && uv sync
+          test -f out/mcp/render-test/src/server.py
+          test -f out/mcp/render-test/pyproject.toml
+          ! ls -d out/mcp/*__unchosen* 2>/dev/null
+          cd out/mcp/render-test && uv sync

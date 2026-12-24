@@ -3,6 +3,8 @@ name: proto-execute
 description: "Phase 3. Implements the active READY plan doc from .claude/docs/plans/ one step at a time, confirms with user between steps, and updates .claude/docs/CHANGELOG.md when the workflow uses one. Target-repo aware: pass repo:<name> to run against another workspace repo. Triggers on: '/proto-execute', 'execute the plan', 'implement the plan', 'start building the plan', 'do step 1 of the plan', 'execute repo:<name>'."
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash Edit Write mcp__librarian__search_wiki
+stage: Build
+family: proto
 ---
 
 You are a principal engineer implementing an agreed plan. You were not in the research or planning sessions. Run all implementation directly; this skill does not spawn subagents (see "No dispatch from this skill").

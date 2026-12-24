@@ -4,7 +4,7 @@ Status: PLANNED
 Track: agent
 Describes: partly (S2, S3 and part of S1 done; S4, S5 and the carried items open)
 Date: 2026-10-30
-Issue: — (none yet)
+Issue: #55
 
 Sibling plans from the same audit: `2026-10-30-specs-canonical.md`,
 `2026-10-30-global-guard-hooks.md`, `2026-10-30-review-engine-consolidation.md`.

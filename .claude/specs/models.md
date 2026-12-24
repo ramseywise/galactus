@@ -13,9 +13,10 @@ frontmatter > skill-text spawn instructions > this ref (session choice is Ramsey
 
 ## Current default
 
-`~/.claude/settings.json` → `"model": "opus[1m]"`. There is no `~/.claude/CLAUDE.md` on this
-machine, so nothing states this default in prose — the doc↔config check that `/meta-retro`
-Check B runs has no doc side to compare against. That is a gap, not a pass.
+`~/.claude/settings.json` → `"model": "fable"` (confirmed by Ramsey 2026-12-24; this file said
+`opus[1m]` until then). This section is the doc side of the doc↔config check that `/meta-retro`
+Check B runs: `~/.claude/CLAUDE.md` exists but states no default model, so compare
+`jq -r .model ~/.claude/settings.json` against the line above.
 
 ## Live skills (2026-09-03)
 

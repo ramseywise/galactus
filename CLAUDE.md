@@ -122,7 +122,7 @@ doc claims but nobody has run or checked, one line each); an empty list says "no
   `spike/{slug}`.
 - **Runs under `runs/` are working code, not frozen exhibits.** Refactor, fix, and bring
   them to convention like anything else here. `runs/ai/marketing-comms/` is the reference
-  implementation, so changes to it should be deliberate and keep its 318 tests green —
+  implementation, so changes to it should be deliberate and keep its 356 tests green —
   but "it is the case study" is not a reason to leave drift in place.
 - **A new test directory under `runs/` must be added to `testpaths` in `pyproject.toml`.**
   Omitting it does not fail; it collects zero tests, which reads exactly like passing.
@@ -144,6 +144,15 @@ bare `Refs: python.md` in any repo's CLAUDE.md reads the copy here. Edit specs h
 rendered project gets real files). Edit the root copy; never replace a symlink with a
 file. A `.jinja` hook exists only where the generated project needs a rendered path, and
 it must stay line-for-line with its root twin apart from that path.
+
+**The ML toolkit lives only in the template.** `ml/`, `experiments/` and their tests
+(`tests/unit/ml/`, `tests/unit/experiments/`) are real files under
+`template/_scaffold/{{ py_project_root }}/`, beside the AI code the template generates.
+There is no copy and no link at the repo root. `pyproject.toml` puts that directory on
+pytest's `pythonpath` and lists the two test directories in `testpaths`; a run script
+under `runs/ml/` adds the same directory to `sys.path` itself. A test file there needs a
+basename no other test in this repo uses (`test_ml_api.py`, not `test_api.py`), because
+both are collected in one pytest session.
 
 **Hooks only run when the session is rooted here.** `settings.json` registers them as
 `$CLAUDE_PROJECT_DIR/.claude/hooks/<name>`. In this workspace `~/workspace/.claude` is a

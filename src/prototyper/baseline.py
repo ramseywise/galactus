@@ -1,4 +1,4 @@
-"""Thin adapter over the existing prototyping graders in ``evals/prototyping/run.py``.
+"""Thin adapter over the existing prototyping graders in ``evals/proto-research/run.py``.
 
 The module is loaded by file path, read-only, because a plain ``import run`` collides with
 ``runs/ai/marketing-comms/evals/run.py`` (``pyproject.toml`` puts both on the import path).
@@ -41,8 +41,8 @@ class UnsourcedReport:
 
 
 def load_grader() -> ModuleType:
-    """Load ``evals/prototyping/run.py`` under ``prototyping_eval_run``; never touches ``run``."""
-    path = _repo_root() / "evals" / "prototyping" / "run.py"
+    """Load ``evals/proto-research/run.py`` under ``prototyping_eval_run``; never touches ``run``."""
+    path = _repo_root() / "evals" / "proto-research" / "run.py"
     existing = sys.modules.get(MODULE_NAME)
     if existing is not None and Path(getattr(existing, "__file__", "")).resolve() == path:
         return existing

@@ -40,7 +40,7 @@ def _load_fraud_run():
 def _run_means_this_runs_run(monkeypatch):
     """Make `from run import ...` in these tests resolve to the fraud `run.py`.
 
-    Several directories hold a `run.py`, and `evals/prototyping/run.py` puts its own
+    Several directories hold a `run.py`, and `evals/proto-research/run.py` puts its own
     directory first on `sys.path` when it is loaded. A bare `import run` then returns
     whichever was loaded first in the session, which in CI was not this one. The entry is
     set per test and removed after it, so no other suite sees it. If the module cannot be
@@ -52,6 +52,7 @@ def _run_means_this_runs_run(monkeypatch):
     except Exception:  # noqa: BLE001 - absence of the toolkit is a skip elsewhere, not a crash here
         return
     monkeypatch.setitem(sys.modules, "run", module)
+
 
 # The only real `ml.reporting.html.write_report` output committed anywhere in this repo.
 # The fraud poc's own report.html is gitignored, so the sibling poc's artefact is the

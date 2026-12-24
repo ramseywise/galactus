@@ -6,7 +6,7 @@ import os
 import subprocess
 
 from tests.prototyper.conftest import PRD_AGENT
-from tests.prototyper.graph_helpers import APPROVE, ROOT, run_cli, write_prd
+from tests.prototyper.graph_helpers import APPROVE, ROOT, answer, run_cli, write_prd
 
 CANON = (".claude/skills", ".claude/specs", "template", "copier.yaml")
 IGNORED_DIRS = {"__pycache__", ".pytest_cache", ".git", ".venv", "node_modules", ".ruff_cache"}
@@ -49,9 +49,9 @@ def _full_run(tmp_path, fake_copier):
     run_dir = tmp_path / "designs" / "my-prd-canon"  # a default-style directory, under tmp
     env = fake_copier.env()
     assert run_cli(["run", str(prd), "--dry-run", "--run-dir", str(run_dir)], env).code == 10
-    args = ["resume", "--run-dir", str(run_dir), "--dry-run", "--decision", json.dumps(APPROVE)]
-    assert run_cli(args, env).code == 10
-    assert run_cli(args, env).code == 0
+    args = ["resume", "--run-dir", str(run_dir), "--dry-run", "--decision"]
+    assert run_cli([*args, json.dumps(answer(run_dir, APPROVE))], env).code == 10
+    assert run_cli([*args, json.dumps(answer(run_dir, APPROVE))], env).code == 0
     return run_dir
 
 

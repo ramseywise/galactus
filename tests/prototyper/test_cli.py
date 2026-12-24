@@ -8,7 +8,7 @@ from prototyper.graph import checkpoint_state, open_checkpointer
 from prototyper.prices import SOURCE_DATE
 from prototyper.runfs import default_run_dir, make_slug
 from tests.prototyper.conftest import PRD_AGENT
-from tests.prototyper.graph_helpers import APPROVE, events, run_cli, write_prd
+from tests.prototyper.graph_helpers import APPROVE, answer, events, run_cli, write_prd
 
 RUN_ID = "cli-run"
 
@@ -25,10 +25,12 @@ def _start(prd, run_dir, fake, mode="ok", extra=()):
     )
 
 
-def _resume(run_dir, fake, decision=None, mode="ok"):
+def _resume(run_dir, fake, decision=None, mode="ok", bare=False):
     args = ["resume", "--run-dir", str(run_dir), "--dry-run"]
+    if decision is not None and not isinstance(decision, str):
+        decision = json.dumps(decision if bare else answer(run_dir, decision))
     if decision is not None:
-        args += ["--decision", decision if isinstance(decision, str) else json.dumps(decision)]
+        args += ["--decision", decision]
     return run_cli(args, fake.env(mode))
 
 
@@ -49,9 +51,7 @@ def test_resume_without_dry_run_is_guarded_too(tmp_path):
     assert res.code == 2 and "PROTOTYPER_LIVE=1" in res.err
 
 
-def test_live_env_without_dry_run_reaches_the_stub_and_exits_1_with_no_network(
-    tmp_path, prd, monkeypatch, capsys
-):
+def test_live_env_without_a_key_exits_1_before_any_network_call(tmp_path, prd, monkeypatch, capsys):
     def no_socket(*a, **k):
         raise AssertionError("network used")
 
@@ -61,7 +61,7 @@ def test_live_env_without_dry_run_reaches_the_stub_and_exits_1_with_no_network(
         env={"PROTOTYPER_LIVE": "1"},
     )
     err = capsys.readouterr().err
-    assert code == 1 and "the live port arrives with the first-live-run plan" in err
+    assert code == 1 and "ANTHROPIC_API_KEY is not set; no live call was made" in err
 
 
 def test_dry_run_with_the_live_flag_set_makes_no_paid_call(
@@ -108,7 +108,7 @@ def test_two_approvals_reach_exit_0_with_a_scaffold(tmp_path, prd, fake_copier):
     assert _start(prd, run_dir, fake_copier).code == 10
     gate2 = _resume(run_dir, fake_copier, APPROVE)
     assert gate2.code == 10 and gate2.json["gate"] == "design"
-    done = _resume(run_dir, fake_copier, '{"decision":"approve"}')
+    done = _resume(run_dir, fake_copier, '{"decision":"approve","token":"design:0"}')
     assert done.code == 0, done.err
     summary = done.json
     assert summary["status"] == "complete" and summary["human_inputs"] == 2
@@ -138,6 +138,27 @@ def test_a14_a_misspelt_decision_exits_1_and_the_gate_is_still_pending(tmp_path,
     assert events(run_dir, "graph.requirements_gate.decision") == []
     # the gate is pending: a valid decision still resumes it
     assert _resume(run_dir, fake_copier, APPROVE).code == 10
+
+
+def test_a_decision_without_a_token_exits_1_and_prints_the_pending_token(
+    tmp_path, prd, fake_copier
+):
+    run_dir = tmp_path / "run"
+    _start(prd, run_dir, fake_copier)
+    before = (_state(run_dir), (run_dir / "trace.jsonl").read_bytes())
+    res = _resume(run_dir, fake_copier, APPROVE, bare=True)
+    assert res.code == 1 and '"token": "requirements:0"' in res.err
+    assert (_state(run_dir), (run_dir / "trace.jsonl").read_bytes()) == before
+    assert _resume(run_dir, fake_copier, APPROVE).code == 10  # the gate was still open
+    res = _resume(run_dir, fake_copier, APPROVE, bare=True)
+    assert res.code == 1 and '"token": "design:0"' in res.err
+
+
+def test_a_bare_decision_is_still_checked_for_everything_but_the_token(tmp_path, prd, fake_copier):
+    run_dir = tmp_path / "run"
+    _start(prd, run_dir, fake_copier)
+    res = _resume(run_dir, fake_copier, {"decision": "maybe"}, bare=True)
+    assert res.code == 1 and "invalid gate decision" in res.err and "token" not in res.err
 
 
 def test_a4_a_failed_render_exits_3_with_no_scaffold(tmp_path, prd, fake_copier):

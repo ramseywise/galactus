@@ -16,7 +16,7 @@ from mcp import StdioServerParameters
 load_dotenv()
 
 _MCP_ENABLED = os.getenv("MCP_ENABLED", "true").strip().lower() == "true"
-_DEFAULT_MCP_DIR = "mcp_servers/{{ mcp_server_slug | default(project_slug) }}"
+_DEFAULT_MCP_DIR = "mcp/{{ mcp_server_slug | default(project_slug) }}"
 _MCP_SERVER_DIR = os.getenv("MCP_SERVER_DIR", _DEFAULT_MCP_DIR)
 _MCP_SERVER_SLUG = "{{ mcp_server_slug | default(project_slug) }}"
 

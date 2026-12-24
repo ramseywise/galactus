@@ -4,11 +4,11 @@ validate_paths.py — bidirectional path sweep for the galactus copier template.
 
 Static analysis (default):
   - Parse copier.yaml _tasks entries and extract every path they reference
-    under _scaffold/ or .claude/ or mcp_servers/ or .agents/.
+    under _scaffold/ or .claude/ or mcp/ or .agents/.
   - Walk template/ recursively to build the full file/dir inventory.
   - Check that every _tasks path resolves to something in template/
     (substituting known variable defaults so {{ py_project_root }} → backend, etc.).
-  - Check that every template/ directory under _scaffold/ and mcp_servers/ is
+  - Check that every template/ directory under _scaffold/ and mcp/ is
     reachable by at least one render configuration (no orphans — dirs that
     would survive as rendered output but are never addressed by _tasks).
 
@@ -282,7 +282,7 @@ def _extract_paths_from_task(task_str: str, vars_: dict[str, str]) -> list[str]:
         "_scaffold/",
         ".claude/",
         ".agents/",
-        "mcp_servers/",
+        "mcp/",
         "frontend/",
         "infrastructure/",
         "configs/",
@@ -530,14 +530,14 @@ def run_static_analysis() -> list[dict[str, Any]]:
     # --- Check 1: every _tasks path resolves to a template entry ---
     # Destination paths (where _tasks moves things TO) are not in template/.
     # Only source/staging paths are.  We identify staging paths by their prefix:
-    # _scaffold/ always staging; .claude/ .agents/ mcp_servers/ are both source
+    # _scaffold/ always staging; .claude/ .agents/ mcp/ are both source
     # and destination in template/, so we check them too.
     # Pure-destination paths like backend/, core/, evals/ etc. are skipped.
     staging_check_prefixes = (
         "_scaffold/",
         ".claude/",
         ".agents/",
-        "mcp_servers/",
+        "mcp/",
     )
     for task in tasks:
         raw_paths = _extract_paths_from_task(task, VAR_DEFAULTS)
@@ -788,12 +788,14 @@ def run_render_tests() -> list[dict[str, Any]]:
             capture_output=True,
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
+        # Only reached when --render-test was asked for: render tests that could not
+        # run are a failure, not a skip, or a missing copier reads as a green run.
         findings.append(
             {
                 "type": "RENDER_SKIP",
-                "severity": "WARNING",
+                "severity": "ERROR",
                 "path": "",
-                "detail": "copier not found or not runnable — skipping render tests",
+                "detail": "copier not found or not runnable — render tests did not run",
             }
         )
         return findings

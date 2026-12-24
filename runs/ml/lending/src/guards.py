@@ -10,13 +10,13 @@ The four guards of the MVP set (Key Decision 6 semantics: a violation raises
     (d) `final_metric_alarm`         — a near-perfect *model* after the fit is a leak too
 
 Toolkit-free: pandas + scikit-learn only, no `ml` or `experiments` import, so every
-guard has unit tests that always run.
+guard has unit tests that always run. `GuardError` and the scan behind guard (b) live in
+`runs/_shared/leakage.py`, which is toolkit-free too.
 """
 
 from __future__ import annotations
 
 import pandas as pd
-from sklearn.metrics import roc_auc_score
 
 from frame import (
     FREE_TEXT_COLUMNS,
@@ -26,6 +26,16 @@ from frame import (
     LEAKAGE_COLUMNS,
     TARGET,
 )
+from runs._shared.leakage import GuardError
+from runs._shared.leakage import single_feature_auc_alarm as _single_feature_auc_alarm
+
+__all__ = [
+    "EXCLUDED_FOR_FIT",
+    "GuardError",
+    "assert_excluded_absent",
+    "final_metric_alarm",
+    "single_feature_auc_alarm",
+]
 
 #: Every column that must not reach the fit. `TARGET` and `GROUP_COL` are handled
 #: mechanically by the harness (label and fold plan), so they are not in this list —
@@ -37,10 +47,6 @@ EXCLUDED_FOR_FIT = (
     + LABEL_SOURCE_COLUMNS
     + GROUP_SOURCE_COLUMNS
 )
-
-
-class GuardError(SystemExit):
-    """Abort, not warn — a warning in a long log is silent failure."""
 
 
 def assert_excluded_absent(df: pd.DataFrame) -> None:
@@ -63,45 +69,10 @@ def single_feature_auc_alarm(
 ) -> None:
     """Guard (b): a single column that nearly separates the label is a leak.
 
-    Two passes. First, per-column ROC-AUC over rank-comparable (numeric, non-constant)
-    columns, scored on the rows where the column is present. Second, for every column of
-    any type, ROC-AUC of *whether the value is missing*: a field filled in only after the
-    outcome separates the label by its gaps, which the first pass drops before scoring.
-
-    The allowlist names columns, and exempts a column from both passes. A column
-    over `threshold` that is not allowlisted aborts — the allowlist friction is the
-    feature: overriding the alarm requires naming the column and arguing it in review.
+    The scan itself is `runs/_shared/leakage.py`, shared with the fraud and credit runs;
+    this wrapper only supplies the lending target.
     """
-    y = df[target]
-    offenders = []
-    numeric = df.select_dtypes(include="number").drop(
-        columns=[c for c in (target,) if c in df.columns], errors="ignore"
-    )
-    for col in numeric.columns:
-        series = numeric[col]
-        mask = series.notna()
-        # AUC needs both classes and at least two distinct values to rank.
-        if mask.sum() == 0 or y[mask].nunique() < 2 or series[mask].nunique() < 2:
-            continue
-        auc = roc_auc_score(y[mask], series[mask])
-        # Direction-free: a perfect *negative* ranker separates just as well.
-        auc = max(auc, 1.0 - auc)
-        if auc >= threshold and col not in allowlist:
-            offenders.append((col, round(float(auc), 4)))
-    for col in df.columns.drop(target):
-        missing = df[col].isna()
-        if missing.all() or not missing.any() or y.nunique() < 2 or col in allowlist:
-            continue
-        auc = roc_auc_score(y, missing.astype(int))
-        auc = max(auc, 1.0 - auc)
-        if auc >= threshold:
-            offenders.append((f"{col} (missingness)", round(float(auc), 4)))
-    if offenders:
-        raise GuardError(
-            f"single-feature AUC alarm (threshold {threshold}): {offenders}. "
-            "A lone near-perfect predictor is post-outcome information until argued "
-            "otherwise; allowlist it explicitly if it is genuinely legitimate."
-        )
+    _single_feature_auc_alarm(df, target=target, threshold=threshold, allowlist=allowlist)
 
 
 def final_metric_alarm(metrics: dict[str, float], threshold: float = 0.95) -> None:

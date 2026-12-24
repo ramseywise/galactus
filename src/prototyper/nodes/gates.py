@@ -21,7 +21,7 @@ from prototyper.nodes import NodeContext, NodeFailed
 from prototyper.nodes.requirements import is_deferred
 from prototyper.runfs import RunDir
 from prototyper.schemas import Component, GateDecision
-from prototyper.state import GraphState
+from prototyper.state import GraphState, rule_hits
 
 MAX_GATE_REVISES = 3  # the third revise at a gate ends the run
 ESTIMATE_MODEL = "claude-sonnet-5-5"
@@ -32,6 +32,12 @@ _IMPACT_ORDER = {"blocker": 0, "important": 1, "question": 2, "suggestion": 3, "
 def revises_left(revisions: int) -> int:
     """Revises that will still produce a new draft; the next one after these ends the run."""
     return max(MAX_GATE_REVISES - 1 - revisions, 0)
+
+
+def gate_token(gate: str, revisions: int) -> str:
+    """Names one pause: the gate and how many revisions it has counted. Sent back as
+    ``token`` in a decision, it ties that decision to the payload it answers."""
+    return f"{gate.removesuffix('_gate')}:{revisions}"
 
 
 def _read_run_file(state: GraphState, rel: str | None) -> str:
@@ -52,8 +58,10 @@ def _cost(state: GraphState) -> dict[str, float]:
 
 
 def gate1_payload(state: GraphState) -> dict[str, Any]:
-    sig = state.get("track_signals") or {}
-    ml_hits, agent_hits = int(sig.get("ml_hits", 0)), int(sig.get("agent_hits", 0))
+    sig = state.get("track_signals")
+    sig = sig if isinstance(sig, dict) else {}
+    # None, not 0, when a count could not be read: the reviewer is the support check here
+    ml_hits, agent_hits = rule_hits(state, "ml_hits"), rule_hits(state, "agent_hits")
     track = state.get("track") or "unknown"
     if track == "agent":
         other: dict[str, Any] = {"track": "ml", "hits": ml_hits}
@@ -64,12 +72,15 @@ def gate1_payload(state: GraphState) -> dict[str, Any]:
     text = _read_run_file(state, state.get("requirements_path"))
     return {
         "gate": "requirements",
+        "decision_token": gate_token("requirements", int(state.get("gate1_revisions", 0))),
         # supporting quotes first, the other track's strongest signal beside them
         "track": {
             "decided": track,
             "decided_by": state.get("track_source") or "none",
             "evidence": list(state.get("track_evidence") or []),
             "reason": (sig.get("detector") or {}).get("reason"),
+            # set when code refused the model's answer: what it said and why it did not stand
+            "refusal": state.get("track_refusal"),
             "other_track_signal": other,
         },
         "requirements": {
@@ -117,6 +128,7 @@ def gate2_payload(state: GraphState, choices: dict[str, list[str]]) -> dict[str,
     run_dir = state.get("run_dir")
     return {
         "gate": "design",
+        "decision_token": gate_token("design", int(state.get("gate2_revisions", 0))),
         "design_path": state.get("design_path"),
         "checks": state.get("checks"),
         "verdict": state.get("verdict"),
@@ -179,7 +191,8 @@ def parse_decision(value: Any) -> tuple[GateDecision, str | None]:
         return GateDecision.model_validate(value), None
     except (ValidationError, ValueError, TypeError) as err:
         message = f"invalid gate decision: {err}"
-        return GateDecision(decision="revise", feedback=message), message
+        # the empty token matches no pause; the caller already treats this value as invalid
+        return GateDecision(decision="revise", feedback=message, token=""), message
 
 
 def _finish(
@@ -194,6 +207,10 @@ def _finish(
     count_key = f"{key}_revisions"
     n = int(state.get(count_key, 0))
     decision, invalid = parse_decision(value)
+    expected = gate_token(gate, n)
+    if not invalid and decision.token != expected:
+        # a decision written for another pause (a retry, or one meant for the other gate)
+        invalid = f"invalid gate decision: token {decision.token!r} is not {expected!r}"
     tracer.decision(gate, n, decision.model_dump(mode="json"))
     conflicts: list[str] = []
     if invalid:

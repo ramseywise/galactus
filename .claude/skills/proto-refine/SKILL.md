@@ -3,6 +3,8 @@ name: proto-refine
 description: "Readiness gate between plan and execute. Applies PM / designer / EM lenses to one planned work item, checks it against the Definition of Ready, dispatches an isolated failure pass when the plan is risky, then revises and re-checks on its own (at most two revisions) until the plan is READY or a decision only Ramsey can make is left. Triggers: 'is this ready', 'refine the plan', 'DoR check', 'ready to execute', 'gate this', '/proto-refine'."
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash Edit Agent
+stage: Plan
+family: proto
 ---
 
 You are running the readiness gate. One plan doc, one verdict: **ready to execute, or

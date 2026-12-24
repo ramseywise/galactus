@@ -50,6 +50,103 @@ CROSS    /assumption-audit  /review-defense  /fog  attack a plan at any point
 none of this: a clear bug or a one-file change is just an edit. The routing table in
 [CLAUDE.md](CLAUDE.md) decides.
 
+## What runs today, and what is simulated
+
+The pipeline above is driven by a person in a Claude Code session. The part that runs as a
+program is the design half, [src/prototyper/](src/prototyper/): a PRD goes in, and a
+reviewed design and a rendered scaffold come out. This is one run of it, as the code
+executes it.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Person
+    participant C as CLI (run / resume)
+    participant G as Graph (nine nodes)
+    participant M as Model port
+    participant D as Run directory
+    participant K as checkpoints.sqlite
+    participant T as copier
+
+    P->>C: run prd.md --dry-run
+    C->>G: start
+    G->>D: prd.snapshot.md + sha256 (later nodes read only this copy)
+    Note over G,K: one checkpoint after every node
+    G->>M: route track, draft requirements
+    M-->>G: SIMULATED: scripted replies, schema-checked,<br/>one repair call at most
+    G->>D: spend.ledger line per charge, written before the node returns
+    G->>D: requirements.md
+    G->>K: checkpoint, then pause at gate 1
+    C-->>P: exit 10, gate payload with decision_token
+    P->>C: resume --decision (approve / revise / abort)
+    G->>M: draft design, then one reviewer per dimension
+    M-->>G: SIMULATED
+    Note over G: verdict computed in code,<br/>two redrafts at most
+    G->>D: design.md, gap-report.md
+    G->>K: checkpoint, then pause at gate 2
+    C-->>P: exit 10, findings, verdict, copier answers
+    P->>C: resume --decision approve
+    G->>T: REAL: copier renders into scaffold.tmp
+    T-->>G: exit code
+    G->>D: rename scaffold.tmp to scaffold (only after a good render)
+    C-->>P: exit 0, summary
+```
+
+**Simulated.** Every model reply so far. `--dry-run` uses a scripted port. A live port
+exists and has never made a call: it is tested against recorded reply shapes only. Without
+`--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set; with it set and no
+`ANTHROPIC_API_KEY`, the run ends with exit 1 before anything is sent. Spend to date is
+zero, and the metering and the ceiling are tested with a priced fake.
+
+**Real.** The graph, the checkpoints, both gates, the schema checks, the deterministic
+checks on each draft, the review verdict, and the copier render. The rendered scaffold is
+files in the run directory. Nothing installs it, runs it, commits it or deploys it.
+
+**On failure.**
+
+| What happens | What the run is left with |
+|---|---|
+| A node raises, or the model's reply is invalid twice | Exit 1 with the error on stderr. The last checkpoint stands, and `resume` runs that node again |
+| The process is killed inside a node | The same. A charge already in `spend.ledger` is counted on resume, even though no checkpoint recorded it |
+| The process is killed while the scaffold is promoted | The next render first puts the previous scaffold back, or clears the leftover copy |
+| The render fails or times out | Exit 3. The previous scaffold, if any, is untouched |
+| A decision carries the token of a gate that is no longer pending | Exit 1 and no state change. The token is optional: a decision sent without one is taken by whichever gate is pending |
+| A third revise at one gate, or an abort | Exit 4. The run is over |
+| The PRD file is edited or deleted after intake | No effect. A changed snapshot stops the next node that reads it (the three before gate 1) |
+| A run file is a symlink out of the run directory | The write is refused. This covers artifacts, trace, ledger, checkpoints and scaffold |
+| The process is killed after a node wrote its file and before its checkpoint | `resume` runs the node again and replaces the file. A redraft is made from the draft the gate showed, not from the killed process's output, and that draft's `<name>.revN.md` copy is kept |
+| The process is killed, or the write fails, inside a checkpoint write | The database opens and the last whole checkpoint stands. A node that had finished is either run again or its stored result is applied, never half of each; a gate decision already taken is not asked for twice |
+| `trace.jsonl` ends in a torn line | The torn line is skipped when the trace is read, and the next process starts on a new line |
+| Two processes are started on one run directory | The second exits 1 and changes nothing. The first holds a lock on `run.lock`, which ends with the process (POSIX only) |
+| The run directory is read-only, or the disk fills | Read-only: exit 1 before anything runs. Full disk: exit 1 naming the file that could not be written, with no half-written file left; `resume` continues once there is room |
+
+Each row has a test in
+[tests/prototyper/test_fault_injection.py](tests/prototyper/test_fault_injection.py); the
+kills are real `SIGKILL`s.
+
+### Maturity
+
+| Capability | Status |
+|---|---|
+| Requirements and design orchestration | Implemented, with a scripted model |
+| Deterministic validation of drafts | Implemented |
+| Human approval gates | Implemented |
+| Review and verdict computation | Implemented |
+| Scaffold rendering | Implemented; the rendered project is checked in CI per template profile, not as the output of a prototyper run |
+| Live model integration | Built and contract-tested against recorded replies; never run against the API |
+| End-to-end autonomous build | Not yet demonstrated |
+| Independent quality benchmark | Not yet demonstrated |
+
+### End-to-end reference evaluation
+
+Not yet run. It needs paid model calls, and that spend has not been approved.
+
+When it runs, it is one PRD taken through a live run to a built system, scored by tests the
+builder never saw, with the cost recorded beside a build of the same PRD made without
+galactus. Until then, nothing here supports a claim about the quality or the cost of what
+galactus builds. The dry-run tests show that the control flow, the gates and the failure
+handling behave as described, and nothing more.
+
 ## What is in the repo
 
 | Path | What it is |
@@ -59,9 +156,9 @@ none of this: a clear bug or a one-file change is just an edit. The routing tabl
 | [src/prototyper/](src/prototyper/) | The design half as a LangGraph program: PRD in, reviewed design and rendered scaffold out. Dry-run only so far |
 | [review/](review/) | The review engine: a standard-library CLI that validates findings and computes the merge verdict |
 | [template/](template/), [copier.yaml](copier.yaml) | The project template. Manual: [TEMPLATE.md](TEMPLATE.md) |
-| [ml/](ml/), [experiments/](experiments/) | The ML toolkit runs import; the run-record library |
+| [ml/](template/_scaffold/{{%20py_project_root%20}}/ml/), [experiments/](template/_scaffold/{{%20py_project_root%20}}/experiments/) | The ML toolkit runs import; the run-record library. Both live inside the template scaffold and ship to generated projects; there is no root copy |
 | [runs/](runs/) | Systems built with the agent |
-| [evals/](evals/), [tests/](tests/) | Evals and tests for the agent itself |
+| [evals/](evals/), [tests/](tests/) | Evals and tests for the agent itself. Two evals: [proto-research](evals/proto-research/README.md) scores the research skill's output, [prototyper](evals/prototyper/README.md) holds the gold PRDs for the LangGraph program |
 
 How the setup was built, layer by layer: [DESIGN-PROCESS.md](DESIGN-PROCESS.md). The
 pipeline's states and tools: [.claude/docs/pipeline.md](.claude/docs/pipeline.md).
@@ -73,13 +170,13 @@ Each run is working code with its own tests and documentation.
 | Run | What it is | Docs |
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
-| `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | [design](runs/ai/order-voice/docs/DESIGN.md), [page](runs/ai/order-voice/docs/architecture.html) |
+| `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |
 | `runs/ai/knowledge-graph` | Knowledge-graph extraction with gates and a blind judge | [README](runs/ai/knowledge-graph/README.md), [design](runs/ai/knowledge-graph/docs/DESIGN.md) |
 | `runs/ml/fraud` | Tabular ML case study that ends in a refusal, not a metric | [README](runs/ml/fraud/README.md), [design](runs/ml/fraud/docs/DESIGN.md) |
 | `runs/ml/lending` | Tabular ML case study | [README](runs/ml/lending/README.md), [design](runs/ml/lending/docs/DESIGN.md) |
 | `runs/ml/credit` | Tabular ML prototype; the reference for the ML branch of `/new` | [README](runs/ml/credit/README.md) |
-| `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | [README](runs/ml/best-time-to-call-challenge/README.md) |
+| `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | kept local, not in this repository |
 | `runs/ml/customer segmentation` | Customer segmentation | none yet |
 
 ## Quickstart
