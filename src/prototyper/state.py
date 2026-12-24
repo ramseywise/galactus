@@ -37,6 +37,7 @@ class GraphState(TypedDict, total=False):
     run_id: str
     slug: str
     requirements_track: str
+    requirements_revision: int  # requirements drafts replaced so far; numbers the rev copies
     gate1_revisions: int
     gate2_revisions: int
     loop_end_reason: str | None
@@ -79,6 +80,7 @@ WRITERS: dict[str, tuple[str, ...]] = {
         "open_questions",
         "ml_component",
         "requirements_track",
+        "requirements_revision",
         "spent_usd",
     ),
     "requirements_gate": ("gate1", "gate1_revisions", "gate1_error", "status"),

@@ -9,6 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import copier_api
 import copier_defaults
 import pytest
 import validate_paths
@@ -116,25 +117,13 @@ def test_design_yaml_in_cwd_does_not_change_defaults(tmp_path: Path, monkeypatch
 
 def _backend_at_destination(root: Path, design_yaml: str | None) -> str:
     """Copier's own answer for the backend, with `design_yaml` (or nothing) at the destination."""
-    from copier import Worker
-
     src, dst = root / "src", root / "dst"
     src.mkdir(parents=True)
     dst.mkdir()
     shutil.copy(copier_defaults.COPIER_YAML, src / "copier.yaml")
     if design_yaml is not None:
         (dst / "design.yaml").write_text(design_yaml)
-    with Worker(
-        src_path=str(src),
-        dst_path=dst,
-        data=UNPINNED,
-        defaults=True,
-        pretend=True,
-        unsafe=True,
-        quiet=True,
-    ) as worker:
-        worker._ask()
-        return worker.answers.combined["primary_backend_language"]
+    return copier_api.ask(src, dst, UNPINNED).values["primary_backend_language"]
 
 
 def test_the_design_yaml_above_is_read_when_it_sits_at_the_destination(tmp_path: Path) -> None:
@@ -148,12 +137,10 @@ def test_the_design_yaml_above_is_read_when_it_sits_at_the_destination(tmp_path:
     an error that has nothing to do with the file (a Copier upgrade, a broken copier.yaml)
     fails this test instead of passing it: only the file may make the difference.
     """
-    from copier.errors import UserMessageError
-
     assert _backend_at_destination(tmp_path / "empty", None) == "python"
     try:
         backend = _backend_at_destination(tmp_path / "designed", DESIGN_YAML)
-    except (ValueError, UserMessageError) as exc:
+    except copier_api.CopierRejectedError as exc:
         # Copier 9.19: the partial file leaves a design-gated default empty, and the
         # choice validator rejects it by name.
         assert "Invalid choice" in str(exc), exc
@@ -169,18 +156,18 @@ def test_unknown_name_exits_non_zero(capsys) -> None:
 
 
 def test_a_broken_private_ask_exits_non_zero_with_a_message(monkeypatch, capsys) -> None:
-    """resolve() leans on Copier's private Worker._ask(). If an upgrade removes or breaks
-    it, the caller must get exit 2 and a message, not a traceback or a stale table."""
-    from copier import Worker
+    """resolve() leans on Copier's private Worker._ask(), through copier_api. If an upgrade
+    removes or breaks it, the caller must get exit 2 and a message that names the module to
+    update, not a traceback or a stale table."""
 
     def gone(self) -> None:
-        raise AttributeError("'Worker' object has no attribute '_ask'")
+        raise AttributeError("'Worker' object has no attribute 'answers'")
 
-    monkeypatch.setattr(Worker, "_ask", gone)
+    monkeypatch.setattr(copier_api.worker_class(), "_ask", gone)
     with pytest.raises(SystemExit) as exc:
         _resolve()
     assert exc.value.code == 2
-    assert "copier could not resolve" in capsys.readouterr().err
+    assert "copier_api.py needs updating" in capsys.readouterr().err
 
 
 def test_equal_derived_values_hide_no_validator_finding(monkeypatch) -> None:

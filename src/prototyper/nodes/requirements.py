@@ -12,6 +12,7 @@ from prototyper.nodes import (
     NodeContext,
     NodeFailed,
     build_system,
+    draft_at_the_gate,
     read_prd,
     trace_context,
     typed_json,
@@ -127,9 +128,15 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         "required_headings": required_headings(track, flag_before),
     }
     answers = dict(gate.get("answers") or {}) if revising else {}
+    gate_revisions = int(state.get("gate1_revisions", 0))
     previous_draft = ""
+    # The copy of a replaced draft is numbered by drafts written, not by revises counted: an
+    # invalid decision redrafts without counting (A14) and still owes its own copy. A
+    # checkpoint from before this key existed falls back to the old numbering.
+    draft_no = int(state.get("requirements_revision", max(gate_revisions - 1, 0)))
+    rev_rel = f"requirements.rev{draft_no}.md"
     if revising:
-        previous_draft = run.path(state["requirements_path"]).read_text(encoding="utf-8")
+        previous_draft = draft_at_the_gate(run, state["requirements_path"], rev_rel)
         payload["revision"] = {
             "feedback": gate.get("feedback", ""),
             "gate_error": state.get("gate1_error"),
@@ -189,8 +196,7 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
 
     ml_flag = bool(reply.ml_component) or ml_hits >= 1
     questions = normalise_questions(reply.open_questions, track)
-    n = max(int(state.get("gate1_revisions", 0)) - 1, 0)
-    write_with_rev(run, "requirements.md", f"requirements.rev{n}.md", markdown, revising=revising)
+    write_with_rev(run, "requirements.md", rev_rel, markdown, revising=revising)
 
     out.update(
         {
@@ -198,6 +204,7 @@ def draft_requirements(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
             "open_questions": [q.model_dump(mode="json") for q in questions],
             "ml_component": ml_flag,
             "requirements_track": track,
+            "requirements_revision": draft_no + 1 if revising else 0,
             "spent_usd": ctx.meter.spent,
         }
     )

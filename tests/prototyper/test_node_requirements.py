@@ -150,10 +150,12 @@ def test_deferred_answer_becomes_a_code_written_line(started):
 
 def test_deferred_lines_survive_a_second_revise(started):
     state, ctx = _revise(started, {"q-track": "agent", "q-users": "deferred"})
-    draft_requirements(state, ctx)
+    state.update(draft_requirements(state, ctx))  # as the graph does between two drafts
     state["gate1"] = {"decision": "revise", "answers": {}, "feedback": "again"}
+    state["gate1_revisions"] = 2
     draft_requirements(state, ctx)
     assert "DEFERRED — Who are the users" in _read(state)
+    assert "DEFERRED — Who are the users" in _read(state, "requirements.rev1.md")
 
 
 def test_insert_deferred_is_idempotent_and_ignores_fences():

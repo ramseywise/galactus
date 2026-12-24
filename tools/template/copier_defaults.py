@@ -6,7 +6,8 @@ question, including the hidden ones (`when: false`) whose defaults are Jinja exp
     resolve(["py_project_root", "lg_agent_dir"], {"project_name": "My Project"})
 
 Nothing is rendered. Copier runs its question phase only, in pretend mode, against a lone
-copy of copier.yaml and a new empty destination.
+copy of copier.yaml and a new empty destination. Copier itself is reached only through
+`copier_api`, which is the one module that imports it.
 """
 
 from __future__ import annotations
@@ -14,9 +15,10 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
-import warnings
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+
+import copier_api
 
 COPIER_YAML = Path(__file__).resolve().parents[2] / "copier.yaml"
 
@@ -60,16 +62,6 @@ def resolve_all(
 
     Exits non-zero (SystemExit) when Copier cannot be imported or rejects the answers.
     """
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            from copier import Worker
-    except ImportError as exc:
-        raise _fail(
-            f"cannot import copier ({exc}). It is a dev dependency: run `uv sync`, and "
-            "call this through uv (`uv run python ...`), not bare python3."
-        ) from exc
-
     # Two new temp dirs, never the working directory. The source holds copier.yaml alone,
     # so the result does not depend on git state. The destination is empty because
     # copier.yaml loads `design.yaml` relative to it (_external_data), and a stray one
@@ -80,25 +72,14 @@ def resolve_all(
         dst.mkdir()
         shutil.copy(copier_yaml, src / "copier.yaml")
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                with Worker(
-                    src_path=str(src),
-                    dst_path=dst,
-                    data=dict(answers),
-                    defaults=True,
-                    pretend=True,
-                    unsafe=True,
-                    quiet=True,
-                ) as worker:
-                    # Private in Copier 9: the question phase without the render. The
-                    # dependency is pinned <10 because of this call.
-                    worker._ask()
-                    combined = dict(worker.answers.combined)
-                    hidden = frozenset(worker.answers.hidden)
-                    questions = list(worker.template.questions_data)
-        except Exception as exc:
+            phase = copier_api.ask(src, dst, answers)
+        except copier_api.CopierUnavailableError as exc:
+            raise _fail(
+                f"cannot import copier ({exc}). It is a dev dependency: run `uv sync`, and "
+                "call this through uv (`uv run python ...`), not bare python3."
+            ) from exc
+        except copier_api.CopierUnsupportedError as exc:
+            raise _fail(str(exc)) from exc
+        except copier_api.CopierRejectedError as exc:
             raise _fail(f"copier could not resolve {copier_yaml}: {exc}") from exc
-
-    values = {name: combined[name] for name in questions if name in combined}
-    return values, hidden & values.keys()
+    return phase.values, phase.hidden

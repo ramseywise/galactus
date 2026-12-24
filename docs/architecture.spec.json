@@ -6,7 +6,7 @@
   "meta": [
     [
       "Built",
-      "FRAME, BUILD, REVIEW and CROSS skills; five agents; the review engine; the template; nine runs"
+      "FRAME, BUILD, REVIEW and CROSS skills; seven agents; the review engine; the template; nine runs"
     ],
     [
       "Built, not wired",
@@ -826,7 +826,7 @@
           "title": "Who may do what",
           "tag": "TRUST",
           "toc": "One row per principal, the model included",
-          "claim": "Six principals. Only the engineer can commit, push or move a plan to `READY`; the agents that judge cannot edit.",
+          "claim": "Seven principals. Only the engineer can commit, push or move a plan to `READY`; the agents that judge cannot edit.",
           "tables": [
             {
               "head": [
@@ -864,6 +864,13 @@
                   "The files they are given",
                   "Nothing: no `Edit` or `Write` tool",
                   "A finding that the engine may reject"
+                ],
+                [
+                  "`design-claims`, `design-reader` (sonnet)",
+                  "Claim verdicts, or the questions a page leaves open",
+                  "The files they are given",
+                  "Nothing: no `Edit` or `Write` tool",
+                  "A report the session may act on"
                 ],
                 [
                   "`research-scout` (haiku)",
@@ -1576,7 +1583,7 @@
             ]
           },
           "finding": "It stops where the skills pipeline starts: it renders a scaffold and writes no implementation code.",
-          "caption": "Not drawn: `resolve_track` returns to `draft_requirements`; either gate can send the work back one node or end the run. Exit codes: 0 complete, 10 paused at a gate, 3 render failed, 4 abandoned, 2 the live guard refused.",
+          "caption": "Not drawn: `resolve_track` returns to `draft_requirements`; either gate can send the work back one node or end the run. Exit codes: 0 complete, 1 error, 2 the live guard refused, 3 render failed, 4 abandoned, 10 paused at a gate.",
           "tables": [
             {
               "head": [
@@ -1773,7 +1780,7 @@
           "title": "Enforcement",
           "tag": "C3",
           "toc": "Each hook, the event it answers and whether the repo registers it",
-          "claim": "Seven hooks are registered in the repo's settings and three guards are not. Two of the ten have tests.",
+          "claim": "Eight hooks are registered in the repo's settings and three guards are not. Four of the eleven have tests.",
           "tables": [
             {
               "head": [
@@ -1830,6 +1837,13 @@
                   "`task_complete_check.sh`",
                   "Stop",
                   "Checks before the session reports done",
+                  "Yes",
+                  "@built"
+                ],
+                [
+                  "`hidden_tests_guard.sh`",
+                  "PreToolUse, Bash, Read, Grep or Glob",
+                  "A tripwire and audit log for the benchmark's hidden test directory; does nothing unless `GALACTUS_BENCH_HIDDEN` is set. It fails open on a hook fault, by a recorded decision",
                   "Yes",
                   "@built"
                 ],
@@ -2134,7 +2148,7 @@
                   "cells": [
                     "P2",
                     "The prototyper has run with scripted answers only",
-                    "One priced live run on the gold PRDs, scored against `evals/prototyper/labels.json`",
+                    "One priced live run on the gold PRDs, scored against `evals/prototyper/gold/labels.json`",
                     "Model spend, estimated by `meter.py` before the run; needs approval",
                     "@planned"
                   ]

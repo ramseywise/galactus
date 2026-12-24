@@ -10,6 +10,7 @@ from prototyper.nodes import (
     NodeContext,
     NodeFailed,
     build_system,
+    draft_at_the_gate,
     trace_context,
     typed_json,
     write_with_rev,
@@ -47,7 +48,8 @@ def draft_design(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
         about_this_draft = (
             gate2.get("decision") == "revise" and gate2.get("at_revision") == old_revision
         )
-        fenced += "\n\n" + wrap_design(run.path(state["design_path"]).read_text(encoding="utf-8"))
+        previous = draft_at_the_gate(run, state["design_path"], f"design.rev{old_revision}.md")
+        fenced += "\n\n" + wrap_design(previous)
         payload["revision"] = {
             "findings": latest_valid_findings(state),
             "failed_checks": (state.get("checks") or {}).get("failures", []),

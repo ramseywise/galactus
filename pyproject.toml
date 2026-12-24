@@ -159,6 +159,7 @@ testpaths = [
     "tools/benchmark/tests",
     "tests/unit/template",
     "tools/template/tests",
+    "tests/docs",
 ]
 asyncio_mode = "auto"
 markers = [

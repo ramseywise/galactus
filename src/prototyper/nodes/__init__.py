@@ -101,6 +101,14 @@ def read_prd(state: Mapping[str, Any]) -> str:
     return data.decode("utf-8")  # intake proved it decodes
 
 
+def draft_at_the_gate(run: RunDir, rel: str, rev_rel: str) -> str:
+    """The draft a redraft starts from. Normally that is `rel`. If `rev_rel` already exists,
+    this node ran once from the same state and was killed before its checkpoint: `rel` is
+    then that attempt's output, and the draft the gate showed is the copy in `rev_rel`."""
+    kept = run.path(rev_rel)
+    return (kept if kept.exists() else run.path(rel)).read_text(encoding="utf-8")
+
+
 def write_with_rev(run: RunDir, rel: str, rev_rel: str, text: str, *, revising: bool) -> None:
     """Temp-then-rename write; the replaced draft is copied to `rev_rel` only if that file
     does not already exist, so a replay after a kill cannot overwrite the original (A9)."""

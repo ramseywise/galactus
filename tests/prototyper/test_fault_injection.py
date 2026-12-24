@@ -1,6 +1,6 @@
 """Failure injection: what a run is left holding when something breaks in the middle.
 
-Six failures, one section each. Scripted model and fake copier throughout; no network and no
+Eleven failures, one section each. Scripted model and fake copier throughout; no network and no
 paid call. Where the failure is a dead process, the process is really killed (SIGKILL), so no
 `except` or `finally` gets to tidy up.
 
@@ -10,27 +10,40 @@ paid call. Where the failure is a dead process, the process is really killed (SI
 4. The PRD file changes, or disappears, after intake.
 5. The run directory holds a symlink that points outside it.
 6. The model keeps returning output that fails validation.
+7. The process dies after a work node wrote its artifact and before its checkpoint.
+8. The process dies inside a checkpoint write.
+9. The trace ends in a torn line.
+10. Two processes resume one run directory at once.
+11. The run directory cannot be written: read-only, or the disk is full.
 """
 
+import errno
 import hashlib
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import textwrap
+import time
 
 import pytest
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from prototyper import cli as cli_mod
+from prototyper import runfs as runfs_mod
+from prototyper import trace as trace_mod
 from prototyper.graph import checkpoint_state, open_checkpointer
 from prototyper.nodes.requirements import draft_requirements
 from prototyper.nodes.review import CAP_REVISION, dimensions_for
 from prototyper.render import render_scaffold
 from prototyper.runfs import OutsideRunDir, RunDir
+from prototyper.scripted import default_script
 from prototyper.sections import repo_root
-from prototyper.trace import Tracer, human_inputs
+from prototyper.trace import Tracer, human_inputs, read_events
 from tests.prototyper.conftest import PRD_AGENT
+from tests.prototyper.fault_driver import MARK
 from tests.prototyper.graph_helpers import APPROVE, ROOT, cli_env, drive, events, write_prd
 from tests.prototyper.test_render import ANSWERS
 from tests.prototyper.test_spend_resume import (  # noqa: F401 - `priced` is a fixture
@@ -495,3 +508,445 @@ def test_reviewers_that_never_return_a_valid_envelope_end_at_the_gate_named_as_f
     # two calls per reporter per review, one review per draft, CAP_REVISION redrafts at most
     assert len(calls) == 2 * len(reporters) * (CAP_REVISION + 1)
     assert not (run.run_dir / "scaffold").exists()
+
+
+# --- 7. killed after the artifact was written, before the checkpoint ------------------------
+
+REVISE = {"decision": "revise", "feedback": "say more"}
+
+
+def _driver_cmd(args):
+    return [sys.executable, str(FAULT_DRIVER), *args]
+
+
+def _driver(args, fake, **fault):
+    """The CLI in a child process with one fault armed (see fault_driver.py)."""
+    return subprocess.run(
+        _driver_cmd(args),
+        cwd=ROOT,
+        env=cli_env({**fake.env(), **fault}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _resume_args(run_dir, decision=None):
+    args = ["resume", "--run-dir", str(run_dir), "--dry-run"]
+    return args if decision is None else [*args, "--decision", json.dumps(decision)]
+
+
+def _recording():
+    """The default script, with every drafting prompt kept for the test to read."""
+    seen = []
+
+    def keep(responder):
+        def wrapped(system, user):
+            seen.append(user)
+            return responder(system, user)
+
+        return wrapped
+
+    script = default_script()
+    return {k: keep(script[k]) for k in ("draft_requirements", "draft_design")}, seen
+
+
+def _debris(run_dir):
+    return sorted(
+        p.name for p in run_dir.iterdir() if p.name.endswith(".tmp") or p.name == "scaffold.old"
+    )
+
+
+def _rev_copies(run_dir):
+    return sorted(p.name for p in run_dir.glob("*.rev*.md"))
+
+
+# (node killed, gate decisions made first, decision the killed process carried, artifact the
+#  node rewrites, revision copy it owes, exit code of the resume)
+KILLS_AFTER_THE_WRITE = [
+    ("draft_requirements", [], None, "requirements.md", None, 10),
+    ("draft_requirements", [], REVISE, "requirements.md", "requirements.rev0.md", 10),
+    ("draft_design", [], APPROVE, "design.md", None, 10),
+    ("draft_design", [APPROVE], REVISE, "design.md", "design.rev0.md", 10),
+    ("review_design", [], APPROVE, None, None, 10),
+    ("render_scaffold", [APPROVE], APPROVE, "gap-report.md", None, 0),
+]
+
+
+@pytest.mark.parametrize(
+    ("node", "before", "carried", "artifact", "rev_copy", "exit_code"),
+    KILLS_AFTER_THE_WRITE,
+    ids=[f"{k[0]}-{'redraft' if k[4] else 'first'}" for k in KILLS_AFTER_THE_WRITE],
+)
+def test_a_kill_between_the_artifact_and_the_checkpoint_is_replayed_whole(
+    tmp_path, fake_copier, capsys, node, before, carried, artifact, rev_copy, exit_code
+):
+    prd = write_prd(tmp_path, PRD_AGENT)
+    run_dir = tmp_path / "run"
+    start = ["run", str(prd), "--dry-run", "--run-dir", str(run_dir), "--run-id", RUN_ID]
+    if before or carried is not None:
+        assert _start(prd, run_dir, fake_copier, capsys)[0] == 10
+        for decision in before:
+            assert _resume(run_dir, fake_copier, capsys, decision)[0] == 10
+    at_the_gate = _sha(run_dir / artifact) if rev_copy else None
+    done_before = len(events(run_dir, f"graph.{node}.done"))
+
+    killed = _driver(
+        start if carried is None else _resume_args(run_dir, carried),
+        fake_copier,
+        FAULT_KILL_AT_DONE=node,
+    )
+    assert killed.returncode == -signal.SIGKILL, killed.stderr
+    assert len(events(run_dir, f"graph.{node}.done")) == done_before  # it never reported done
+    if artifact:
+        assert (run_dir / artifact).is_file()  # the write did land before the kill
+
+    script, prompts = _recording()
+    code, out, err = _resume(run_dir, fake_copier, capsys, script=script)
+    assert code == exit_code, err
+    assert len(events(run_dir, f"graph.{node}.done")) == done_before + 1
+    # the replay drafted from what the gate showed, never from the killed process's draft
+    assert not [p for p in prompts if MARK in p]
+    if artifact in ("requirements.md", "design.md"):
+        assert MARK not in (run_dir / artifact).read_text()  # rewritten whole
+    assert _rev_copies(run_dir) == ([rev_copy] if rev_copy else [])
+    if rev_copy:
+        assert _sha(run_dir / rev_copy) == at_the_gate  # the copy is the draft that was replaced
+    assert _debris(run_dir) == []
+    state = _state(run_dir)
+    assert RunDir(run_dir).spend_total() == pytest.approx(state["spent_usd"])
+    if exit_code == 0:
+        assert out["status"] == "complete" and (run_dir / "scaffold" / "README.md").is_file()
+
+
+def test_a_redraft_after_an_invalid_decision_keeps_its_own_copy(tmp_path, fake_copier):
+    # An invalid decision is a revise that does not count toward the limit (A14). The copy
+    # of the draft it replaced must not take the name the next counted revise will use.
+    stale = {"decision": "approve", "token": "design:0"}
+    run = drive(tmp_path, PRD_AGENT, [stale, REVISE], env=fake_copier.env())
+    assert run.paused and run.state["gate1_revisions"] == 1
+    assert len(events(run.run_dir, "graph.draft_requirements.done")) == 3
+    assert _rev_copies(run.run_dir) == ["requirements.rev0.md", "requirements.rev1.md"]
+
+
+# --- 8. killed inside a checkpoint write ----------------------------------------------------
+
+
+def test_a_kill_inside_a_checkpoint_write_resumes_from_the_checkpoint_before_it(
+    tmp_path, fake_copier, capsys
+):
+    prd = write_prd(tmp_path, PRD_AGENT)
+    run_dir = tmp_path / "run"
+    killed = _driver(
+        ["run", str(prd), "--dry-run", "--run-dir", str(run_dir), "--run-id", RUN_ID],
+        fake_copier,
+        FAULT_KILL_IN_CHECKPOINT="draft_requirements",
+    )
+    assert killed.returncode == -signal.SIGKILL, killed.stderr
+    assert len(events(run_dir, "graph.draft_requirements.done")) == 1  # the node had finished
+
+    before = _state(run_dir)  # the database opens
+    assert before["track"] == "agent"  # the checkpoint after route_track stands
+    assert "requirements_path" not in before  # and the one that was being written does not
+
+    code, payload, err = _resume(run_dir, fake_copier, capsys)
+    assert code == 10 and payload["gate"] == "requirements", err
+    # The saver stores a node's writes and the checkpoint after it on separate threads, so
+    # the kill lands either before the writes are stored (the node runs again) or after
+    # (they are applied and it does not). Both are a whole recovery; a mix of them is not.
+    starts = len(events(run_dir, "graph.draft_requirements.start"))
+    assert starts in (1, 2)
+    reran = starts == 2
+    assert (MARK in (run_dir / "requirements.md").read_text()) is not reran
+    assert RunDir(run_dir).spend_total() >= CALL_COST  # the killed process's call
+    assert RunDir(run_dir).spend_total() == pytest.approx(_state(run_dir)["spent_usd"])
+
+
+# --- 9. the trace ends in a torn line -------------------------------------------------------
+
+
+def _tear_last_line(path):
+    data = path.read_bytes()
+    assert data.endswith(b"\n")
+    last = data.rstrip(b"\n").rfind(b"\n") + 1
+    path.write_bytes(data[: last + (len(data) - last) // 2])
+
+
+def test_a_torn_last_trace_line_does_not_stop_the_count_or_the_summary(
+    at_gate1, fake_copier, capsys
+):
+    run_dir, _payload = at_gate1
+    assert _resume(run_dir, fake_copier, capsys, APPROVE)[0] == 10
+    trace = run_dir / "trace.jsonl"
+    whole = len(read_events(trace))
+    _tear_last_line(trace)  # the last event was the design gate's start
+
+    assert len(read_events(trace)) == whole - 1
+    assert human_inputs(trace) == 1
+    code, done, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+    assert code == 0 and done["status"] == "complete", err
+    assert done["human_inputs"] == 2
+    # the first event of the new process starts its own line: it is not lost to the fragment
+    assert len(events(run_dir, "graph.design_gate.start")) == 1
+    assert len(events(run_dir, "graph.design_gate.decision")) == 1
+
+
+def test_a_torn_line_in_the_middle_of_the_trace_is_skipped_and_the_rest_is_read(tmp_path):
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text('{"event": "a"}\n{"event": "graph.x.deci\n{"event": "b"}\n')
+    assert [e["event"] for e in read_events(trace)] == ["a", "b"]
+
+
+# --- 10. two processes resume one run directory ---------------------------------------------
+
+
+def _wait_for(path, proc):
+    deadline = time.monotonic() + 30
+    while not path.exists():
+        assert proc.poll() is None, proc.communicate()
+        assert time.monotonic() < deadline, f"{path} never appeared"
+        time.sleep(0.02)
+
+
+def test_a_second_resume_is_refused_while_the_first_is_running(
+    at_gate1, fake_copier, capsys, tmp_path
+):
+    run_dir, _payload = at_gate1
+    hold = tmp_path / "hold"
+    hold.mkdir()
+    first = subprocess.Popen(
+        _driver_cmd(_resume_args(run_dir, APPROVE)),
+        cwd=ROOT,
+        env=cli_env({**fake_copier.env(), "FAULT_HOLD": "draft_design", "FAULT_HOLD_DIR": hold}),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        _wait_for(hold / "entered", first)  # the first process is inside draft_design
+        for decision in (None, APPROVE):
+            code, out, err = _resume(run_dir, fake_copier, capsys, decision)
+            assert code == 1 and out is None
+            assert "another process" in err and str(run_dir) in err
+        (hold / "go").touch()
+        out, err = first.communicate(timeout=60)
+    finally:
+        if first.poll() is None:
+            first.kill()
+            first.communicate()
+    assert first.returncode == 10, err
+    assert json.loads(out)["gate"] == "design"
+    assert len(events(run_dir, "graph.draft_design.start")) == 1  # drafted once, charged once
+    assert RunDir(run_dir).spend_total() == pytest.approx(_state(run_dir)["spent_usd"])
+    assert human_inputs(run_dir / "trace.jsonl") == 1
+
+    code, done, err = _resume(run_dir, fake_copier, capsys, APPROVE)  # the lock went with it
+    assert code == 0 and done["status"] == "complete", err
+
+
+def test_a_lock_left_by_a_killed_process_does_not_block_the_next_one(tmp_path, fake_copier, capsys):
+    prd = write_prd(tmp_path, PRD_AGENT)
+    run_dir = tmp_path / "run"
+    killed = _driver(
+        ["run", str(prd), "--dry-run", "--run-dir", str(run_dir), "--run-id", RUN_ID],
+        fake_copier,
+        FAULT_KILL_AT_DONE="draft_requirements",
+    )
+    assert killed.returncode == -signal.SIGKILL, killed.stderr
+    assert (run_dir / "run.lock").exists()  # the file stays; the lock on it died with the process
+    assert _resume(run_dir, fake_copier, capsys)[0] == 10
+
+
+# --- 11. the run directory cannot be written ------------------------------------------------
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes through a read-only directory")
+@pytest.mark.parametrize("command", ["resume", "run"])
+def test_a_read_only_run_directory_is_refused_before_anything_runs(
+    tmp_path, fake_copier, capsys, command
+):
+    prd = write_prd(tmp_path, PRD_AGENT)
+    run_dir = tmp_path / "run"
+    if command == "resume":
+        assert _start(prd, run_dir, fake_copier, capsys)[0] == 10
+        before, trace = _state(run_dir), _sha(run_dir / "trace.jsonl")
+    else:
+        run_dir.mkdir()
+    run_dir.chmod(0o555)
+    try:
+        if command == "resume":
+            code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+        else:
+            code, out, err = _start(prd, run_dir, fake_copier, capsys)
+        listing = sorted(p.name for p in run_dir.iterdir())
+    finally:
+        run_dir.chmod(0o755)
+    assert code == 1 and out is None
+    assert "not writable" in err and str(run_dir) in err
+    if command == "resume":
+        assert _state(run_dir) == before and _sha(run_dir / "trace.jsonl") == trace
+        assert _resume(run_dir, fake_copier, capsys, APPROVE)[0] == 10  # writable again
+    else:
+        assert listing == []
+
+
+class _FullDisk:
+    """A file that takes half of what it is given and then reports the disk full."""
+
+    def __init__(self, fh, after=0):
+        self.fh, self.after = fh, after
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.fh.close()
+
+    def write(self, data):
+        if self.after > 0:
+            self.after -= 1
+            return self.fh.write(data)
+        self.fh.write(data[: len(data) // 2])
+        self.fh.flush()
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    def __getattr__(self, name):
+        return getattr(self.fh, name)
+
+
+def _fill_disk_under(monkeypatch, name):
+    """The temp file behind the artifact `name` runs out of space half way through."""
+    real_mkstemp, real_fdopen, doomed = runfs_mod.tempfile.mkstemp, os.fdopen, set()
+
+    def mkstemp(*args, **kwargs):
+        fd, tmp = real_mkstemp(*args, **kwargs)
+        if kwargs.get("prefix") == f".{name}.":
+            doomed.add(fd)
+        return fd, tmp
+
+    def fdopen(fd, *args, **kwargs):
+        fh = real_fdopen(fd, *args, **kwargs)
+        return _FullDisk(fh) if fd in doomed else fh
+
+    monkeypatch.setattr(runfs_mod.tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(runfs_mod.os, "fdopen", fdopen)
+
+
+# (artifact, gate decisions made first, decision carried by the failing call, exit code once
+#  the disk has room again)
+FULL_DISK_AT = [
+    ("requirements.md", None, None, 10),
+    ("requirements.md", [], REVISE, 10),
+    ("design.md", [], APPROVE, 10),
+    ("design.md", [APPROVE], REVISE, 10),
+    ("design.rev0.md", [APPROVE], REVISE, 10),
+    ("gap-report.md", [APPROVE], APPROVE, 0),
+]
+
+
+@pytest.mark.parametrize(
+    ("artifact", "before", "carried", "exit_code"),
+    FULL_DISK_AT,
+    ids=[f"{a}-{'first' if not c or c == APPROVE else 'redraft'}" for a, _b, c, _e in FULL_DISK_AT],
+)
+def test_a_full_disk_at_an_artifact_write_names_the_file_and_leaves_no_half_of_it(
+    tmp_path, fake_copier, capsys, monkeypatch, artifact, before, carried, exit_code
+):
+    prd = write_prd(tmp_path, PRD_AGENT)
+    run_dir = tmp_path / "run"
+    if before is not None:
+        assert _start(prd, run_dir, fake_copier, capsys)[0] == 10
+        for decision in before:
+            assert _resume(run_dir, fake_copier, capsys, decision)[0] == 10
+    target = run_dir / artifact
+    held = _sha(target) if target.exists() else None
+
+    with monkeypatch.context() as patch:
+        _fill_disk_under(patch, artifact)
+        if before is None:
+            code, out, err = _start(prd, run_dir, fake_copier, capsys)
+        else:
+            code, out, err = _resume(run_dir, fake_copier, capsys, carried)
+    assert code == 1 and out is None
+    assert str(target) in err and "No space left" in err
+    # the artifact is the whole previous one, or not there: never the half that was written
+    assert (_sha(target) if target.exists() else None) == held
+    assert [p.name for p in run_dir.iterdir() if p.name.endswith(".tmp")] == []
+
+    code, _out, err = _resume(run_dir, fake_copier, capsys)  # room again: the node reruns
+    assert code == exit_code, err
+    assert target.is_file()
+
+
+def test_a_full_disk_at_the_spend_ledger_stops_the_run_and_names_the_ledger(
+    at_gate1,
+    fake_copier,
+    capsys,
+    monkeypatch,
+    priced,  # noqa: F811
+):
+    run_dir, _payload = at_gate1
+
+    def full(path, *args, **kwargs):
+        if str(path).endswith("spend.ledger"):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runfs_mod, "open", full, raising=False)
+        code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+    assert code == 1 and out is None
+    assert str(run_dir / "spend.ledger") in err and "No space left" in err
+    assert not (run_dir / "design.md").exists()  # a charge that cannot be recorded stops the node
+    code, payload, err = _resume(run_dir, fake_copier, capsys)
+    assert code == 10 and payload["gate"] == "design", err
+
+
+def test_a_full_disk_at_the_trace_stops_the_run_and_names_the_trace(
+    at_gate1, fake_copier, capsys, monkeypatch
+):
+    run_dir, _payload = at_gate1
+    trace = run_dir / "trace.jsonl"
+
+    def full(path, *args, **kwargs):
+        return _FullDisk(open(path, *args, **kwargs), after=2)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trace_mod, "open", full, raising=False)
+        code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+    assert code == 1 and out is None
+    assert str(trace) in err and "No space left" in err
+
+    code, payload, err = _resume(run_dir, fake_copier, capsys, APPROVE)  # the half line is skipped
+    assert code in (10, 1), err
+    if code == 1:  # the approval was checkpointed before the disk filled
+        code, payload, err = _resume(run_dir, fake_copier, capsys)
+    assert code == 10 and payload["gate"] == "design", err
+    assert human_inputs(trace) == 1
+
+
+def test_a_checkpoint_that_cannot_be_written_names_the_database_and_keeps_the_last_one(
+    at_gate1, fake_copier, capsys, monkeypatch
+):
+    run_dir, _payload = at_gate1
+    before = _state(run_dir)
+
+    def full(self, *args, **kwargs):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqliteSaver, "put", full)
+        code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+    assert code == 1 and out is None
+    assert str(run_dir / "checkpoints.sqlite") in err and "disk is full" in err
+    assert _state(run_dir) == before
+
+    # The gate took the decision and its writes are stored; only the checkpoint after it is
+    # missing. The run is not finished, and the decision is not asked for a second time.
+    code, out, err = _resume(run_dir, fake_copier, capsys, APPROVE)
+    assert code == 1 and "no gate is pending" in err
+    code, payload, err = _resume(run_dir, fake_copier, capsys)
+    assert code == 10 and payload["gate"] == "design", err
+    assert human_inputs(run_dir / "trace.jsonl") == 1
+    assert len(events(run_dir, "graph.requirements_gate.done")) == 1

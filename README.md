@@ -113,6 +113,11 @@ files in the run directory. Nothing installs it, runs it, commits it or deploys 
 | A third revise at one gate, or an abort | Exit 4. The run is over |
 | The PRD file is edited or deleted after intake | No effect. A changed snapshot stops the next node that reads it (the three before gate 1) |
 | A run file is a symlink out of the run directory | The write is refused. This covers artifacts, trace, ledger, checkpoints and scaffold |
+| The process is killed after a node wrote its file and before its checkpoint | `resume` runs the node again and replaces the file. A redraft is made from the draft the gate showed, not from the killed process's output, and that draft's `<name>.revN.md` copy is kept |
+| The process is killed, or the write fails, inside a checkpoint write | The database opens and the last whole checkpoint stands. A node that had finished is either run again or its stored result is applied, never half of each; a gate decision already taken is not asked for twice |
+| `trace.jsonl` ends in a torn line | The torn line is skipped when the trace is read, and the next process starts on a new line |
+| Two processes are started on one run directory | The second exits 1 and changes nothing. The first holds a lock on `run.lock`, which ends with the process (POSIX only) |
+| The run directory is read-only, or the disk fills | Read-only: exit 1 before anything runs. Full disk: exit 1 naming the file that could not be written, with no half-written file left; `resume` continues once there is room |
 
 Each row has a test in
 [tests/prototyper/test_fault_injection.py](tests/prototyper/test_fault_injection.py); the

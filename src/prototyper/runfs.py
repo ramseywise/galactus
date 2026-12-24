@@ -26,6 +26,15 @@ class OutsideRunDir(ValueError):
     """A write target resolved to somewhere outside the run directory."""
 
 
+class RunWriteError(OSError):
+    """A write inside the run directory failed (disk full, read-only, ...). The message names
+    the file, which a bare ``OSError`` from a file object does not."""
+
+
+def _named(target: Path, err: OSError) -> RunWriteError:
+    return RunWriteError(f"cannot write {target}: {err.strerror or err}")
+
+
 class RunDir:
     def __init__(self, root: Path | str):
         self.root = Path(root).resolve()
@@ -47,15 +56,21 @@ class RunDir:
     def write_bytes(self, rel: str | Path, data: bytes) -> Path:
         """Temp-then-rename, byte-exact (no newline translation)."""
         target = self._resolve(rel)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+        except OSError as err:
+            raise _named(target, err) from err
         try:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
             os.replace(tmp, target)
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
+        except BaseException as err:
+            # the half-written temp file goes; the target is the previous whole file, or absent
+            with contextlib.suppress(OSError):
                 os.unlink(tmp)
+            if isinstance(err, OSError):
+                raise _named(target, err) from err
             raise
         return target
 
@@ -66,14 +81,12 @@ class RunDir:
         """Append one line. If the file ends mid-line (a write torn by a kill), start a new
         line first so this record never fuses onto the fragment."""
         target = self._resolve(rel)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "a+b") as fh:
-            lead = b""
-            if fh.tell() > 0:
-                fh.seek(-1, os.SEEK_END)
-                if fh.read(1) != b"\n":
-                    lead = b"\n"
-            fh.write(lead + line.rstrip("\n").encode("utf-8") + b"\n")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "a+b") as fh:
+                fh.write(torn_tail_lead(fh) + line.rstrip("\n").encode("utf-8") + b"\n")
+        except OSError as err:
+            raise _named(target, err) from err
         return target
 
     def record_spend(self, cost: float) -> None:
@@ -159,6 +172,15 @@ class RunDir:
 
     def remove_stale_tmp(self) -> None:
         self._remove(self._resolve("scaffold.tmp"))
+
+
+def torn_tail_lead(fh: Any) -> bytes:
+    """A newline if the binary append-mode file `fh` ends mid-line, else nothing."""
+    fh.seek(0, os.SEEK_END)
+    if fh.tell() == 0:
+        return b""
+    fh.seek(-1, os.SEEK_END)
+    return b"" if fh.read(1) == b"\n" else b"\n"
 
 
 def default_run_dir(repo_root: Path | str, slug: str, run_id: str) -> Path:
