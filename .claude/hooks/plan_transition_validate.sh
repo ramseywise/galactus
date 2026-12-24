@@ -52,7 +52,8 @@ fragment=$(claude_content 2>/dev/null) || block "plan_transition_validate: could
 # Same reason recorded at plan_status_validate.sh:14-18: command substitution
 # processes backticks as legacy command substitution *before* the quoted heredoc
 # protects them, which mangles the fence regexes below into a syntax error.
-_py=$(mktemp -t plan_transition_validate) || {
+# Full template, not `mktemp -t <prefix>`: GNU mktemp (CI) rejects a template with no X's.
+_py=$(mktemp "${TMPDIR:-/tmp}/plan_transition_validate.XXXXXX") || {
   log_event "plan_transition_validate" 2 "validator could not run (mktemp): $path"
   block "plan_transition_validate: the validator could not run (no temp file) for $path — write blocked"
 }

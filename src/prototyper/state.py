@@ -19,6 +19,7 @@ class GraphState(TypedDict, total=False):
     track_source: str | None
     track_signals: dict[str, Any]
     track_evidence: list[str]
+    track_refusal: str | None  # why code refused the model's track answer; shown at gate 1
     requirements_path: str
     open_questions: list[dict[str, Any]]
     ml_component: bool
@@ -71,7 +72,7 @@ WRITERS: dict[str, tuple[str, ...]] = {
         "course_grounding",
     ),
     "route_track": ("track", "track_source", "track_signals"),
-    "resolve_track": ("track", "track_source", "track_evidence", "spent_usd"),
+    "resolve_track": ("track", "track_source", "track_evidence", "track_refusal", "spent_usd"),
     # `track` and `track_source` only when a gate-1 `track_override` is applied (Step 15).
     "draft_requirements": (
         "track",

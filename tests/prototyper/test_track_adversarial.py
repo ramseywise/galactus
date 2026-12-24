@@ -15,6 +15,7 @@ import pytest
 from prototyper import router
 from prototyper.checks import (
     REQUIREMENT_HEADINGS_ML,
+    agent_design_headings,
     design_required_headings,
     required_headings,
 )
@@ -167,9 +168,13 @@ def test_an_ml_track_design_loads_the_agent_architecture_but_is_not_asked_for_it
     state, ctx = _routed(started, STRONG_ML_WEAK_AGENT)
     state.update(draft_requirements(state, ctx))
     assert router.AGENT_ARCHITECTURE in _design_files(state)
-    wanted = design_required_headings("ml", True)
-    for agent_only in ("Loop", "Graph", "Prompt", "Context"):
-        assert agent_only not in wanted
+    wanted = {h.casefold() for h in design_required_headings("ml", True)}
+    # every heading the agent template has and the ML list does not share by name
+    agent_only = {h.casefold() for h in agent_design_headings()} - wanted
+    assert {"loop", "graph", "prompt", "context"} <= agent_only
+    # no ML heading carries an agent-only one inside it ("Agent loop" would, "Loop" exact would not)
+    carried = sorted((w, a) for w in wanted for a in agent_only if a in w)
+    assert carried == []
 
 
 # --- both, evenly --------------------------------------------------------------------------
@@ -293,19 +298,53 @@ def test_documented_limit_the_evidence_check_proves_presence_not_support_gate_1_
     assert gate1_payload(state)["track"]["evidence"] == [MODEL_QUOTE]
 
 
-def test_documented_limit_gate_1_shows_a_refused_model_answer_as_unknown_with_the_rules_reason(
-    started,
-):
-    """The model's `agent` answer is refused by code (the rule saw ML hits). Gate 1 gets only
-    `unknown`, decided by `model`, no evidence and the rule's reason; the refusal reason and
-    the model's own answer reach the tracer (`resolve.py`), not the gate."""
+def test_gate_1_shows_a_refused_model_answer_as_unknown_with_what_it_said_and_why(started):
+    """The model's `agent` answer is refused by code (the rule saw ML hits). Gate 1 gets
+    `unknown`, decided by `model`, no evidence, the rule's reason, and `refusal`: the answer
+    the model gave and the code's reason for not letting it stand. The model's own `reason`
+    text stays in the trace."""
     said_agent = {"track": "agent", "evidence": ["An agent loop that makes"], "reason": "r"}
     state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_agent})
     state.update(resolve_track(state, ctx))
     track = gate1_payload(state)["track"]
     assert (track["decided"], track["decided_by"], track["evidence"]) == ("unknown", "model", [])
     assert "too close to classify" in track["reason"]
+    assert track["refusal"] == (
+        "model answered agent; refused: rule saw an ML signal and the model said agent"
+    )
     assert track["other_track_signal"] == {"ml_hits": 2, "agent_hits": 3}
+
+
+def test_gate_1_refusal_is_empty_when_the_model_answer_stood_or_was_itself_unknown(started):
+    stood = {"track": "ml", "evidence": ["The fraud check inside it is trained"], "reason": "r"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: stood})
+    state.update(resolve_track(state, ctx))
+    assert state["track"] == "ml" and gate1_payload(state)["track"]["refusal"] is None
+    own = {"track": "unknown", "evidence": [], "reason": "model text"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: own})
+    state.update(resolve_track(state, ctx))
+    assert state["track"] == "unknown" and gate1_payload(state)["track"]["refusal"] is None
+
+
+@pytest.mark.parametrize("signals", [None, {}, {"agent_hits": 3}, {"ml_hits": None}, "x"])
+def test_an_agent_answer_is_refused_when_the_rules_ml_count_cannot_be_read(started, signals):
+    # contract 6: a missing count is not a count of zero
+    said_agent = {"track": "agent", "evidence": ["An agent loop that makes"], "reason": "r"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_agent})
+    if signals is None:
+        del state["track_signals"]
+    else:
+        state["track_signals"] = signals
+    out = resolve_track(state, ctx)
+    assert out["track"] == "unknown" and out["track_evidence"] == []
+    assert "rule signals missing" in out["track_refusal"]
+
+
+def test_an_ml_answer_still_stands_when_the_rules_ml_count_cannot_be_read(started):
+    said_ml = {"track": "ml", "evidence": ["The fraud check inside it is trained"], "reason": "r"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_ml})
+    del state["track_signals"]
+    assert resolve_track(state, ctx)["track"] == "ml"
 
 
 def test_a_declared_agent_track_over_an_ml_body_still_carries_the_ml_sections(started):

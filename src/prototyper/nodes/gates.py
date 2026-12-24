@@ -77,6 +77,8 @@ def gate1_payload(state: GraphState) -> dict[str, Any]:
             "decided_by": state.get("track_source") or "none",
             "evidence": list(state.get("track_evidence") or []),
             "reason": (sig.get("detector") or {}).get("reason"),
+            # set when code refused the model's answer: what it said and why it did not stand
+            "refusal": state.get("track_refusal"),
             "other_track_signal": other,
         },
         "requirements": {

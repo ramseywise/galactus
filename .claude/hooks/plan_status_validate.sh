@@ -18,7 +18,8 @@ on_spike_branch "$path" && exit 0
 # below (`{3,}` and friends) were mangled into a syntax error the moment this
 # block started being captured. A file has no such layer.
 # A check that cannot run must not wave the write through (CLAUDE.md contract 6).
-_py=$(mktemp -t plan_status_validate) || {
+# Full template, not `mktemp -t <prefix>`: GNU mktemp (CI) rejects a template with no X's.
+_py=$(mktemp "${TMPDIR:-/tmp}/plan_status_validate.XXXXXX") || {
   log_event "plan_status_validate" 2 "validator could not run (mktemp): $path"
   block "plan_status_validate: the validator could not run (no temp file) for $path — write blocked"
 }

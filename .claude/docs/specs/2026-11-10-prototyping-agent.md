@@ -229,10 +229,13 @@ failure and is never counted as zero findings. Starting dimensions: `review-inte
 **Feedback signals.** Failed checks and validated findings are passed to the revision call as
 typed data. A track decision whose evidence is not in the PRD is downgraded to `unknown`.
 The check proves the quotes exist and are long enough, not that they support the answer
-(limit, by decision 2026-12-24): gate 1 shows `track.evidence` and `other_track_signal` to a
-person, who is the support check. A model answer refused by code reaches gate 1 as `unknown`
-decided by `model`, with the rule's reason; the refusal reason and the model's own answer go to
-the tracer only.
+(limit, by decision 2026-12-24, D3 in `.claude/docs/decisions/2026-12-24-track-routing-mixed-prd.md`): gate 1 shows
+`track.evidence` and `other_track_signal` to a person, who is the support check. A model answer
+refused by code reaches gate 1 as `unknown` decided by `model`, with the rule's reason and
+`track.refusal`: the answer the model gave and the code's reason for refusing it, both written
+by code. The model's own `reason` text goes to the tracer only. When the rule's ML count cannot
+be read, an `agent` answer is refused (a missing count is not a count of zero); `ml` still
+stands.
 
 **Rollback.** Delete the run directory. The scaffold renders into `scaffold.tmp` and is
 renamed to `scaffold/` only after exit 0, so a failed or interrupted render leaves no
@@ -317,7 +320,7 @@ flowchart TD
 |---|---|---|---|
 | `intake_prd` | code | PRD path | `prd_path`, `prd_sha256`, `run_dir` |
 | `route_track` | code (`review.detect_track`) | PRD | `track`, `track_source`, `track_signals` |
-| `resolve_track` | model + evidence check | PRD, `track_signals` | `track`, `track_source`, `track_evidence` |
+| `resolve_track` | model + evidence check | PRD, `track_signals` | `track`, `track_source`, `track_evidence`, `track_refusal` |
 | `draft_requirements` | model + `check_requirements` | PRD, `track`, gate-1 feedback | `requirements_path`, `open_questions`, `ml_component` |
 | `requirements_gate` | interrupt only | summary fields | `gate1` |
 | `draft_design` | model | requirements, findings, gate-2 feedback | `design_path`, `components`, `revision` |
