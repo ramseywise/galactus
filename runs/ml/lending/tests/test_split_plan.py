@@ -10,9 +10,10 @@ import pytest
 
 pytest.importorskip("ml.evaluation.splitting")
 
+from ml.evaluation.splitting import GroupLeakageError
+
 import splits
 from frame import GROUP_COL, TARGET
-from ml.evaluation.splitting import GroupLeakageError
 
 
 def _frame() -> pd.DataFrame:

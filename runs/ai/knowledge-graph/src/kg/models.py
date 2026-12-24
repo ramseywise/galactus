@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from experiments.record import NotApplicable as NotApplicable
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from experiments.record import NotApplicable as NotApplicable
 from kg.profile.normalise import norm_surface
 
 

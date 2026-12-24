@@ -7,10 +7,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-from kg_fakes import SCRIPTED, ScriptedProposer, ScriptedSeat
-
 from experiments.io import read_record
 from experiments.record import NotApplicable
+from kg_fakes import SCRIPTED, ScriptedProposer, ScriptedSeat
+
 from kg import build as kb
 from kg.config import Settings
 from kg.contract import NotApproved, approve, load_pack

@@ -14,6 +14,7 @@ from pathlib import Path
 from experiments.io import write_record
 from experiments.provenance import capture_code_state
 from experiments.record import DataIdentity, ExecutionConfig, NotApplicable, RunRecord
+
 from kg.build import BuildReport
 
 RUN_KIND = "kg-build"

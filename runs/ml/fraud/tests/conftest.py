@@ -53,6 +53,7 @@ def _run_means_this_runs_run(monkeypatch):
         return
     monkeypatch.setitem(sys.modules, "run", module)
 
+
 # The only real `ml.reporting.html.write_report` output committed anywhere in this repo.
 # The fraud poc's own report.html is gitignored, so the sibling poc's artefact is the
 # committed ground truth for the toolkit's markup.

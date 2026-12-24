@@ -127,7 +127,7 @@ class TestAnchorDriftIsLoud:
         ("anchor", "inject", "what"),
         [
             ("<h2>Model comparison</h2>", _inject_refusal_banner, "refusal banner"),
-            ("<dl class=\"meta\">", _inject_floor_note, "floor fact"),
+            ('<dl class="meta">', _inject_floor_note, "floor fact"),
             ("</body>", _inject_fairness_notes, "fairness notes"),
         ],
     )
