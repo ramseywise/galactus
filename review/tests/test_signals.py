@@ -210,7 +210,9 @@ LEGACY_DOC_LABELS: dict[str, str | None] = {
     # A fraud-detection POC — tabular modelling.
     "2026-08-11-gal-4-phase2-ml-fraud-poc.md": "ml",
     # Eval-harness extraction for the AI pipeline.
-    "2026-08-11-gal-4-phase3-ai-evals-extraction.md": "agent",
+    # Human read is agent; the rule sees agent 2, ml 1 and abstains by design
+    # (an agent win over an ML hit needs a lead of 2; plan 2026-12-24 Q1).
+    "2026-08-11-gal-4-phase3-ai-evals-extraction.md": None,
     # Dry-run modes for the pipeline — tooling, neither track.
     "2026-08-11-gal-4-phase4-dry-run-modes.md": None,
     # Making an unrun reporter distinguishable from a clean one — tooling.
@@ -439,9 +441,41 @@ STRONG_AGENT = "A tool-calling agent with a system prompt and a retrieval step o
 STRONG_ML = "We train a classifier with a train/test split, report AUC and check for leakage."
 
 
-def test_strong_agent_evidence_with_one_ml_word_routes_agent():
+def test_agent_two_ahead_of_one_ml_word_abstains():
+    # agent 2 vs ml 1: a lead of 1 over an ML hit is too close; the model path decides.
     got = track_signals(STRONG_AGENT + " It reports AUC once.")
-    assert (got.ml_hits, got.agent_hits, got.track) == (1, 2, "agent")
+    assert (got.ml_hits, got.agent_hits, got.track) == (1, 2, None)
+    assert "too close to classify" in got.reason and "ml=1, agent=2" in got.reason
+
+
+def test_agent_three_against_one_ml_word_routes_agent():
+    got = track_signals(STRONG_AGENT + " It also reads a tabular export. A subagent plans.")
+    assert (got.ml_hits, got.agent_hits, got.track) == (1, 3, "agent")
+
+
+def test_agent_three_against_two_ml_hits_abstains():
+    got = track_signals(STRONG_AGENT + " A subagent plans. A train/test split, scored by AUC.")
+    assert (got.ml_hits, got.agent_hits, got.track) == (2, 3, None)
+
+
+def test_agent_four_against_two_routes_agent():
+    got = track_signals(
+        STRONG_AGENT + " A subagent plans over an MCP server. A train/test split, scored by AUC."
+    )
+    assert (got.ml_hits, got.agent_hits, got.track) == (2, 4, "agent")
+
+
+def test_a_margin_abstention_does_not_fall_through_to_files(tmp_path: Path):
+    # Same shape as the thin-evidence abstention: it returns before the files branch.
+    ml_file = tmp_path / "model.py"
+    ml_file.write_text("import sklearn\nfrom sklearn.ensemble import RandomForestClassifier\n")
+    assert detect_signals([str(ml_file)], repo_root=str(tmp_path))["is_ml_code"]
+    got = detect_track(
+        doc_text=STRONG_AGENT + " It reports AUC once.",
+        files=[str(ml_file)],
+        repo_root=str(tmp_path),
+    )
+    assert got["track"] is None and got["source"] == "doc"
 
 
 def test_strong_ml_evidence_with_one_agent_word_routes_ml():

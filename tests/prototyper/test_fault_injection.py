@@ -658,16 +658,20 @@ def test_a_kill_inside_a_checkpoint_write_resumes_from_the_checkpoint_before_it(
 
     before = _state(run_dir)  # the database opens
     assert before["track"] == "agent"  # the checkpoint after route_track stands
-    assert "requirements_path" not in before  # and the one that was being written does not
-
-    code, payload, err = _resume(run_dir, fake_copier, capsys)
-    assert code == 10 and payload["gate"] == "requirements", err
     # The saver stores a node's writes and the checkpoint after it on separate threads, so
     # the kill lands either before the writes are stored (the node runs again) or after
     # (they are applied and it does not). Both are a whole recovery; a mix of them is not.
+    # Which one happened is visible here already: reading the state applies stored writes.
+    # (This was asserted absent outright until 2026-12-24, which failed on CI whenever the
+    # kill landed after the writes.)
+    writes_stored = "requirements_path" in before
+
+    code, payload, err = _resume(run_dir, fake_copier, capsys)
+    assert code == 10 and payload["gate"] == "requirements", err
     starts = len(events(run_dir, "graph.draft_requirements.start"))
     assert starts in (1, 2)
     reran = starts == 2
+    assert reran is not writes_stored  # the resume agrees with what the database held
     assert (MARK in (run_dir / "requirements.md").read_text()) is not reran
     assert RunDir(run_dir).spend_total() >= CALL_COST  # the killed process's call
     assert RunDir(run_dir).spend_total() == pytest.approx(_state(run_dir)["spent_usd"])

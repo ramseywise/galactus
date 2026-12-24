@@ -86,6 +86,8 @@ survive to production and are expensive to unwind. An agent item planned as ML g
 some irrelevant questions in an interview. The costlier miss decides the tie, and
 `agent-uncertainty.md` §asymmetric cost is the reference.
 
+An `agent` win over any ML hit needs a lead of 2; thinner than that abstains (2026-12-24, B1).
+
 ### Doc-text patterns
 
 Reuse `_ML_IMPORT_PATTERNS` / `_AGENT_IMPORT_PATTERNS` against fenced code blocks. Add

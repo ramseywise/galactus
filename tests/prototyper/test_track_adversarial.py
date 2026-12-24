@@ -6,14 +6,18 @@ context the router then loads for the design and its review. The primary track a
 component are separate facts: an agent system can carry a fitted model, and must then keep
 both the agent architecture and the leakage discipline.
 
-Scripted model only. Tests whose name says `known_limit` pin behaviour that is a gap, so a
-change to it is seen rather than silent.
+Scripted model only. Tests whose name says `known_limit` or `documented_limit` pin behaviour
+that is a gap, so a change to it is seen rather than silent.
 """
 
 import pytest
 
 from prototyper import router
-from prototyper.checks import REQUIREMENT_HEADINGS_ML, required_headings
+from prototyper.checks import (
+    REQUIREMENT_HEADINGS_ML,
+    design_required_headings,
+    required_headings,
+)
 from prototyper.graph import after_route
 from prototyper.nodes.gates import gate1_conflicts, gate1_payload
 from prototyper.nodes.requirements import draft_requirements
@@ -45,6 +49,12 @@ TIED_BOTH = (
 AGENT_OUTVOTES_ML = (
     "An agent loop that makes a tool call for each claim and uses retrieval over the policy "
     "wording. The fraud check inside it is trained with a train/test split and judged by AUC."
+)
+# agent: 4 (agent loop, tool call, retrieval, system prompt), ml: 2. A lead of 2 is enough for the rule.
+AGENT_CLEARLY_OUTVOTES_ML = (
+    "An agent loop that makes a tool call for each claim, uses retrieval over the policy "
+    "wording and reads a system prompt. The fraud check inside it is trained with a "
+    "train/test split and judged by AUC."
 )
 # No pattern on either side: the model inside the agent is described in plain words.
 EMBEDDED_MODEL_PLAIN_WORDS = (
@@ -99,7 +109,7 @@ def test_strong_agent_with_one_ml_word_stays_agent_and_keeps_the_ml_discipline(s
 
 
 def test_the_weaker_track_signal_is_put_in_front_of_the_person_at_gate_1(started):
-    state, ctx = _routed(started, AGENT_OUTVOTES_ML)
+    state, ctx = _routed(started, AGENT_CLEARLY_OUTVOTES_ML)
     state.update(draft_requirements(state, ctx))
     payload = gate1_payload(state)
     assert payload["track"]["decided"] == "agent" and payload["track"]["decided_by"] == "rule"
@@ -107,14 +117,32 @@ def test_the_weaker_track_signal_is_put_in_front_of_the_person_at_gate_1(started
     assert payload["ml_component"] is True
 
 
-def test_known_limit_the_rule_lets_agent_outvote_two_ml_hits_without_abstaining(started):
-    # The model path refuses `agent` at one ML hit (check_decision); the rule path does not.
-    # What stands between this PRD and an agent-only build is the ml_component flag and the
-    # gate-1 payload, both asserted above. Changing the rule is a routing decision.
+def test_the_rule_abstains_when_agent_leads_an_ml_hit_by_less_than_two(started):
     state, _ctx = _routed(started, AGENT_OUTVOTES_ML)
-    assert state["track"] == "agent" and state["track_signals"]["ml_hits"] == 2
-    said_agent = TrackDecision(track="agent", evidence=["An agent loop that makes"], reason="r")
-    assert check_decision(said_agent, AGENT_OUTVOTES_ML, 2)[0] == "unknown"
+    assert state["track"] is None
+    assert (state["track_signals"]["ml_hits"], state["track_signals"]["agent_hits"]) == (2, 3)
+    assert after_route(state) == "resolve_track"
+
+
+def test_the_rule_and_the_model_path_agree_when_agent_leads_an_ml_hit_by_one(started):
+    # Agent 3 vs ml 2: the rule abstains; the model path refuses `agent` at any ML hit.
+    said_agent = {"track": "agent", "evidence": ["An agent loop that makes"], "reason": "r"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_agent})
+    state.update(resolve_track(state, ctx))
+    assert state["track"] == "unknown" and state["track_evidence"] == []
+
+    said_ml = {"track": "ml", "evidence": ["trained with a train/test split"], "reason": "r"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_ml})
+    state.update(resolve_track(state, ctx))
+    assert (state["track"], state["track_source"]) == ("ml", "model")
+
+
+def test_a_clear_agent_lead_over_ml_hits_still_routes_by_rule(started):
+    # Stated limit: with a lead of 2 the model is not asked, though its path would refuse agent.
+    state, _ctx = _routed(started, AGENT_CLEARLY_OUTVOTES_ML)
+    sig = state["track_signals"]
+    assert (sig["ml_hits"], sig["agent_hits"]) == (2, 4)
+    assert (state["track"], state["track_source"]) == ("agent", "rule")
 
 
 # --- strong ML, weak agent -----------------------------------------------------------------
@@ -131,14 +159,17 @@ def test_strong_ml_with_one_agent_word_routes_ml_with_leakage_review(started):
     assert payload["track"]["other_track_signal"] == {"track": "agent", "hits": 1}
 
 
-def test_known_limit_an_ml_track_design_never_loads_the_agent_architecture(started):
-    # There is no `agent_component` flag to mirror `ml_component`: an ML-primary system with
-    # an agent part gets ML context only. The override at gate 1 is the way to the hybrid row.
+def test_an_ml_track_design_loads_the_agent_architecture_but_is_not_asked_for_its_headings(
+    started,
+):
+    # Stated limit: B2 loads the text only. There is no `agent_component` flag, and the ML
+    # design headings stay a fixed list, so nothing checks an ML design uses the agent part.
     state, ctx = _routed(started, STRONG_ML_WEAK_AGENT)
     state.update(draft_requirements(state, ctx))
-    assert router.AGENT_ARCHITECTURE not in _design_files(state)
-    hybrid = _files(assemble("draft_design", "agent", True))
-    assert router.AGENT_ARCHITECTURE in hybrid and router.ML_SELECT in hybrid
+    assert router.AGENT_ARCHITECTURE in _design_files(state)
+    wanted = design_required_headings("ml", True)
+    for agent_only in ("Loop", "Graph", "Prompt", "Context"):
+        assert agent_only not in wanted
 
 
 # --- both, evenly --------------------------------------------------------------------------
@@ -204,7 +235,8 @@ def test_track_and_ml_component_are_independent_inputs_to_every_router_row(track
         assert ("leakage" in dimensions_for(track, flag)) == wants_ml
         files = _files(assemble("draft_design", track, flag))
         assert (router.ML_SELECT in files) == wants_ml
-        assert (router.AGENT_ARCHITECTURE in files) == (track == "agent")
+        # every design loads section 0: ML designs routinely wrap a call to a model
+        assert router.AGENT_ARCHITECTURE in files
 
 
 # --- contradictory model evidence ----------------------------------------------------------
@@ -245,13 +277,35 @@ def test_agent_answer_against_a_rule_ml_hit_abstains_and_the_run_cannot_pass_gat
     assert any("track is unknown" in c for c in conflicts)
 
 
-def test_known_limit_a_verbatim_quote_about_the_model_can_back_an_agent_answer():
+def test_documented_limit_the_evidence_check_proves_presence_not_support_gate_1_shows_the_quote():
     # The check is that the quote exists, not that it argues for the answer. With no ML hit
     # from the rule, `agent` stands on the sentence that describes the fitted model. The
     # quote is shown at gate 1 (`track.evidence`), which is where a person can catch it.
     d = TrackDecision(track="agent", evidence=[MODEL_QUOTE], reason="r")
     assert check_decision(d, EMBEDDED_MODEL_PLAIN_WORDS, 0)[0] == "agent"
     assert check_decision(d, EMBEDDED_MODEL_PLAIN_WORDS, 1)[0] == "unknown"
+    state = {
+        "track": "agent",
+        "track_source": "model",
+        "track_evidence": [MODEL_QUOTE],
+        "track_signals": {"ml_hits": 0, "agent_hits": 0},
+    }
+    assert gate1_payload(state)["track"]["evidence"] == [MODEL_QUOTE]
+
+
+def test_documented_limit_gate_1_shows_a_refused_model_answer_as_unknown_with_the_rules_reason(
+    started,
+):
+    """The model's `agent` answer is refused by code (the rule saw ML hits). Gate 1 gets only
+    `unknown`, decided by `model`, no evidence and the rule's reason; the refusal reason and
+    the model's own answer reach the tracer (`resolve.py`), not the gate."""
+    said_agent = {"track": "agent", "evidence": ["An agent loop that makes"], "reason": "r"}
+    state, ctx = _routed(started, AGENT_OUTVOTES_ML, {"resolve_track": lambda s, u: said_agent})
+    state.update(resolve_track(state, ctx))
+    track = gate1_payload(state)["track"]
+    assert (track["decided"], track["decided_by"], track["evidence"]) == ("unknown", "model", [])
+    assert "too close to classify" in track["reason"]
+    assert track["other_track_signal"] == {"ml_hits": 2, "agent_hits": 3}
 
 
 def test_a_declared_agent_track_over_an_ml_body_still_carries_the_ml_sections(started):

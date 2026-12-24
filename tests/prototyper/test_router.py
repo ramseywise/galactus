@@ -96,13 +96,15 @@ def test_assembly_is_deterministic():
     assert assemble("draft_design", "agent").sha256 != assemble("draft_design", "ml", True).sha256
 
 
-def test_ml_only_design_row_has_no_agent_architecture():
+def test_ml_design_row_loads_agent_architecture_and_ml_select():
     ml = assemble("draft_design", "ml", True)
     agent = assemble("draft_design", "agent")
-    assert not any(s.file == router.AGENT_ARCHITECTURE for s in ml.sections)
+    assert any(s.file == router.AGENT_ARCHITECTURE for s in ml.sections)
     assert any(s.file == router.AGENT_ARCHITECTURE for s in agent.sections)
     assert any(s.file == router.ML_SELECT for s in ml.sections)
     assert not any(s.file == router.ML_SELECT for s in agent.sections)
+    # headroom: the extra section keeps the ML row under its cap (assemble raises otherwise)
+    assert ml.est_tokens < router.CAPS["draft_design"]
 
 
 def test_hybrid_design_keeps_architecture_and_adds_ml():

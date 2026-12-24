@@ -84,6 +84,7 @@ _ML_PATH_PATTERNS = [
 # The two tracks a work item can route to. The single place a track name is
 # enumerated — a second list would be a second answer to "what tracks exist".
 _TRACKS = ("ml", "agent")
+_AGENT_MARGIN = 2  # agent must lead by this many hits when any ML hit is present
 
 # Prose patterns for doc-level track detection. These are deliberately *not*
 # paraphrases of the import lists above: an import already has a pattern, and
@@ -363,7 +364,9 @@ def detect_track(
     Tie-break at the `doc` and `files` levels: both signals true → `ml` wins.
     Asymmetric cost (`agent-uncertainty.md` §asymmetric cost) — routing ML work
     to the agent track skips leakage discipline, which is the expensive
-    direction to get wrong.
+    direction to get wrong. Same asymmetry on the other side: an `agent` win
+    over any ML hit needs a lead of `_AGENT_MARGIN` (2) hits, thinner than that
+    abstains so the model path decides. `ml` wins are untouched.
 
     Returns `track`, `source`, `confidence`, `reason`, and `default_track`.
     """
@@ -396,6 +399,17 @@ def detect_track(
                     "reason": (
                         f"only {hits} distinct doc pattern(s) matched "
                         f"(ml={ml_hits}, agent={agent_hits}); too thin to classify"
+                    ),
+                    "default_track": "agent",
+                }
+            if track == "agent" and ml_hits >= 1 and agent_hits - ml_hits < _AGENT_MARGIN:
+                return {
+                    "track": None,
+                    "source": "doc",
+                    "confidence": "low",
+                    "reason": (
+                        f"agent leads by {agent_hits - ml_hits} with {ml_hits} ML hit(s) "
+                        f"(ml={ml_hits}, agent={agent_hits}); too close to classify"
                     ),
                     "default_track": "agent",
                 }

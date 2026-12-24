@@ -24,6 +24,11 @@ def check_decision(decision: TrackDecision, prd: str, ml_hits: int) -> tuple[str
     substring of the PRD, or an ``agent`` answer when the rule saw an ML signal (the expensive
     direction to get wrong, agent-uncertainty.md section 3). ``ml`` is never blocked on that
     ground: the cheap direction.
+
+    Limit, by decision 2026-12-24: this proves the quotes exist and are long enough, not that
+    they support the answer. A real quote about a fitted model can back ``agent`` when the rule
+    saw no ML hit. Gate 1 shows ``track.evidence`` and ``other_track_signal`` to a person, who is
+    the support check.
     """
     if decision.track == "unknown":
         return "unknown", [], decision.reason

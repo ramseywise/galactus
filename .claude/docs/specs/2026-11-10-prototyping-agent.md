@@ -161,8 +161,9 @@ is a table, and the model has no influence on it.
 
 The durable-question line is each layer ref's stated minimum bar, so the design node gets the
 bar for all layers for about nine lines, where loading all the refs would cost about 45k
-tokens. An ML-only design loads no `agent-architecture` section and uses an ML output
-format composed from the `ml-select` shape and the `proto-research` ML contract.
+tokens. Every design loads `agent-architecture` section 0, ML designs included; ML designs
+are still not checked for agent headings. ML designs use an ML output format composed from the
+`ml-select` shape and the `proto-research` ML contract.
 
 **Compress.** A slicer cuts files on `## ` and `### ` headings and strips frontmatter and
 `$ARGUMENTS` lines. It does not summarise.
@@ -227,6 +228,11 @@ failure and is never counted as zero findings. Starting dimensions: `review-inte
 
 **Feedback signals.** Failed checks and validated findings are passed to the revision call as
 typed data. A track decision whose evidence is not in the PRD is downgraded to `unknown`.
+The check proves the quotes exist and are long enough, not that they support the answer
+(limit, by decision 2026-12-24): gate 1 shows `track.evidence` and `other_track_signal` to a
+person, who is the support check. A model answer refused by code reaches gate 1 as `unknown`
+decided by `model`, with the rule's reason; the refusal reason and the model's own answer go to
+the tracer only.
 
 **Rollback.** Delete the run directory. The scaffold renders into `scaffold.tmp` and is
 renamed to `scaffold/` only after exit 0, so a failed or interrupted render leaves no
