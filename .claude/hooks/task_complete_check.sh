@@ -129,7 +129,21 @@ if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject
     [ -n "$f" ] || continue
     d=$(dirname "$f")
     while :; do
-      if [ -d "$d/tests" ]; then
+      # An unrendered template path (a `{{ ... }}` segment) holds the generated project's
+      # test tree. Most of it imports packages that exist only after rendering and cannot
+      # run in place, so the whole `tests/` dir is never picked. The exception is a
+      # package with no template variables of its own: for a file in `<pkg>/` or in
+      # `tests/unit/<pkg>/`, run `tests/unit/<pkg>` when it exists (this is how the
+      # template's `ml` and `experiments` tests run). Otherwise keep walking up.
+      if [ -d "$d/tests" ] && [[ "$d" == *'{{'* ]]; then
+        rest=${f#"$d"/}
+        rest=${rest#tests/unit/}
+        pkg=${rest%%/*}
+        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ -d "$d/tests/unit/$pkg" ]; then
+          test_dirs="${test_dirs}${d}/tests/unit/${pkg}"$'\n'
+          break
+        fi
+      elif [ -d "$d/tests" ]; then
         test_dirs="${test_dirs}${d}/tests"$'\n'
         break
       fi

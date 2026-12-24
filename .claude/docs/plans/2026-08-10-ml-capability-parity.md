@@ -5,6 +5,11 @@ Superseded-by: [`2026-08-18-ml-parity-consolidated.md`](2026-08-18-ml-parity-con
 Date: 2026-08-10
 Prefix: GAL
 Describes: partly (Phases A-C landed; Phase D, the ENAM proving run, is open: no `enam/` directory exists in this repo, still blocked on Open Question 8 and real data)
+> **Note 2026-12-24:** Step 0 (the pandas rule): built in a different place. `~/.claude/refs/ml.md` does not
+> exist and `~/.claude` is not a git repo, so the decision (OQ7, pandas) is written into `.claude/specs/python.md`
+> instead. Steps 14 and 15 (Phase D, ENAM): dropped from the consolidated plan on 2026-12-24 on Ramsey's
+> "go with your recos"; they need their own work item once ENAM data and the six OQ8 answers exist. A draft
+> backlog entry was written to the git-ignored `.claude/notes/backlog-issues.md`. Status stays `SUPERSEDED`.
 > **Note 2026-12-17:** Status `IN_PROGRESS` re-checked and still true. Template `ml/` (with `workflows/`) and `review-leakage` in `review/models.py` exist; `ls enam` fails.
 
 <!-- 2026-08-14: corrected PLANNED → IN_PROGRESS, and Prefix GUA → GAL.

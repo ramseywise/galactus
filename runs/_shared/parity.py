@@ -38,7 +38,8 @@ def toolkit_code_state() -> dict[str, object]:
     """Provenance of the ML toolkit tree.
 
     When `ML_PACKAGE_ROOT` is set, fingerprints that external tree. Otherwise
-    fingerprints the galactus repo itself (ml/ and experiments/ are first-party).
+    fingerprints the galactus repo itself (ml/ and experiments/ are first-party,
+    under the template scaffold).
     """
     toolkit_root = os.environ.get("ML_PACKAGE_ROOT")
     if toolkit_root:
@@ -50,7 +51,7 @@ def toolkit_code_state() -> dict[str, object]:
         }
     state = capture_code_state(repo=GALACTUS_ROOT)
     return {
-        "root": str(GALACTUS_ROOT / "ml"),
+        "root": str(GALACTUS_ROOT / "template" / "_scaffold" / "{{ py_project_root }}" / "ml"),
         "git_sha": _tagged(state.git_sha),
         "dirty": state.dirty,
     }

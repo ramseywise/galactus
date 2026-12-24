@@ -42,8 +42,11 @@ from pathlib import Path
 
 import pandas as pd
 
-# The repo root carries `experiments` and `runs._shared`; a plain script does not get it.
-sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+# The repo root carries `runs._shared`, and the template scaffold carries `experiments`;
+# a plain script gets neither.
+_ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "template" / "_scaffold" / "{{ py_project_root }}"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cluster import RANDOM_STATE, best, sweep

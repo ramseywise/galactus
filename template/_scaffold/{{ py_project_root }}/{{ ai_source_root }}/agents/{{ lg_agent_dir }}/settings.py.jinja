@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # Opus 4.8/4.7, Sonnet 5) reject temperature/top_p/top_k with a 400, and the
     # reject list grows with each release. Steer with the prompt instead.
     mcp_enabled: bool = {{ include_mcp_server }}
-    mcp_server_dir: str = "mcp_servers/{{ mcp_server_slug | default(project_slug) }}"
+    mcp_server_dir: str = "mcp/{{ mcp_server_slug | default(project_slug) }}"
 
     wandb_api_key: str = ""
     wandb_project: str = "{{ project_slug }}"

@@ -41,7 +41,7 @@ Addable for any other full-project shape via this capability.
 | sets | `include_mcp_server=true` (equivalent: add `mcp` to `agent_tools`) |
 | requires | none — available in layering mode (`existing_repo`) too |
 | companion_questions | `mcp_server_language` (`python`/`typescript`; default follows `primary_backend_language`) |
-| adds | `mcp_servers/{py_mcp_server_slug}/` or `mcp_servers/{ts_mcp_server_slug}/` |
+| adds | `mcp/{py_mcp_server_slug}/` or `mcp/{ts_mcp_server_slug}/` |
 
 MCP tools are thin REST clients over `/api/v1/*` endpoints. Never add business
 logic directly to the MCP server — that belongs in the Python backend.

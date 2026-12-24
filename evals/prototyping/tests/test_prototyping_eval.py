@@ -722,7 +722,7 @@ def _resolver_tree(root):
     for rel in (
         ".claude/specs/agent-eval.md",
         "README.md",
-        "template/llm_kit/README.md",
+        "template/llm/README.md",
         "template/core/index.py",
         "template/core/settings.py",
     ):
@@ -745,8 +745,8 @@ def test_ambiguous_bare_name_does_not_resolve_even_at_the_root(tmp_path):
 
 def test_full_path_to_a_name_used_elsewhere_still_resolves(tmp_path):
     root = _resolver_tree(tmp_path / "full")
-    found = run.resolve_local("template/llm_kit/README.md", (root,), root)
-    assert found == (root / "template/llm_kit/README.md").resolve()
+    found = run.resolve_local("template/llm/README.md", (root,), root)
+    assert found == (root / "template/llm/README.md").resolve()
 
 
 def test_bare_code_name_outside_claude_stays_unresolved(tmp_path):

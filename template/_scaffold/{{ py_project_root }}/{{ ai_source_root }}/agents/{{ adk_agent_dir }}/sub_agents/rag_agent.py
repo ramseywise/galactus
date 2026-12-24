@@ -1,5 +1,5 @@
 """RAG sub-agent — retrieval-grounded answers via ADK's native MCPToolset,
-pointed at this project's own MCP server (mcp_servers/<slug>), which in turn
+pointed at this project's own MCP server (mcp/<slug>), which in turn
 calls the standalone rag_agent HTTP service's /api/v1/retrieval endpoint.
 
 This is the ADK-side half of the same MCP integration the LangGraph chat agent demonstrates

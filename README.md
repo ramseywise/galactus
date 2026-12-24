@@ -156,7 +156,7 @@ handling behave as described, and nothing more.
 | [src/prototyper/](src/prototyper/) | The design half as a LangGraph program: PRD in, reviewed design and rendered scaffold out. Dry-run only so far |
 | [review/](review/) | The review engine: a standard-library CLI that validates findings and computes the merge verdict |
 | [template/](template/), [copier.yaml](copier.yaml) | The project template. Manual: [TEMPLATE.md](TEMPLATE.md) |
-| [ml/](ml/), [experiments/](experiments/) | The ML toolkit runs import; the run-record library |
+| [ml/](ml/), [experiments/](experiments/) | The ML toolkit runs import; the run-record library. Both are symlinks into `template/_scaffold/`, where the files live |
 | [runs/](runs/) | Systems built with the agent |
 | [evals/](evals/), [tests/](tests/) | Evals and tests for the agent itself |
 

@@ -75,6 +75,8 @@ _ROOT = Path(__file__).resolve().parents[4]
 if str(_ROOT) in sys.path:
     sys.path.remove(str(_ROOT))
 sys.path.insert(0, str(_ROOT))
+# `ml` and `experiments` live in the template scaffold, not at the repo root.
+sys.path.insert(0, str(_ROOT / "template" / "_scaffold" / "{{ py_project_root }}"))
 # Optional override: run against another checkout of the toolkit.
 _ml_root = os.environ.get("ML_PACKAGE_ROOT")
 if _ml_root:
@@ -88,7 +90,7 @@ try:
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
         f"could not import the ML toolkit ({exc}).\n"
-        "`ml/` and `experiments/` live at the repo root; their libraries are in the `ml`\n"
+        "`ml/` and `experiments/` live under `template/_scaffold/`; their libraries are in the `ml`\n"
         "dependency group. Run `uv sync --group ml`, and unset ML_PACKAGE_ROOT if it\n"
         "points at a tree that is missing either package."
     ) from exc

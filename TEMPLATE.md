@@ -19,7 +19,7 @@ it runs in **phases** (see "The interview" below), and the tiers describe what l
    the generated project for the full map).
 2. **Independent toggles** (available even with `scaffold_full_project=false`, i.e. layering-only mode
    onto an existing repo): `.claude/agents/agent_creator.md` (`include_agent_reference_library`,
-   a legacy name) — a subagent that scaffolds agents from the ADK/LangGraph skills — and `mcp_servers/<slug>/`
+   a legacy name) — a subagent that scaffolds agents from the ADK/LangGraph skills — and `mcp/<slug>/`
    (`include_mcp_server`) — a FastMCP server scaffold, ready to extend.
 3. **One all-or-nothing bundle** behind `scaffold_full_project`: `pyproject.toml`, `core/` (the general
    data/ETL home — `core/pipelines/corpus/` holds the markdown→JSONL→DuckDB-FTS corpus pipeline when a
@@ -108,10 +108,10 @@ The render ships exactly one shape example, chosen by `project_type` — no cros
 | `chat_app` / `agent` / `prototype` | one LangGraph chat agent (`lg_agent`) + corpus pipeline + retrieval eval |
 | `workflow` | `lg_agent` + corpus + n8n webhook receiver |
 | `rag` | `rag_agent` (embedding retrieval) + corpus + retrieval eval + structure guard |
-| `mcp_server` | MCP server scaffold (`mcp_servers/<slug>/`), no chat agent |
+| `mcp_server` | MCP server scaffold (`mcp/<slug>/`), no chat agent |
 | `eval_suite` | eval machinery only, no chat agent |
 | `ai_backend` | FastAPI service only — no chat agent, empty `core/` ETL home, interaction evals only |
-| `existing_repo` | layering-only: `.claude/`/`.agents`/`mcp_servers`, nothing else |
+| `existing_repo` | layering-only: `.claude/`/`.agents`/`mcp`, nothing else |
 
 The corpus data pipeline (`core/pipelines/corpus/`, `data/corpus/`, the retrieval golden-QA eval, and
 `tests/unit/core/`) ships **only when a retrieval example agent is present** (`lg_agent` BM25 or
@@ -203,7 +203,7 @@ one shape example; each is a mid-project capability, added later with `copier up
 | `vector_backend` | `duckdb` (`postgres` if Database selected) | `rag_agent`'s store. `opensearch` adds `opensearch-py`; `postgres` (pgvector — works with Supabase) adds `psycopg`/`pgvector` |
 | `ts_agent_framework` | `vercel_ai_sdk` for TS-only chat/agent projects, else `none` | Stages a real streamText + tool() loop at `<ts_project_root>/src/agent/` |
 | `frontend_backend_topology` | `single` | `split_service` = Next.js (Vercel) + FastAPI (Railway) sharing Supabase-JWT identity |
-| `include_mcp_server` | `true` only when project is an MCP server, or MCP was explicitly selected in `agent_tools` | Scaffolds `mcp_servers/<slug>/` — a thin adapter over the REST boundary |
+| `include_mcp_server` | `true` only when project is an MCP server, or MCP was explicitly selected in `agent_tools` | Scaffolds `mcp/<slug>/` — a thin adapter over the REST boundary |
 | `mcp_server_language` | follows `primary_backend_language` | `python` (FastMCP) or `typescript` (official MCP TS SDK) |
 | `optional_features` | `[dev_companion]` + seeded | The optional-add-ons list — see "Optional features" below; add more with `-d optional_features=[…]` |
 | `eval_metrics` | `[escalation, friction]` for agent-shaped, else `[]` | Interaction-eval metrics; add with `-d eval_metrics=[…]` (`/add-eval-metric`) |
@@ -253,7 +253,7 @@ template-maintainer material.
 | `copier.yaml` | The whole interview + derivation logic + `_tasks` post-processing. The comments in it are load-bearing — read them before changing any toggle. |
 | `template/CLAUDE.md.jinja`, `DESIGN.md.jinja`, `LIFECYCLE.md.jinja`, `DEPLOYMENT.md.jinja`, `DELIVERY.md.jinja`, `RELEASE.md.jinja`, `design.yaml.jinja` | Rendered to the project root in every mode (including layering-only). LIFECYCLE.md is the phase/gate status contract maintained by `/gate-check` and read by DSSG's project-mgmt-ai; DEPLOYMENT.md is the Phase-3 runbook (staged rollout, rollback, monitoring), pre-flighted by `/deploy-check`; DELIVERY.md and RELEASE.md cover delivery process and release notes. |
 | `template/.claude/` | Hooks, skills, agent defs, settings — the always-on Claude tooling tier. Ships in every mode. |
-| `template/mcp_servers/` | Python FastMCP server scaffold (`include_mcp_server`); swapped for the TS tree when `mcp_server_language=typescript`. |
+| `template/mcp/` | Python FastMCP server scaffold (`include_mcp_server`); swapped for the TS tree when `mcp_server_language=typescript`. |
 | `template/_scaffold/` | **Staging dir** for the full-project tier. Copier renders it verbatim, then `_tasks` prunes unselected features and `mv`s the survivors to the project root. Never collides with a pre-existing repo — layering-only mode discards it wholesale. |
 | `template/_scaffold/configs/` | Environment config files (dev.yaml, prod.yaml) — rendered into project root by `_tasks`. |
 | `tools/template/` | Maintainer utilities (see `tools/template/README.md`). |

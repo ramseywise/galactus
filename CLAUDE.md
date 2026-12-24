@@ -145,6 +145,13 @@ rendered project gets real files). Edit the root copy; never replace a symlink w
 file. A `.jinja` hook exists only where the generated project needs a rendered path, and
 it must stay line-for-line with its root twin apart from that path.
 
+**The ML toolkit points the other way.** The real files for `ml/`, `experiments/` and their
+tests (`tests/unit/ml/`, `experiments/tests/`) live under
+`template/_scaffold/{{ py_project_root }}/`, beside the AI code the template generates. The
+root entries are symlinks into the template, kept so the runs and tests here can
+`import ml` and `import experiments`. Edit either path, they are the same file; a new
+module is created in the template and linked from the root.
+
 **Hooks only run when the session is rooted here.** `settings.json` registers them as
 `$CLAUDE_PROJECT_DIR/.claude/hooks/<name>`. In this workspace `~/workspace/.claude` is a
 symlink to `~/.claude`, so a session rooted at `~/workspace` resolves that path to

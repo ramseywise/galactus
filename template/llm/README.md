@@ -10,7 +10,7 @@ It exists for the case where you have 60 minutes, no scaffold, and a blank
 
 ## This kit does not ship into rendered projects
 
-**Intentional.** `template/llm_kit/` has no `_tasks` entry in `copier.yaml`, so
+**Intentional.** `template/llm/` has no `_tasks` entry in `copier.yaml`, so
 `copier copy` never renders it into a generated project. This is not an
 omission — it is the delivery decision.
 
@@ -28,7 +28,7 @@ copy-pasteable into a context that has never heard of copier.
 ## Quickstart (60 seconds)
 
 ```bash
-cp -r template/llm_kit ~/my-spike && cd ~/my-spike
+cp -r template/llm ~/my-spike && cd ~/my-spike
 export ANTHROPIC_API_KEY=sk-ant-...
 uv run --group dev pytest -q     # 5 tests, offline, no key needed
 uv run python llm_kit.py         # smoke check, costs one call
@@ -73,7 +73,7 @@ root has no Python project of its own, so a bare `uv run pytest` will not find
 an interpreter:
 
 ```bash
-uv run --project template/llm_kit --group dev pytest template/llm_kit/ -v
+uv run --project template/llm --group dev pytest template/llm/ -v
 ```
 
 Both run with `ANTHROPIC_API_KEY` unset and make no network calls.

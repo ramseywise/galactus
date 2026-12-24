@@ -52,13 +52,16 @@ from pathlib import Path
 # `runs/`, whose `ml/` subdirectory then satisfies `import ml` as a namespace package
 # while containing none of the real modules.
 _ROOT = Path(__file__).resolve().parents[4]
-if not (_ROOT / "ml" / "__init__.py").exists():
-    raise RuntimeError(f"expected the vendored ml/ package at {_ROOT}/ml — not found")
+# `ml` and `experiments` live in the template scaffold, not at the repo root.
+_TOOLKIT = _ROOT / "template" / "_scaffold" / "{{ py_project_root }}"
+if not (_TOOLKIT / "ml" / "__init__.py").exists():
+    raise RuntimeError(f"expected the ml/ package at {_TOOLKIT}/ml — not found")
 
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE in sys.path:
     sys.path.remove(_HERE)
 sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_TOOLKIT))
 # The sibling `credit_*` modules, appended so nothing here can shadow the root packages.
 sys.path.append(_HERE)
 

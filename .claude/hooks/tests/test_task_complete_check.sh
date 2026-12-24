@@ -269,6 +269,22 @@ run
 eq "$RC" 2 "exit"; has "$ERR" "LINT ERRORS" "failure"; has "$ERR" "NOT VERIFIED" "unverified listed"
 end_case
 
+begin "a file under an unrendered template path runs the root tests, not the template's"
+new_repo "template/_scaffold/{{ py_root }}/ml/a.py" "template/_scaffold/{{ py_root }}/tests/unit/test_a.py" tests/unit/test_b.py
+touch_file "template/_scaffold/{{ py_root }}/ml/a.py"
+UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "uv run pytest tests/unit " "root tests run"; hasnt "$CALLS" "{{ py_root }}/tests" "template tests not run"
+end_case
+
+begin "a template package with its own unit tests runs those, not the whole template tree"
+new_repo "template/_scaffold/{{ py_root }}/ml/a.py" "template/_scaffold/{{ py_root }}/tests/unit/ml/test_a.py" "template/_scaffold/{{ py_root }}/tests/unit/agents/test_c.py" tests/unit/test_b.py
+touch_file "template/_scaffold/{{ py_root }}/ml/a.py"
+UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "{{ py_root }}/tests/unit/ml" "package tests run"; hasnt "$CALLS" "tests/unit/agents" "other template tests not run"; hasnt "$CALLS" "{{ py_root }}/tests " "whole template tree not run"
+end_case
+
 echo
 echo "passed: $PASSES  failed: $FAILS"
 [ "$FAILS" -eq 0 ]

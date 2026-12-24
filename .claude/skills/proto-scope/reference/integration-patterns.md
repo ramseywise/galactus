@@ -54,7 +54,7 @@ MCP server to their config and instantly query the KB without implementing retri
 | `external_systems` | (as needed) | MCP tools can wrap any external service |
 
 ### What the template gives you
-- `mcp_servers/<slug>/` — FastMCP (Python) or @modelcontextprotocol/sdk (TypeScript) server
+- `mcp/<slug>/` — FastMCP (Python) or @modelcontextprotocol/sdk (TypeScript) server
 - Pre-wired `search_articles` example tool (calls rag_agent's retrieval API)
 - `.claude/skills/mcp-builder/` — comprehensive guide for building MCP tools
 - Reference docs: `mcp_best_practices.md`, `python_mcp_server.md`, `node_mcp_server.md`

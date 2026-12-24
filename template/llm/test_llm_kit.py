@@ -6,7 +6,7 @@ falls through to ``ANTHROPIC_AUTH_TOKEN``, an ``ant auth login`` profile, and
 other sources — so "no key" is not a usable test condition. Assert on stubbed
 response objects instead, and never let the real client be constructed.
 
-Run: ``uv run pytest template/llm_kit/ -v``
+Run: ``uv run pytest template/llm/ -v``
 """
 
 from __future__ import annotations

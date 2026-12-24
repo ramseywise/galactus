@@ -35,7 +35,7 @@ _message_before_copy: >+
 
   Picking "Layer onto an existing repo" as the project type is layering-only
   mode — safe to run into an existing repo, only adding .claude/
-  mcp_servers and touching nothing else (equivalent to the old
+  mcp and touching nothing else (equivalent to the old
   scaffold_full_project=false). All other project types scaffold a full
   project. The scaffold is minimal by default: one chat-agent example where
   the shape calls for it (lg_agent), and no MCP server or rag_agent unless
@@ -60,7 +60,7 @@ _message_after_copy: >+
   - split_service scaffolded: Next.js frontend at {{ ts_project_root }}/ (`make ts-install` then `make ts-dev`) + FastAPI backend with Supabase-JWT auth ({{ py_project_root }}/{{ ai_source_root }}/middleware/auth.py). Create a Supabase project, fill in SUPABASE_URL/SUPABASE_ANON_KEY/SUPABASE_JWT_SECRET (backend) and NEXT_PUBLIC_SUPABASE_URL/NEXT_PUBLIC_SUPABASE_ANON_KEY (frontend) before first deploy — Vercel for the frontend, Railway for the backend (see railway.toml/vercel.json).
   {%- endif %}
   {%- if include_mcp_server %}
-  - MCP server: `cd mcp_servers/{{ mcp_server_slug }} && {% if mcp_server_language == "typescript" %}npm install{% else %}uv sync{% endif %}`.
+  - MCP server: `cd mcp/{{ mcp_server_slug }} && {% if mcp_server_language == "typescript" %}npm install{% else %}uv sync{% endif %}`.
   {%- endif %}
   {%- if include_dev_companion %}
   - `.claude/docs/companion/collaboration.md` starts blank — fill it in by hand as real sessions teach you something durable.
@@ -127,7 +127,7 @@ project_type:
 
 # Derived: the old top-level toggle, now inferred from project_type.
 # existing_repo = layering-only mode — safe to run into an existing repo, only
-# adds .claude/ and mcp_servers/. Overridable with -d scaffold_full_project=…
+# adds .claude/ and mcp/. Overridable with -d scaffold_full_project=…
 # (how CI's layering-only job drives it without picking a project_type).
 scaffold_full_project:
   type: bool
@@ -147,7 +147,7 @@ is_agent_shaped:
 # shapes (eval_suite, mcp_server, prototype) are neither agent-shaped nor
 # ml-shaped, and each still ships the agentic scaffold. Only ml_model selects
 # an ML-shaped project — a project whose payload is {{ ml_source_root }}/ +
-# nbks/ + tests/unit/ml and which renders NO agents/, evals/, llm_kit/, core/,
+# nbks/ + tests/unit/ml and which renders NO agents/, evals/, llm/, core/,
 # or agentic lifecycle docs.
 #
 # This is the flag the gate-7 walkthrough asked for. Before it, `include_ml=true`
@@ -211,7 +211,7 @@ has_typescript:
 
 # Derived: does this render ship Python application code? False for a
 # typescript-only backend, which then gets no Python chat agent, rag_agent,
-# core/, evals/, llm_kit/ or root tests/ — its agent, evals and tests live
+# core/, evals/, llm/ or root tests/ — its agent, evals and tests live
 # under ts_project_root instead. Every Python-code flag below folds this in,
 # so the Makefile, docs and _tasks follow without their own language checks.
 has_python:
@@ -817,12 +817,12 @@ include_supabase_db:
     _external_data.design.data.supabase_db is defined) else false }}
   when: false
 
-# mcp_servers/ lives at template root, NOT inside _scaffold/ — deliberately. It
+# mcp/ lives at template root, NOT inside _scaffold/ — deliberately. It
 # is available in layering-only mode (project_type=existing_repo), same class as
 # .claude/: something addable to an existing repo that does not
 # require a full scaffold. Moving it into _scaffold/ would make layering mode
 # render an empty directory (everything inside _scaffold/ is discarded in that
-# mode). The `include_mcp_server` task below prunes the whole mcp_servers/ dir
+# mode). The `include_mcp_server` task below prunes the whole mcp/ dir
 # when the toggle is off — correct in both modes.
 # Independent of scaffold_full_project — available in layering-only mode too.
 include_mcp_server:
@@ -846,7 +846,7 @@ mcp_server_name:
 # RETAINED DELIBERATELY (decided 2026-07-19) — do not delete as dead indirection.
 # This is the single seed both py_mcp_server_slug and ts_mcp_server_slug read, so
 # the two trees are guaranteed to agree on the survivor's path. Splitting it into
-# two independent expressions is what produced the empty-mcp_servers/ bug the
+# two independent expressions is what produced the empty-mcp/ bug the
 # comment below records. It carries no user answer (never asked, never set by -d),
 # so there is nothing a rename would preserve that project_slug can't reconstruct.
 # Renaming it would also need a PRE-RENDER .copier-answers.yml rewrite: copier
@@ -863,8 +863,8 @@ mcp_server_slug:
 # other gets an `__unchosen_*` suffix that the mcp prune task in _tasks deletes.
 # (Naive aliasing — both defaulting to mcp_server_slug — makes the two trees
 # indistinguishable, so the prune deletes the chosen one too. Verified
-# 2026-07-19: that bug rendered an mcp_servers/ containing only README.md.)
-# Renaming either var without renaming its template/mcp_servers/ dir renders an
+# 2026-07-19: that bug rendered an mcp/ containing only README.md.)
+# Renaming either var without renaming its template/mcp/ dir renders an
 # EMPTY path segment, silently.
 mcp_server_language:
   type: str
@@ -883,8 +883,8 @@ mcp_server_language:
   #
   # Layout note: the two languages are disjoint file trees, not one tree with a
   # Jinja switch, so they can't collapse into a single dir in template/. They
-  # render side by side as mcp_servers/{{ py_mcp_server_slug }} (FastMCP) and
-  # mcp_servers/{{ ts_mcp_server_slug }} (MCP TS SDK); _tasks then deletes the
+  # render side by side as mcp/{{ py_mcp_server_slug }} (FastMCP) and
+  # mcp/{{ ts_mcp_server_slug }} (MCP TS SDK); _tasks then deletes the
   # unchosen one. Both slugs default to mcp_server_slug, so the survivor is
   # already at its final path. The language *choice* is made in _tasks, the one
   # layer that can delete whole trees.
@@ -1059,7 +1059,7 @@ include_ml:
   # which is the pre-existing /add-capability path.
   when: false
 
-# llm_kit/ is a standalone LLM-calling starter kit at the repo root. It had no
+# llm/ is a standalone LLM-calling starter kit at the repo root. It had no
 # gate at all before ml_model existed — it rendered into every project,
 # including layering-only ones, and nothing in copier.yaml or _tasks referenced
 # it. An ML project has no LLM call to make, so it is the clearest thing to drop:
@@ -1345,7 +1345,7 @@ _tasks:
   # vanilla profile: no agent harness at all — remove .claude and .agents wholesale.
   # guarded/independent: keep everything; permissions differ in settings.json only.
   - "{{ 'true' if agent_config_profile != 'vanilla' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/.claude ' ~ _copier_conf.dst_path ~ '/.agents' }}"
-  - "{{ 'true' if include_mcp_server else 'rm -rf ' ~ _copier_conf.dst_path ~ '/mcp_servers' }}"
+  - "{{ 'true' if include_mcp_server else 'rm -rf ' ~ _copier_conf.dst_path ~ '/mcp' }}"
   - "{{ 'true' if include_agent_reference_library else 'rm -rf ' ~ _copier_conf.dst_path ~ '/.claude/agents/agent_creator.md' }}"
   # code-* are the only skills gated by global_skills_source. The design-*
   # pipeline (initiative/product/system/roadmap) is template-native and always
@@ -1554,11 +1554,11 @@ _tasks:
     {{ 'true' if include_core_etl or (not scaffold_full_project) else 'rm -rf '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core' }}
-  # llm_kit/ — the standalone LLM starter kit. NOT staged under _scaffold/: it
+  # llm/ — the standalone LLM starter kit. NOT staged under _scaffold/: it
   # sits at template root and renders straight to the destination (it predates
   # the staging convention and had no gate at all), so this rm targets the final
   # path, not a staging path — the one cleanup in this block that does.
-  - "{{ 'true' if include_llm_kit else 'rm -rf ' ~ _copier_conf.dst_path ~ '/llm_kit' }}"
+  - "{{ 'true' if include_llm_kit else 'rm -rf ' ~ _copier_conf.dst_path ~ '/llm' }}"
   # Agentic lifecycle docs. Also rendered at the destination root rather than
   # under _scaffold/ (same class as llm_kit above). DESIGN.md/CLAUDE.md/README.md
   # are deliberately absent: those are shape-neutral and every render keeps them.
@@ -1817,12 +1817,12 @@ _tasks:
   - "rm -rf {{ _copier_conf.dst_path }}/_scaffold"
   # MCP server language: python (FastMCP) and typescript (official MCP TS SDK)
   # are disjoint file trees rendered side by side, then the unchosen one is
-  # pruned here. Both land at mcp_servers/<slug>/ — since py_mcp_server_slug and
+  # pruned here. Both land at mcp/<slug>/ — since py_mcp_server_slug and
   # ts_mcp_server_slug both default to mcp_server_slug, the survivor is already
   # at its final path and needs no move. (This replaced an _mcp_ts/ staging tree
   # + mv, removed 2026-07-19: staging was unnecessary once both trees could be
-  # rendered under mcp_servers/ directly.)
-  - "{{ ('rm -rf ' ~ _copier_conf.dst_path ~ '/mcp_servers/' ~ mcp_server_slug ~ '__unchosen_py ' ~ _copier_conf.dst_path ~ '/mcp_servers/' ~ mcp_server_slug ~ '__unchosen_ts') if include_mcp_server else 'true' }}"
+  # rendered under mcp/ directly.)
+  - "{{ ('rm -rf ' ~ _copier_conf.dst_path ~ '/mcp/' ~ mcp_server_slug ~ '__unchosen_py ' ~ _copier_conf.dst_path ~ '/mcp/' ~ mcp_server_slug ~ '__unchosen_ts') if include_mcp_server else 'true' }}"
 
 # Migrations run ONLY on `copier update` (never on a fresh copy), after the new
 # render lands. Unversioned entries run on every update; the shell guards below

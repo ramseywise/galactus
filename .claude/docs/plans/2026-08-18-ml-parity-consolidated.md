@@ -1,7 +1,9 @@
 # ml parity — one execute across fraud, segmentation, and credit sourcing
 Date: 2026-08-18
 Issue: #56
-Status: READY
+Status: EXECUTED
+From: IN_PROGRESS
+Review: pending
 Track: ml
 Epistemic: NO_CONFLICT
 Epistemic-by: fog
@@ -11,8 +13,8 @@ Epistemic-resolved-at: 2026-08-20
 Epistemic-resolved-note: All 7 fog findings addressed — M1–M5 closed in replan steps (landed via PR #41, 2026-08-18); M6 and M7 explicitly deferred by operator decision and do not block execution.
 Replan-at: 2026-08-18
 Replan-closes: M1, M2, M3, M4, M5
-Replan-open: M6, M7
-Describes: partly (fraud, segmentation, lending and credit are built, the last of it on 2026-12-17; FS5 to FS7 and CP1 to CP3 are open; credit landed as built in "Carried in on 2026-12-17", not as written in Step 6)
+Replan-open: M6 (deferred by decision, see the 2026-12-24 decisions). M7 was built 2026-12-24 (FS7), with the history rewrite still open
+Describes: partly (every step is built or dropped with a reason as of 2026-12-24. Fraud, segmentation, lending and credit are built, the last of it on 2026-12-17; FS7 and CP3 were built on 2026-12-24, staged and uncommitted; FS5, FS6, CP1 and CP2 are dropped by decision, see "Decisions 2026-12-24"; credit landed as built in "Carried in on 2026-12-17", not as written in Step 6, and fraud keeps its current frame, not the Kaggle frame)
 > **Note 2026-12-17:** `experiments/`, `runs/_shared/parity.py` and `runs/ml/fraud/src/fraud_record.py` exist on disk; no `Review:` outcome or `Completed:` date exists; the "DoD note below" cited on the Refine line is not in this doc.
 
 > **Gate 2026-08-18: NOT-READY.** Four blocking findings, all independently verified by the
@@ -552,7 +554,7 @@ test itself built. Fraud's own `conftest.py:31-34` records being burned by exact
 ("a fixture that agrees with the implementation cannot catch that").
 
 **M7 (out of scope here, worth a separate item) — a false gitignore assurance.**
-`.gitignore:45` ignores `runs/ml/customer segmentation/Trade Republic_Data Science
+(Stale on 2026-12-24: `.gitignore:45` was `*.joblib`; no line named this file. The PDF was untracked that day; see FS7.) `.gitignore:45` was said to ignore `runs/ml/customer segmentation/Trade Republic_Data Science
 Challenge.pdf`, commented "Third-party recruiting brief — verbatim copyrighted content" —
 but the file **is tracked** (`git ls-files` returns it), and gitignore does not affect
 tracked files. Step 7 would write prose asserting gitignore status next to this. Fix with
@@ -579,8 +581,8 @@ not taken on trust, and that scepticism paid: one of the four prescribed fixes d
 | M3 | "Independently revertible" false for Steps 3 and 6 | **Step 1** (`persist()` + lending call site) and **Step 6** (add-alongside, hash first); Rollback section rewritten | `record_destination` read at `run.py:115-122` — redirects, does not enforce. `credit_default.csv` untracked, 201,777 B, no history |
 | M4 | Step 5 would tag `seed` as a dishonest `NotApplicable` | **Step 5** — `seed=RANDOM_STATE`, asserted against the imported constant; `folds` stays `NotApplicable` | `cluster.py:21` `RANDOM_STATE = 0`, consumed at `:56`, `:63`, `:69`, `:75` |
 | M5 | Step 3 hardcodes the refusal it tests | **Step 3** — oracle keyed to the guard's contract, not the frame's shape | Written into the step, as the gate required |
-| M6 | Step 2 proves less than it claims | **Not closed — open by decision** (OQ 7) | — |
-| M7 | Tracked PDF under a gitignore rule that cannot apply | **Not closed — separate item** (OQ 6) | `git ls-files` returns `runs/ml/customer segmentation/Trade Republic_Data Science Challenge.pdf` |
+| M6 | Step 2 proves less than it claims | **Not closed — deferred by decision** (OQ 7; confirmed deferred 2026-12-24) | — |
+| M7 | Tracked PDF under a gitignore rule that cannot apply | **Built 2026-12-24 (FS7)**: untracked with `git rm --cached`, staged, not committed. History rewrite NOT done; required before any public publication | `git ls-files \| grep -i 'Trade Republic'` is empty on 2026-12-24 |
 
 ### The gate's M2 fix does not work — corrected here
 
@@ -661,21 +663,85 @@ This is the one open plan for ML parity. Checked against the code on 2026-12-17.
 
 `uv run pytest runs/_shared runs/ml -q`: 176 passed.
 
-**Ramsey decides:**
+**Decisions 2026-12-24.** Ramsey, 2026-12-24, on the open items: "fix the issues to close out 56 as well go
+with your recos". The orchestrator's recommendations below are therefore recorded as user decisions (quote
+verbatim, dated; shape per `.claude/specs/decision-record-shape.md`). The grounds under each are the
+recommendation's reasons, not new facts. Each is trivially reversible by a new dated entry.
 
-- FS5. Fraud frame (OQ1), its horizon (#34) and the Kaggle licence (OQ2).
-- FS6. Credit gates 1a and 1b, and the false-positive / false-negative costs (#36).
-- FS7. M7: a personal PDF is still tracked; see `2026-08-16-repo-hygiene-tracked-content.md`.
+| # | Decision | Outcome | Reversibility | Notes |
+|---|---|---|---|---|
+| D1 | FS5: fraud frame, horizon, Kaggle licence | **Dropped.** Hold the standard; do not adopt the Kaggle frame. Fraud keeps its current frame and synthetic dry-run | Trivial | Its licence is unverified, which by OQ2 blocks committing any artifact derived from it; its label horizon is unpublished, so adopting it would lower the evaluation standard to fit the data. Reopen when a frame with a published labelling protocol and a verified licence is in hand |
+| D2 | FS6: credit gates 1a/1b, FP/FN costs | **Dropped as a build step; current behaviour is the decision.** `COST_FP`/`COST_FN` stay `None`, no threshold is reported | Trivial | Horizon is settled at the source (one month). No sourced ratio exists and borrowing lending's stipulated 4:1 would be a guess (sourcing doc decision 8). Gate 1b stays provisional: UCI has no client id or date column, so recurrence cannot be answered from this data. Reopen when a sourced cost ratio or a frame with client ids exists |
+| D3 | CP1/CP2: ENAM proving run and its closeout | **Dropped from this plan.** Need their own work item | Trivial | No ENAM data on this machine, the six OQ8 domain answers are unrecorded, and `GUA-2-enam-baseline` exists on no configured remote. A draft backlog entry was written to `.claude/notes/backlog-issues.md` (git-ignored) for Ramsey to file |
+| D4 | M6 | **Stays deferred** by the existing decision (OQ 7) | Trivial | Step 2's aggregates-only check still runs against a fixture the test built |
+| D5 | M7 | Untracked 2026-12-24 (FS7). History rewrite **not done**, required before any public publication | Irreversible once published | As the `.gitignore` note says |
+
+Every step in this plan is now built or dropped with a reason. The plan carries `Review: pending`; the
+review outcome and the completion date are Ramsey's to write.
+
+**State on 2026-12-24 (each item below is built or dropped, see Decisions above):**
+
+- FS5. DROPPED 2026-12-24 (D1). Fraud frame (OQ1), its horizon and the Kaggle licence (OQ2). The text below is
+  the state when it was dropped.
+  - Blocker 1: OQ1 is unanswered. Narrow the standard and adopt Kaggle `mlg-ulb/creditcardfraud` with the
+    horizon recorded as unknown (Evaluation target 3/3 to 2/3), or hold it and source or synthesize a frame.
+    The sourcing doc records no pick (`2026-08-18-ml-frame-sourcing.md`, F2 and its recommendation).
+    Resolved by D1: hold the standard.
+  - Blocker 2: the Kaggle licence (OQ2) is unverified. It may be ODbL, DbCL or CC0, and it needs a Kaggle
+    login to read. Until it is known, no fraud artifact derived from that frame may be committed.
+  - Correction: issue #34 is CLOSED (PR #41) and does not hold the horizon question. That question lives
+    only in this plan and in the sourcing doc.
+  - Code today is unchanged: fraud still reads the client sample (`runs/ml/fraud/src/run.py`, `DEFAULT_DATA`
+    `data/dataset.csv`, `sep=";"`), and `data/` is absent on this machine.
+- FS6. DROPPED as a build step 2026-12-24 (D2). Credit gates 1a and 1b, and the false-positive / false-negative costs.
+  - Blocker 1: no cost ratio exists. Only the direction FN > FP is recorded. `COST_FP` and `COST_FN` stay
+    `None` in `runs/ml/credit/src/run.py:106-107`, and sourcing decision 8 refuses to borrow lending's 4:1.
+  - Blocker 2: gate 1b (do clients recur, is there time structure) cannot be answered from UCI as it stands.
+    It has one row per account, no client id and no date column; 21 rows repeat another row's features with a
+    different label. The split stays provisional (`GROUP_COL`/`TIME_COL` are `None`).
+  - Correction: issue #36 is CLOSED and does not hold the cost question. The horizon part of gate 1a is
+    already resolved at source (one month, `credit_frame.py:31-32`).
+- FS7. BUILT 2026-12-24, staged and not committed. M7: the Trade Republic PDF is untracked with
+  `git rm --cached` (the file is still on disk), and a path rule plus a history note is in `.gitignore`.
+  `git ls-files | grep -i 'Trade Republic'` is empty. `git check-ignore -v` now matches, but through the
+  existing `runs/` rule at `.gitignore:37`, not the new line (git does not read rules inside an ignored
+  directory); the new rule is redundant for matching and carries the history note. The file remains in git
+  history: a `git filter-repo` rewrite is NOT done and is Ramsey's call before any public release.
+  Whether the repo-hygiene plan's RH1 should now be marked done is Ramsey's, in that plan.
 - M6 stays deferred.
 
 **From `2026-08-10-ml-capability-parity.md`** (phases A to C done):
 
-- CP1. Step 14, the ENAM proving run: needs real data and six domain answers. Remote branch
-  `GUA-2-enam-baseline`.
-- CP2. Step 15, the closeout after it.
-- CP3. Step 0's pandas rule in `~/.claude/refs/ml.md`: not settled whether it landed.
+- CP1. DROPPED from this plan 2026-12-24 (D3). Step 14, the ENAM proving run. Needs its own work item.
+  - Blocker 1: the six domain answers of OQ8 are not recorded anywhere (label horizon, the decision the
+    score feeds, cost asymmetry, uplift vs propensity, time structure, regulatory explainability).
+  - Blocker 2: no ENAM data and no `enam/` directory exist on this machine (checked galactus and
+    `ai-project-template`).
+  - Blocker 3: the remote branch `GUA-2-enam-baseline` was not found on any configured remote (galactus
+    origin, guacamayo origin, the `ait` remote). The earlier claim that it exists is unverified or stale.
+    The branch prefix and issue number (`GAL-<n>-enam-baseline`) are also unresolved.
+- CP2. DROPPED from this plan 2026-12-24 (D3). Step 15, the closeout after it. It depends wholly on CP1 (real data, label, horizon,
+  cost asymmetry, leakage candidates).
+- CP3. BUILT 2026-12-24, staged and not committed, in a different place than Step 0 named. `~/.claude/refs/ml.md`
+  does not exist and `~/.claude` holds no canon and is not a git repo, so the Step 0 edit had no home. The
+  pandas decision of 2026-08-10 (OQ7, "RESOLVED 2026-08-10 - pandas") is now written into
+  `.claude/specs/python.md` (Data section and the Don'ts line) with the exception for the template's `ml/`
+  toolkit and a `Conflict - resolved (CLAUDE.md order, step 1)` line. No new `ml.md` spec was created.
+  Evidence: `ml/` has 20 modules importing pandas and none importing polars (one docstring mentions the
+  port); no hook, ruff rule or test enforces "no pandas" (only the review dimensions read the prose, and
+  nothing in `.claude/hooks`, `pyproject.toml` or `tests/` mentions it).
 
 ## Not verified
 
 - Segmentation, fraud and lending on real data after the 2026-12-17 changes: only dry runs and tests ran.
 - Whether credit clients recur in the UCI frame (gate 1b). 21 rows repeat another row's features with a different label.
+- 2026-12-24: the Kaggle licence for the fraud frame (needs a login; not read). Whether the horizon is published anywhere.
+- 2026-12-24: that a history rewrite is wanted for the Trade Republic PDF. It stays in git history.
+- 2026-12-24: that the new `.gitignore` path rule does anything on its own. `runs/` already matches first; the rule was not tested in isolation.
+- 2026-12-24: whether `GUA-2-enam-baseline` exists on a remote not configured here, and whether `~/.claude/refs/ml.md` ever existed.
+- 2026-12-24: that the dropped items (FS5, FS6, CP1, CP2) are unreachable by other routes. Nobody re-checked
+  whether a fraud frame with a published horizon and a clear licence exists elsewhere.
+- 2026-12-24: that `runs/ml/credit/README.md` and `runs/ml/fraud/README.md` stay true after the drops. Read
+  against the decisions only; no data run.
+- 2026-12-24: the ENAM backlog draft is not filed anywhere; it sits in a git-ignored notes file.
+- 2026-12-24: the FS7 and CP3 edits are staged only. `make lint` and `tests/docs` passed; the full suite was not run (another run was in progress).

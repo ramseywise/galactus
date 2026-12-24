@@ -80,7 +80,7 @@ default-groups = ["dev", "ml", "prototyper"]
 line-length = 100
 target-version = "py312"
 # .claude/ is skills, specs and hooks: prose and shell, not code this project lints.
-# `ml/` and `template/` ship to generated projects, so they are linted under the
+# `ml/` (symlinks into `template/`) and `template/` ship to generated projects, so they are linted under the
 # template's rules by `make lint-render`, not under this config.
 extend-exclude = [".claude", "ml", "template"]
 
@@ -149,8 +149,8 @@ testpaths = [
     "runs/ml/fraud/tests",
     "runs/ml/lending/tests",
     "runs/ml/credit/tests",
-    "experiments/tests",
-    "tests/unit/ml",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/ml",
     "runs/_shared/tests",
     "evals/prototyping/tests",
     "runs/ai/knowledge-graph/tests",
@@ -171,5 +171,5 @@ addopts = "-m 'not slow'"
 # has to be declared here. `runs/ai/marketing-comms/` is on the path too: `evals/` is a
 # script directory imported as `evals.run` by the case study's `tests/test_evals.py`.
 # `runs/ai/knowledge-graph/src` holds one package, `kg`, so it adds no bare module names.
-pythonpath = [".", "src", "tools/template", "runs/ai/marketing-comms/src", "runs/ai/marketing-comms",
+pythonpath = [".", "template/_scaffold/{{ py_project_root }}", "src", "tools/template", "runs/ai/marketing-comms/src", "runs/ai/marketing-comms",
               "runs/ai/knowledge-graph/src", "runs/ai/order-voice/src"]

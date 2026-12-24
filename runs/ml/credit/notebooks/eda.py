@@ -40,10 +40,14 @@ from matplotlib.figure import Figure
 # without removing this directory's parent gets a ModuleNotFoundError on
 # `ml.transform` that reads like a missing dependency.
 _ROOT = Path(__file__).resolve().parents[4]
-if not (_ROOT / "ml" / "__init__.py").exists():
-    raise RuntimeError(f"expected the vendored ml/ package at {_ROOT}/ml — not found")
+# `ml` and `experiments` live in the template scaffold, not at the repo root.
+_TOOLKIT = _ROOT / "template" / "_scaffold" / "{{ py_project_root }}"
+if not (_TOOLKIT / "ml" / "__init__.py").exists():
+    raise RuntimeError(f"expected the ml/ package at {_TOOLKIT}/ml — not found")
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+if str(_TOOLKIT) not in sys.path:
+    sys.path.insert(0, str(_TOOLKIT))
 
 from ml.transform.columns import ColumnPlan, infer_column_types  # noqa: E402
 
