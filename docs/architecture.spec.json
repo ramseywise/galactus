@@ -956,8 +956,8 @@
                   "Stated in `CLAUDE.md`; nothing detects it"
                 ],
                 [
-                  "A guard hook is not registered",
-                  "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are files in `.claude/hooks/` that the repo's `settings.json` does not name. On a clone they do nothing",
+                  "A guard hook is bypassed",
+                  "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are registered since 2026-12-24, but they match command or content text: `bash -c`, a script, or a reworded command gets past them",
                   "[q3](#q3)"
                 ],
                 [
@@ -1780,7 +1780,7 @@
           "title": "Enforcement",
           "tag": "C3",
           "toc": "Each hook, the event it answers and whether the repo registers it",
-          "claim": "Eight hooks are registered in the repo's settings and three guards are not. Four of the eleven have tests.",
+          "claim": "Eleven hooks are registered in the repo's settings and 0 guards are not: the three guards were registered on 2026-12-24. Four of the eleven have tests.",
           "tables": [
             {
               "head": [
@@ -1849,24 +1849,24 @@
                 ],
                 [
                   "`pip_guard.sh`",
-                  "",
+                  "PreToolUse, Bash",
                   "Blocks `pip install`",
-                  "No",
-                  "@partial:q3 file exists, not registered here"
+                  "Yes",
+                  "@built"
                 ],
                 [
                   "`secrets_scan.sh`",
-                  "",
+                  "PreToolUse, Write, Edit or MultiEdit",
                   "Scans a write for secrets",
-                  "No",
-                  "@partial:q3 file exists, not registered here"
+                  "Yes",
+                  "@built"
                 ],
                 [
                   "`destructive_cmd_guard.sh`",
-                  "",
+                  "PreToolUse, Bash",
                   "Blocks destructive shell commands",
-                  "No",
-                  "@partial:q3 file exists, not registered here"
+                  "Yes",
+                  "@built"
                 ]
               ]
             }
@@ -2098,9 +2098,9 @@
                   "cells": [
                     "P3",
                     "`pip_guard`, `secrets_scan` and `destructive_cmd_guard` are not named in the repo's `settings.json`; `CLAUDE.md` says `pip_guard` enforces the uv rule",
-                    "Register the three in `.claude/settings.json`, with a test each",
+                    "Done 2026-12-24: the three are registered in `.claude/settings.json` (PreToolUse), and `.claude/hooks/tests/test_guard_hooks.sh` holds a block and an allow case for each plus a registration check",
                     "Small; a false block on a legitimate command is the risk",
-                    "@gap"
+                    "@built"
                   ]
                 },
                 {

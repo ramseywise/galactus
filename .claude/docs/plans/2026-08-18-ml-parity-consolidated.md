@@ -699,7 +699,7 @@ review outcome and the completion date are Ramsey's to write.
     `data/dataset.csv`, `sep=";"`), and `data/` is absent on this machine.
 - FS6. DROPPED as a build step 2026-12-24 (D2). Credit gates 1a and 1b, and the false-positive / false-negative costs.
   - Blocker 1: no cost ratio exists. Only the direction FN > FP is recorded. `COST_FP` and `COST_FN` stay
-    `None` in `runs/ml/credit/src/run.py:106-107`, and sourcing decision 8 refuses to borrow lending's 4:1.
+    `None` in `runs/ml/credit/src/run.py:110-111`, and sourcing decision 8 refuses to borrow lending's 4:1.
   - Blocker 2: gate 1b (do clients recur, is there time structure) cannot be answered from UCI as it stands.
     It has one row per account, no client id and no date column; 21 rows repeat another row's features with a
     different label. The split stays provisional (`GROUP_COL`/`TIME_COL` are `None`).
@@ -798,6 +798,27 @@ predictions.
 **Checks run.** `uv run pytest tools/template/tests runs/_shared runs/ml -q`: 235 passed,
 2 deselected (includes the on-disk segmentation tests). `make lint`: clean.
 
+### Resolved 2026-12-24
+
+Applied after the review above, on Ramsey's instruction to go with the reviewer's
+recommendations. The verdict was not recomputed; the `Review:` line is still Ramsey's.
+
+| ID | Outcome |
+|---|---|
+| SF-002, SF-003 | Fixed. `runs/_shared/parity.py` gains `portable_path` (repo-relative, else `~/…`); the toolkit root and the lending data path are recorded through it. The one committed record was edited by hand (`"root": "ml"`). A test fails if any committed record holds `/Users/` or `/home/`. The old path is still in git history. |
+| SF-004 | Decided: the lending report stays tracked. Re-ratified in `runs/ml/lending/src/run.py` for a public repo (public LendingClub extract, aggregates only). |
+| LK-001, LK-002 | Fixed. The single-feature scan moved to `runs/_shared/leakage.py`; fraud and credit call it before the split, lending keeps its wrapper. Each run has a planted-leak test that aborts before any fit. |
+| SI-001, SI-002, CR-001 | Fixed (local-only files). `virtual_pnl` sums with `min_count=1`; the blanket fill moved from `features.py` to `run.py`, after the guard. |
+| CR-002 | Fixed (local-only). `expected_rows` is the distinct customer count in the trades. |
+| CR-004 | Fixed (local-only). A trade after `VALUATION_DATE` raises. |
+| CR-003 | Fixed. The credit record states the costs the run used, or the withheld reason when either is `None`. |
+| TE-002 | Fixed. The naming test calls `record_destination`. |
+| IN-002, AR-001, AR-002, AR-003, IN-004, AR-005 | Fixed (docstrings, citations, this plan's line cite). |
+| TE-001 | Left, with a comment in `pyproject.toml`: the entry stays so a checkout that has the directory runs its tests; a clone collecting nothing there is expected. |
+| IN-001, IN-003 | Left. Rule (b) passing by construction and rule (d) exiting 0 are documented as deliberate in the code ("a refusing run is a successful run"; property held by `TestRuleB`). Conflict — resolved (CLAUDE.md order, step 3): the tested behaviour stands over Step 4's done-when wording, which is superseded. |
+| SI-003 | Left. `CodeState.dirty` is typed `bool` in a format owned by ai-project-template; `git_sha` already records the absence. |
+| AR-004 | Left. Each `run.py` is run by path; no import collides. |
+
 ## Not verified
 
 - Segmentation, fraud and lending on real data after the 2026-12-17 changes: only dry runs and tests ran.
@@ -811,4 +832,7 @@ predictions.
 - 2026-12-24: that `runs/ml/credit/README.md` and `runs/ml/fraud/README.md` stay true after the drops. Read
   against the decisions only; no data run.
 - 2026-12-24: the ENAM backlog draft is not filed anywhere; it sits in a git-ignored notes file.
+- 2026-12-24: a real fraud run with the new single-feature scan. The fraud data is not on disk; only the synthetic frame and the planted-leak test ran. Real credit frames were scanned and pass.
+- 2026-12-24: the segmentation fixes are in untracked files, so no diff or review covers them. Tests pass and the local real data builds with no missing values and passes all four rules.
+- 2026-12-24: the fixes above were not re-reviewed by `/proto-review`.
 - 2026-12-24: the FS7 and CP3 edits are staged only. `make lint` and `tests/docs` passed; the full suite was not run (another run was in progress).

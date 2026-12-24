@@ -77,3 +77,33 @@ def test_real_run_is_blocked_without_the_file(credit_run, monkeypatch, tmp_path)
     monkeypatch.setattr(credit_run, "load_frame", lambda: cf.load_frame(missing))
     with pytest.raises(FileNotFoundError, match=r"archive\.ics\.uci\.edu"):
         credit_run.main([])
+
+
+def test_planted_leak_aborts_before_any_fit(credit_run, tracked_outputs, monkeypatch):
+    """A column that restates the label stops the run; no model is fitted on it."""
+    from runs._shared.leakage import GuardError
+
+    prepare = credit_run.prepare_frame
+
+    def leaky(raw):
+        df = prepare(raw)
+        return df.assign(settled_amount=df[cf.TARGET] * 100.0)
+
+    monkeypatch.setattr(credit_run, "prepare_frame", leaky)
+    monkeypatch.setattr(
+        credit_run, "run_classification", lambda *a, **k: pytest.fail("fitted on a leak")
+    )
+    before = tracked_outputs()
+    with pytest.raises(GuardError, match="settled_amount"):
+        credit_run.main(["--dry-run"])
+    assert tracked_outputs() == before
+
+
+def test_record_states_the_costs_the_run_used(credit_run, monkeypatch):
+    withheld = json.loads(credit_run.main(["--dry-run"]).read_text())
+    assert withheld["execution"]["resolved_config"]["costs"].startswith("withheld")
+
+    monkeypatch.setattr(credit_run, "COST_FP", 1.0)
+    monkeypatch.setattr(credit_run, "COST_FN", 5.0)
+    costed = json.loads(credit_run.main(["--dry-run"]).read_text())
+    assert costed["execution"]["resolved_config"]["costs"] == {"cost_fp": 1.0, "cost_fn": 5.0}

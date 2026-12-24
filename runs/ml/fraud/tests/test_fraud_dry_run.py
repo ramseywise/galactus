@@ -39,10 +39,9 @@ class TestDryRunRefuse:
     """Default synthetic shape — guard refuses."""
 
     def test_dry_run_produces_summary(self, tmp_path):
-        from run import SEED, build_synthetic_frame, main  # type: ignore[import]
-        from sufficiency import MIN_POSITIVES_PER_FOLD, assess_sufficiency
-
         from ml.evaluation.splitting import make_splitter
+        from run import SEED, build_synthetic_frame  # type: ignore[import]
+        from sufficiency import MIN_POSITIVES_PER_FOLD, assess_sufficiency
 
         df = build_synthetic_frame()
         y = df["default"].to_numpy()
@@ -52,9 +51,8 @@ class TestDryRunRefuse:
         assert verdict.min_positives_in_fold < MIN_POSITIVES_PER_FOLD
 
     def test_refusal_names_the_floor(self):
-        from run import SEED, build_synthetic_frame
-
         from ml.evaluation.splitting import make_splitter
+        from run import SEED, build_synthetic_frame
         from sufficiency import MIN_POSITIVES_PER_FOLD, assess_sufficiency
 
         df = build_synthetic_frame()
@@ -69,14 +67,13 @@ class TestDryRunPass:
     """Passing synthetic shape — guard passes, threshold formatting exercised."""
 
     def test_passing_shape_is_sufficient(self):
+        from ml.evaluation.splitting import make_splitter
         from run import (
             DRY_RUN_POSITIVES_PASS,
             DRY_RUN_ROWS_PASS,
             SEED,
             build_synthetic_frame,
         )
-
-        from ml.evaluation.splitting import make_splitter
         from sufficiency import MIN_POSITIVES_PER_FOLD, assess_sufficiency
 
         df = build_synthetic_frame(
@@ -95,10 +92,9 @@ class TestDryRunRecord:
 
     def test_record_builds_and_round_trips(self, tmp_path):
         from fraud_record import assemble_fraud_record
-        from run import IDENTIFIER_COLUMNS, SEED, TARGET, build_synthetic_frame
-
         from ml.evaluation.splitting import make_splitter
         from ml.workflows.classification import run_classification
+        from run import IDENTIFIER_COLUMNS, SEED, TARGET, build_synthetic_frame
         from sufficiency import MIN_POSITIVES_PER_FOLD, assess_sufficiency
 
         df = build_synthetic_frame()
@@ -137,8 +133,6 @@ class TestDryRunRecord:
         assert loaded.metrics == record.metrics
 
     def test_dry_run_never_writes_index(self, tmp_path):
-        from runs._shared.parity import INDEX_ROOT, persist
-
         from experiments.record import (
             CodeState,
             DataIdentity,
@@ -146,14 +140,12 @@ class TestDryRunRecord:
             RunRecord,
         )
 
+        from runs._shared.parity import INDEX_ROOT, persist
+
         record = RunRecord(
             code=CodeState(git_sha="a" * 40, dirty=False, versions={}),
-            data=DataIdentity(
-                frame_hash="b" * 64, n_rows=10, n_cols=3, columns=("a", "b", "c")
-            ),
-            execution=ExecutionConfig(
-                seed=42, resolved_config={}, folds="test"
-            ),
+            data=DataIdentity(frame_hash="b" * 64, n_rows=10, n_cols=3, columns=("a", "b", "c")),
+            execution=ExecutionConfig(seed=42, resolved_config={}, folds="test"),
             metrics={"pr_auc": 0.5},
             headline_metric="pr_auc",
             run_kind="classification",
@@ -167,10 +159,9 @@ class TestReproducibility:
     """Two dry-runs at the same seed produce identical metrics."""
 
     def test_two_runs_same_metrics(self):
-        from run import IDENTIFIER_COLUMNS, SEED, TARGET, build_synthetic_frame
-
         from ml.evaluation.splitting import make_splitter
         from ml.workflows.classification import run_classification
+        from run import IDENTIFIER_COLUMNS, SEED, TARGET, build_synthetic_frame
 
         metrics_list = []
         for _ in range(2):
@@ -196,4 +187,26 @@ class TestReproducibility:
                     m[model.name] = float(pr)
             metrics_list.append(m)
 
-        assert metrics_list[0] == metrics_list[1], "two dry-runs at the same seed must produce identical metrics"
+        assert metrics_list[0] == metrics_list[1], (
+            "two dry-runs at the same seed must produce identical metrics"
+        )
+
+
+@requires_toolkit
+def test_planted_leak_aborts_before_any_fit(monkeypatch):
+    """A column that restates the label stops the run; this is not the exit-0 refusal."""
+    import run
+
+    from runs._shared.leakage import GuardError
+
+    build = run.build_synthetic_frame
+
+    def leaky(**kwargs):
+        df = build(**kwargs)
+        return df.assign(settled_amount=df[run.TARGET] * 100.0)
+
+    monkeypatch.setattr(run, "build_synthetic_frame", leaky)
+    monkeypatch.setattr(run, "run_classification", lambda *a, **k: pytest.fail("fitted on a leak"))
+    monkeypatch.setattr(sys, "argv", ["run.py", "--dry-run"])
+    with pytest.raises(GuardError, match="settled_amount"):
+        run.main()

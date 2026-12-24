@@ -16,6 +16,7 @@ from __future__ import annotations
 from experiments.fingerprint import fingerprint_frame
 from experiments.provenance import capture_code_state
 from experiments.record import ExecutionConfig, RunRecord
+
 from frame import (
     COST_FN,
     COST_FP,
@@ -30,7 +31,7 @@ from frame import (
     SEED,
     TARGET,
 )
-from runs._shared.parity import GALACTUS_ROOT, toolkit_code_state
+from runs._shared.parity import GALACTUS_ROOT, portable_path, toolkit_code_state
 
 _METRIC_FIELDS = (("pr_auc", "average_precision"), ("roc_auc", "roc_auc"), ("brier", "brier_score"))
 
@@ -63,7 +64,7 @@ def assemble_run_record(result, fitted_df, args) -> RunRecord:
         # The post-parse CLI values.
         "n_splits": args.n_splits,
         "dry_run": bool(args.dry_run),
-        "data": "synthetic:clean_frame" if args.dry_run else str(args.data),
+        "data": "synthetic:clean_frame" if args.dry_run else portable_path(args.data),
         "models_arg": args.models,
         "models_run": [m.name for m in result.models],
         "sampling_applied": result.sampling,

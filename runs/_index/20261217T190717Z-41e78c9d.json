@@ -86,7 +86,7 @@
       "toolkit": {
         "dirty": true,
         "git_sha": "bddd318191a2a0511073a877a18ea24304992c37",
-        "root": "/Users/ramsey-wise/workspace/galactus/ml"
+        "root": "ml"
       }
     },
     "seed": 42

@@ -101,6 +101,8 @@ NOT_IN_A_CLONE = {
     "trace.jsonl": "a file the prototyper writes in a run directory, not a repository path",
     "runs/ai/order-voice": LOCAL_RUN,
     "runs/ml/best-time-to-call-challenge": LOCAL_RUN,
+    # Untracked 2026-12-24: not on .gitignore's publish list (tests/unit/template/test_runs_tracking.py).
+    "runs/ml/customer segmentation": LOCAL_RUN,
 }
 LOCAL_RUNS = sorted(p for p, why in NOT_IN_A_CLONE.items() if why == LOCAL_RUN)
 
@@ -196,6 +198,9 @@ def test_every_cited_path_is_in_the_repository(doc: Path) -> None:
 def test_the_not_in_a_clone_table_has_no_dead_entries() -> None:
     readme = README.read_text(encoding="utf-8")
     cited = set(cited_paths(SPEC_TEXT)) | set(cited_paths(readme)) | set(_link_targets(readme))
+    # `cited_paths` skips tokens with a space; a run directory with one is still cited
+    # when a doc quotes it verbatim in backticks.
+    cited |= {p for p in NOT_IN_A_CLONE if f"`{p}`" in readme or f"`{p}`" in SPEC_TEXT}
     dead = sorted(set(NOT_IN_A_CLONE) - cited)
     assert not dead, f"NOT_IN_A_CLONE lists paths no doc cites any more: {dead}"
     now_tracked = sorted(p for p in NOT_IN_A_CLONE if p != "galactus/" and exists(p))

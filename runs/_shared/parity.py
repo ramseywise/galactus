@@ -1,10 +1,11 @@
 """Run-agnostic record helpers — written once, consumed by every run.
 
-Four things, each here because it was otherwise duplicated or advisory:
+Five things, each here because it was otherwise duplicated or advisory:
 
 - `_tagged` — `NotApplicable` → JSON-native tagged dict, needed inside
   `resolved_config` (which `experiments.io` passes through without coercion).
-- `_toolkit_code_state` — provenance of the ML toolkit tree.
+- `toolkit_code_state` — provenance of the ML toolkit tree.
+- `portable_path` — a path with no home directory in it, for anything a record stores.
 - `record_destination` — where a run's record lands, and under what name.
 - `persist` — the single enforcing chokepoint into `runs/_index/`. A dry-run
   never writes there; enforced against the resolved target so no caller can
@@ -34,6 +35,23 @@ def _tagged(value: str | NotApplicable) -> object:
     return value
 
 
+def portable_path(path: str | Path) -> str:
+    """A path as it may be written into a committed record.
+
+    Records under `runs/_index/` are tracked, so an absolute path would publish the
+    operator's home directory and say nothing a clone could use. Inside this repo the
+    path is recorded relative to the repo root; under the home directory, with `~`;
+    anything else as given.
+    """
+    resolved = Path(path).expanduser().resolve()
+    for base, prefix in ((GALACTUS_ROOT, ""), (Path.home().resolve(), "~/")):
+        try:
+            return prefix + resolved.relative_to(base).as_posix()
+        except ValueError:
+            continue
+    return str(path)
+
+
 def toolkit_code_state() -> dict[str, object]:
     """Provenance of the ML toolkit tree.
 
@@ -45,13 +63,15 @@ def toolkit_code_state() -> dict[str, object]:
     if toolkit_root:
         state = capture_code_state(repo=Path(toolkit_root))
         return {
-            "root": toolkit_root,
+            "root": portable_path(toolkit_root),
             "git_sha": _tagged(state.git_sha),
             "dirty": state.dirty,
         }
     state = capture_code_state(repo=GALACTUS_ROOT)
     return {
-        "root": str(GALACTUS_ROOT / "template" / "_scaffold" / "{{ py_project_root }}" / "ml"),
+        "root": portable_path(
+            GALACTUS_ROOT / "template" / "_scaffold" / "{{ py_project_root }}" / "ml"
+        ),
         "git_sha": _tagged(state.git_sha),
         "dirty": state.dirty,
     }

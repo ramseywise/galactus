@@ -40,7 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # `pythonpath` in pyproject.toml is pytest-only, so a plain `python run.py` cannot see
-# `ml/` at the repo root. Same convention as the other runs here
+# `runs/` at the repo root or `ml/` in the template scaffold. Same convention as the other runs here
 # (marketing-comms/evals/run.py, ml/lending/src/run.py): prepend the root.
 #
 # The `remove` is load-bearing, not tidying. Python puts the script's own directory
@@ -65,6 +65,9 @@ sys.path.insert(0, str(_TOOLKIT))
 # The sibling `credit_*` modules, appended so nothing here can shadow the root packages.
 sys.path.append(_HERE)
 
+from ml.evaluation.splitting import RANDOM_STATE, make_splitter  # noqa: E402
+from ml.workflows.classification import run_classification  # noqa: E402
+
 import credit_synthetic  # noqa: E402
 from credit_frame import (  # noqa: E402
     DOI,
@@ -79,8 +82,7 @@ from credit_frame import (  # noqa: E402
 )
 from credit_record import assemble_credit_record  # noqa: E402
 from credit_summary import summarise  # noqa: E402
-from ml.evaluation.splitting import RANDOM_STATE, make_splitter  # noqa: E402
-from ml.workflows.classification import run_classification  # noqa: E402
+from runs._shared.leakage import single_feature_auc_alarm  # noqa: E402
 from runs._shared.parity import persist, record_destination  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-8s %(message)s")
@@ -154,6 +156,10 @@ def main(argv: list[str] | None = None) -> Path | None:
             per_fold,
         )
 
+    # Before any fit: a lone column that nearly separates the label is a leak, and a
+    # leak aborts the run.
+    single_feature_auc_alarm(df, target=TARGET)
+
     split_plan = make_splitter(
         n_splits=args.n_splits,
         group_col=GROUP_COL,
@@ -194,7 +200,13 @@ def main(argv: list[str] | None = None) -> Path | None:
     summary_path.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
 
     record = assemble_credit_record(
-        result, df, seed=RANDOM_STATE, n_splits=args.n_splits, dry_run=args.dry_run
+        result,
+        df,
+        seed=RANDOM_STATE,
+        n_splits=args.n_splits,
+        dry_run=args.dry_run,
+        cost_fp=COST_FP,
+        cost_fn=COST_FN,
     )
     written = persist(
         record,

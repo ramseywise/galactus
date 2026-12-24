@@ -145,6 +145,9 @@ known-first-party = [
 testpaths = [
     "runs/ai/marketing-comms/tests",
     "review/tests",
+    # Local-only since 1daca69: the segmentation run is not in git (real customer
+    # records), so a clone collects nothing from this entry and that is expected.
+    # It stays listed so a checkout that has the directory still runs its tests.
     "runs/ml/customer segmentation/tests",
     "runs/ml/fraud/tests",
     "runs/ml/lending/tests",

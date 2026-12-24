@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from experiments.fingerprint import fingerprint_frame
+from experiments.provenance import capture_code_state
+from experiments.record import ExecutionConfig, RunRecord
+
 from credit_frame import (
     CONSIDERED_AND_KEPT,
     IDENTIFIER_COLUMNS,
@@ -10,16 +14,26 @@ from credit_frame import (
     TARGET,
     provenance,
 )
-from experiments.fingerprint import fingerprint_frame
-from experiments.provenance import capture_code_state
-from experiments.record import ExecutionConfig, RunRecord
 from runs._shared.parity import GALACTUS_ROOT, toolkit_code_state
 
 
 def assemble_credit_record(
-    result, fitted_df, *, seed: int, n_splits: int, dry_run: bool
+    result,
+    fitted_df,
+    *,
+    seed: int,
+    n_splits: int,
+    dry_run: bool,
+    cost_fp: float | None,
+    cost_fn: float | None,
 ) -> RunRecord:
-    """`fitted_df` is the frame exactly as handed to `run_classification`."""
+    """`fitted_df` is the frame exactly as handed to `run_classification`; the costs are
+    the ones handed to it too, so the record cannot say "withheld" over a run that
+    chose a threshold."""
+    if cost_fp is None or cost_fn is None:
+        costs: object = "withheld: gate 1a has a direction (FN > FP) but no ratio"
+    else:
+        costs = {"cost_fp": cost_fp, "cost_fn": cost_fn}
     resolved_config: dict[str, object] = {
         "target": TARGET,
         "output": "binary",
@@ -32,7 +46,7 @@ def assemble_credit_record(
         "leakage_columns": LEAKAGE_COLUMNS,
         "considered_and_kept": CONSIDERED_AND_KEPT,
         "nominal_columns": NOMINAL_COLUMNS,
-        "costs": "withheld: gate 1a has a direction (FN > FP) but no ratio",
+        "costs": costs,
         "models_run": [m.name for m in result.models],
         "toolkit": toolkit_code_state(),
     }

@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-
 from experiments.io import read_record
 from experiments.record import (
     CodeState,
@@ -15,7 +14,16 @@ from experiments.record import (
     NotApplicable,
     RunRecord,
 )
-from runs._shared.parity import INDEX_ROOT, _tagged, persist, record_destination, toolkit_code_state
+
+from runs._shared.parity import (
+    GALACTUS_ROOT,
+    INDEX_ROOT,
+    _tagged,
+    persist,
+    portable_path,
+    record_destination,
+    toolkit_code_state,
+)
 
 
 def _sample_record() -> RunRecord:
@@ -94,17 +102,39 @@ class TestNamingContract:
 
     def test_record_naming_format(self, tmp_path: Path) -> None:
         import re
-        from datetime import datetime
 
         record = _sample_record()
-        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        name = f"{ts}-{record.data.frame_hash[:8]}.json"
-        assert re.match(r"\d{8}T\d{6}Z-[0-9a-f]{8}\.json", name)
+        target = record_destination(
+            dry_run=True,
+            frame_hash=record.data.frame_hash,
+            now=datetime.now(UTC),
+            report_path=tmp_path / "report.html",
+        )
+        assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{8}\.json", target.name)
 
-        target = tmp_path / name
-        persist(record, dry_run=False, target=target)
+        persist(record, dry_run=True, target=target)
         loaded = read_record(target)
         assert loaded.data.frame_hash == record.data.frame_hash
+
+
+class TestPortablePath:
+    """Nothing a committed record stores may carry the operator's home directory."""
+
+    def test_inside_the_repo_is_repo_relative(self) -> None:
+        assert portable_path(GALACTUS_ROOT / "runs" / "ml" / "x.csv") == "runs/ml/x.csv"
+
+    def test_under_home_is_tilde_relative(self) -> None:
+        assert portable_path(Path.home() / "elsewhere" / "toolkit") == "~/elsewhere/toolkit"
+
+    def test_toolkit_root_has_no_absolute_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ML_PACKAGE_ROOT", raising=False)
+        assert toolkit_code_state()["root"] == "template/_scaffold/{{ py_project_root }}/ml"
+        monkeypatch.setenv("ML_PACKAGE_ROOT", str(Path.home() / "other" / "checkout"))
+        assert toolkit_code_state()["root"] == "~/other/checkout"
+
+    def test_no_committed_record_names_a_home_directory(self) -> None:
+        for path in INDEX_ROOT.glob("*.json"):
+            assert "/Users/" not in path.read_text() and "/home/" not in path.read_text(), path
 
 
 def test_record_destination_keeps_dry_runs_beside_their_report(tmp_path):

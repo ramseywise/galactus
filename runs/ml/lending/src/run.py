@@ -27,13 +27,14 @@ DATA HANDLING
     `runs/ml/lending/data/` is gitignored and never read into anything that gets committed. This
     script prints aggregates only — metrics, counts, column names. It never prints a row,
     a row index, or an identifier value. The generated HTML report is written to
-    `runs/ml/lending/docs/report.html`, which is TRACKED — ratified 2026-08-15: it embeds
-    distributional detail derived from real records, but it is the only real
-    `write_report` output in the repo and fraud's tests pin markup against it
-    (`runs/ml/fraud/tests/conftest.py`). Private repo; history exposure accepted.
+    `runs/ml/lending/docs/report.html`, which is TRACKED — ratified 2026-08-15 and
+    again 2026-12-24, after the repo became public: it embeds distributional detail
+    derived from real records, but those records are a public LendingClub extract, the
+    report holds aggregates only, and it is the only real `write_report` output in the
+    repo; fraud's tests pin markup against it (`runs/ml/fraud/tests/conftest.py`).
 
 RUNNING IT
-    `ml/` and `experiments/` are first-party packages at the repo root:
+    `ml/` and `experiments/` are first-party packages under `template/_scaffold/`:
 
         uv run python runs/ml/lending/src/run.py [--dry-run]
 
@@ -66,8 +67,9 @@ DEFAULT_DATA = POC_ROOT / "data" / "lending_club_2015Q4.csv"
 DEFAULT_REPORT = POC_ROOT / "docs" / "report.html"
 
 # --- toolkit import ---------------------------------------------------------------
-# `ml/`, `experiments/` and `runs/` are packages at the repo root, and `pythonpath` in
-# pyproject.toml is pytest-only, so a plain `python run.py` has to add the root itself.
+# `runs/` is a package at the repo root and `ml/` and `experiments/` sit in the template
+# scaffold; `pythonpath` in pyproject.toml is pytest-only, so a plain `python run.py` has
+# to add both itself.
 # The `remove` puts the root first even when it is already present further down:
 # `runs/ml/` has no __init__.py, so if `runs/` precedes the root it satisfies
 # `import ml` as an empty namespace package.
@@ -86,6 +88,7 @@ try:
     import experiments.record  # noqa: F401 — proves the rendered tree includes experiments/
     from ml.reporting.html import write_report
     from ml.workflows.classification import run_classification
+
     from runs._shared.parity import INDEX_ROOT, persist, record_destination  # noqa: F401
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
