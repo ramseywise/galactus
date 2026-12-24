@@ -152,7 +152,7 @@
               "head": ["Container", "Responsibility", "Technology", "State"],
               "rows": [
                 ["Gateway", "Turns a token into `{user_id, firm_id, client_id, role}`; rate and budget limits; streams the answer", "HTTP with server-sent events", "@planned:q4"],
-                ["Query path", "Input checks, one understanding call, a bounded read-only tool loop, output checks", "Plain SDK tool loop, no agent framework (D3)", "@planned:q4"],
+                ["Query path", "Input checks, one understanding call, a bounded read-only tool loop, output checks", "LangGraph graph: `check_input`, `understand_question`, `resolve_entities`, `call_model`, `run_tools`, `check_output`, `release_answer`, `abstain` (D3)", "@planned:q4"],
                 ["Read tools", "`find_documents`, `get_fields`, `search_text`, `query_table`", "Direct functions, not an MCP server (D7)", "@planned:q3"],
                 ["Ingestion workers", "Parse, classify, extract fields, chunk and embed, turn sheets into tables", "Queue consumers; idempotent on `(doc_id, doc_version)`", "@planned:q1"],
                 ["Postgres", "Documents, extracted fields, suppliers; row-level security", "Postgres; SQLite in the run", "@planned:q2"],
@@ -696,7 +696,7 @@
               "rows": [
                 ["D1", "Classify and extract at upload", "Questions become a select plus arithmetic; answers are exact and cheap", "Ingestion is the larger bill; a wrong field is wrong for every later question", "P0 misses its bars"],
                 ["D2", "Select documents with SQL on metadata, then search inside them", "At 3B chunks a global vector search returns the wrong company's neighbours of meaning", "A document with wrong metadata is invisible", "Selection misses 98%"],
-                ["D3", "One agent with four read tools and hard caps", "Three question shapes share the same first step; rejected a three-path router and several agents", "The model can pick a poor sequence within the caps", "Tool choice misses 95%"],
+                ["D3", "One agent with four read tools and hard caps, run as a LangGraph graph (Ramsey, 2026-12-10: \"Python with LangGraph\"; replaces the plain SDK loop)", "Three question shapes share the same first step; rejected a three-path router and several agents. The graph makes each release or abstention a named node", "The model can pick a poor sequence within the caps; a framework dependency and a graph to keep honest", "Tool choice misses 95%, or the graph adds no node the plain loop lacked"],
                 ["D4", "Generated SQL in a read-only sandbox", "Spreadsheet questions are open-ended; fixed functions cover the common ones first", "A sandbox to run and secure", "Fixed functions cover nearly all real questions"],
                 ["D5", "Three representations: rows, clauses, tables", "Each question shape has a natural store", "Three stores to keep consistent on a version change", "One store serves two shapes equally well"],
                 ["D6", "No graph database", "Supplier, document and field relations fit in tables", "Multi-hop questions are out of reach", "Users ask questions that cross several entities"],

@@ -362,8 +362,8 @@ def test_finish_partly_priced_is_unmeasured_with_lower_bound(env):
     }
 
     def writer():
-        env.spend(10, 5, 2_000_000)
-        env.spend(10, 6, 100_000, model=OTHER_MODEL, usage=usage)
+        env.spend(10, 5, 2_000_000, session="one")
+        env.spend(10, 6, 100_000, model=OTHER_MODEL, usage=usage, session="one")
 
     code, _out = _finish_after(env, writer)
     assert code == 0

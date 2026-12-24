@@ -64,7 +64,11 @@ Plates: `#checks`, `#tools`, `#questions`.
 
 Streaming loop: not applicable. The design is request, response, done.
 
-Graph: none. A plain SDK tool loop, no agent framework (D3).
+Graph: a LangGraph `StateGraph` (D3; Ramsey, 2026-12-10: "Python with LangGraph", replacing the
+plain SDK loop). Nodes: `check_input`, `understand_question`, `resolve_entities`, `call_model`,
+`run_tools`, `check_output`, `release_answer`, `abstain`. The cycle between `call_model` and
+`run_tools` is bounded by the caps above and by the graph's recursion limit. Cost: a framework
+dependency. Reopened if the graph adds no node the plain loop lacked.
 
 ## Harness
 

@@ -144,6 +144,12 @@ REREAD_TEXT = (
     "<iso> --projects-dir <p> --cwd <repo>`; or Ramsey runs `build acknowledge {id} --usd <N>` "
     "at a terminal"
 )
+SESSIONS_TEXT = (
+    "build {id}: the window holds {found} session(s) and `--sessions` says {want}, so the record "
+    "would mix in turns, tokens and cost that are not this build's: look at which sessions ran "
+    "in the build directory; if all {found} belong to the build, re-run `finish` with "
+    "`--sessions {found}`, otherwise `build abort {id} --reason <text>`"
+)
 CEILING_TEXT = (
     "ceiling exhausted: counted {spent} of {ceiling} (effective ceiling), remaining {remaining}, "
     "per-build cap {cap}: no build is admitted. Ramsey runs `build amend --ceiling-usd <N>` at "
@@ -1050,6 +1056,10 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
             res = read_window(projects_dir, since, until, marker["cwd"])
         except ValueError:
             raise Refusal(PROJECTS_DIR_TEXT) from None
+        if res.sessions and res.sessions != args.sessions:
+            # A window is matched by time and directory, so a second session in the build's
+            # directory would add its turns, tokens and cost to this build's record.
+            raise Refusal(SESSIONS_TEXT.format(id=args.id, found=res.sessions, want=args.sessions))
         acceptance: dict[str, Any] | None = None
         accepted = False
         accepted_by: str | None = "none"
@@ -1830,6 +1840,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--build-dir", default=None)
     p.add_argument("--telemetry-dir", default=None)
     p.add_argument("--records-dir", default=str(DEFAULT_OUT_DIR))
+    p.add_argument(
+        "--sessions",
+        type=int,
+        default=1,
+        help="how many sessions the build ran as; finish refuses when the window holds another count",
+    )
     p = add("abort", cmd_abort)
     p.add_argument("id")
     p.add_argument("--reason", required=True)

@@ -5,10 +5,10 @@ Date: 2026-11-04
 Describes: partly (Phases A-C are built and have results sections; Phase D is open: no `evals/prototyping/after-*.json` and no `## Results` table exist, D3 deferred by Ramsey; Status stays PLANNED because the gate was waived and only /proto-refine may write READY)
 > **Note 2026-12-17:** Librarian is wired in `.mcp.json` and in `proto-design`, `proto-execute`, `proto-research`, `proto-review` SKILL.md; `evals/prototyping/` holds only baseline, improvements and preflight files dated 2026-11-04.
 Issue: #54
-Epistemic: CONFLICTED
-Epistemic-by: fog-advisor (via /proto-refine, Phase B gate)
-Epistemic-at: 2026-11-04
-Epistemic-findings: 3
+Epistemic: BLOCKED
+Epistemic-by: fog-advisor — 12 findings on Phase D (gate re-run 2026-12-25): 2 fatal open, 1 fixed in part, 9 open
+Epistemic-at: 2026-12-25
+Epistemic-findings: 12
 
 Decided 2026-11-04 (Ramsey, provisional): the three repos stay separate. learn-ai-engineering
 is the source of truth, Librarian is the index, Galactus is the workflow. Galactus gains
@@ -571,6 +571,52 @@ course link), D1 (spend and go), whether `extra_components` becomes the primary 
 add a code-stage eval. In Librarian: the `practice/manifest.yaml` gap in `read_page`, and 102 of 187
 manifest entries with `verified_by: none`.
 
+## Refine gate re-run on Phase D, 2026-12-25
+
+The 2026-11-04 gate was waived and its three findings were never written down, so they cannot be
+recorded. Issue #54 allows the other route: run the gate again. One full fog-advisor pass, scope
+Phase D plus the carried items PI1 to PI6. Read-only; no model call and no eval was run.
+
+**Verdict: NOT-READY. `Status:` stays `PLANNED`.** Two fatal findings are open. FA-001 needs
+Ramsey's answer to PI3 and a spend approval; FA-002 needs a harness that does not exist yet and,
+for the full fix, a change in the Librarian repo. No revision was made to Phase D in this round:
+the steps wait on the decisions below.
+
+### Gate findings
+
+| ID | Impact | Finding | Disposition | Who |
+|---|---|---|---|---|
+| FA-001 | fatal | The after-run cannot isolate retrieval: the baseline's commit is unrecorded, the skill has other edits since, and the procedure changed (subagents then, `claude -p` now). After minus before bundles all of it | open. Needs a third arm: the current skill, same procedure, Librarian left out (this is PI3) | Ramsey (PI3, spend) |
+| FA-002 | fatal | A Librarian outage or an index still building comes back as an ordinary string, not an error; the skill writes it up as "0 hits", the hook checks shape only, and the case is scored as a normal grounded case | open. Harness: a query line with no matching retrieval-log row fails the case. Server-side error flag is a Librarian change | session (harness); Ramsey (Librarian change) |
+| FA-003 | major | The retrieval log has the same shape for "course not indexed" and "no match", so the preflight check passes when the course is absent | open; Librarian change | Ramsey (cross-repo) |
+| FA-004 | major | The scorer reads only `<case_id>.md`; nothing records per case whether retrieval ran, was degraded, or was retried, so a mixed run scores as one arm | open. A per-case sidecar the scorer refuses to run without | session |
+| FA-005 | major | A degraded or stale index passes every gate; the preflight itself ran degraded and passed. PI6 (rebuild first) is open | open. Rebuild, then hard-fail on `DEGRADED` in a case transcript | Ramsey (when to rebuild); session (check) |
+| FA-006 | major | The judge is checked only against itself: no human labels, only failures were audited, and the baseline pass rate reads 83.3% in the file and 73.5% in PI5 | open. A blind hand audit of about 30 passes and the 9 ungraded claims; a planted misattribution the judge must fail | Ramsey (audit); session (planted test) |
+| FA-007 | major | Done-when names a directory that was renamed (`evals/prototyping/` is now `evals/proto-research/`) and accepts any table, including one case or no noise measure; "eight cases" conflicts with the held-out rule | fixed here for the path (see below); the thresholds stay open | session; Ramsey |
+| FA-008 | major | The extra-components figure fell while deferred items rose by more: it can be lowered by relabelling | open. Report extras and deferred together, never extras alone | Ramsey |
+| FA-009 | major | D1 is not one command: generation is a manual procedure in prose, the server is still pending approval here, and no script holds a spend cap. The last run cost about $15 against an $8 estimate | open. One runner per arm with a cumulative cap checked before each call | session (runner); Ramsey (spend) |
+| FA-010 | minor | Plan and config drifted: the B1 server path, the eval directory name | path note below | session |
+| FA-011 | minor | No stated action if D1 is negative | open | Ramsey |
+| FA-012 | minor | An unresolved `course/` citation is counted as the judge being unable to grade | open. Resolve course paths in code before judging | session |
+
+Path correction (FA-007, FA-010): wherever this plan says `evals/prototyping/`, the directory is
+`evals/proto-research/` since 2026-12-24, and D1's result file is
+`evals/proto-research/after-<date>.json`. The Librarian server is started by `librarian mcp`
+(`.mcp.json`), not by the script path B1 names.
+
+### Gate log
+
+| Round | Date | Check | Open before | Open after | Choices made |
+|---|---|---|---|---|---|
+| 1 | 2026-12-25 | full (fog-advisor, Phase D and PI1 to PI6) | 3, never recorded | 2 fatal, 7 major, 3 minor | none; no revision made |
+
+Session-fixable work that does not spend (the runner with a cap, the sidecar, the outage check,
+the planted-misattribution test, course-path resolution) is worth building only once Ramsey has
+answered PI3, since the answer sets how many arms the runner has.
+
 ## Not verified
+
+- The 2026-12-25 gate findings: taken from one read-only pass; the Librarian line references were
+  not re-read by the session that recorded them, and the live state of the index was not checked.
 
 - A1, A2 and D2: no evidence found either way.

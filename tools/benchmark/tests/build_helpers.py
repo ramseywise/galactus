@@ -155,6 +155,7 @@ class Env:
         model: str = MODEL,
         cwd: str | None = None,
         usage: dict[str, int] | None = None,
+        session: str | None = None,
     ) -> Path:
         """One assistant call stamped at hour:minute that prices to exactly `micro`."""
         assert micro % 10 == 0
@@ -167,14 +168,14 @@ class Env:
             "cache_read_input_tokens": 0,
         }
         records = [
-            user("go", minute=minute, cwd=cwd or self.cwd, session=f"s{number}")
+            user("go", minute=minute, cwd=cwd or self.cwd, session=session or f"s{number}")
             | {"timestamp": f"2026-12-10T{hour:02d}:{minute:02d}:00Z"},
             assistant(
                 message_id=f"m{number}",
                 minute=minute,
                 hour=hour,
                 cwd=cwd or self.cwd,
-                session=f"s{number}",
+                session=session or f"s{number}",
                 usage=body,
                 model=model,
             ),

@@ -555,3 +555,32 @@ def test_start_elsewhere_still_counts_late_spend_where_the_last_build_ran(env):
     code, out = env.start(build_id="b2", cwd=_second_repo(env))
     assert code == 0, out
     assert env.settles("b1")[-1]["micro_usd"] == 1_200_000
+
+
+# ---- a second session in the build's window ------------------------------------------------
+
+
+def _two_sessions_through_end(env):
+    env.clock.at(10, 0)
+    assert env.start(build_id="b1")[0] == 0
+    env.spend(10, 5, 300_000)
+    env.spend(10, 10, 200_000)  # another session in the same directory and window
+    env.clock.at(10, 30)
+    assert env.end("b1")[0] == 0
+
+
+def test_finish_refuses_a_window_holding_a_second_session_and_keeps_the_marker(env):
+    _two_sessions_through_end(env)
+    before = env.ledger_bytes()
+    code, out = env.finish("b1", "--not-accepted")
+    assert code != 0
+    assert "2 session" in out and "--sessions 2" in out and "build abort b1" in out
+    assert env.has_marker() and env.ledger_bytes() == before
+    assert not (env.records / "b1.json").exists()
+
+
+def test_finish_admits_the_session_count_the_operator_states(env):
+    _two_sessions_through_end(env)
+    code, out = env.finish("b1", "--not-accepted", "--sessions", "2")
+    assert code == 0, out
+    assert env.record("b1")["window"]["sessions"] == 2

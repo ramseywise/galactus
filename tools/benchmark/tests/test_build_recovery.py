@@ -351,8 +351,8 @@ def test_remeasure_appends_higher_settle_and_spent_uses_largest(env):
 def test_remeasure_never_lowers(env):
     env.clock.at(10, 0)
     assert env.start(build_id="b1")[0] == 0
-    env.spend(10, 5, 1_500_000)
-    env.spend(10, 20, 1_500_000)
+    env.spend(10, 5, 1_500_000, session="one")
+    env.spend(10, 20, 1_500_000, session="one")
     _finish_clean(env)
     assert env.settles("b1")[-1]["micro_usd"] == 3_000_000
     code, out = env.remeasure("b1", until="2026-12-10T10:10:00+00:00")
@@ -409,8 +409,8 @@ def test_acknowledge_refuses_without_tty(env):
 def test_acknowledge_refuses_a_figure_below_the_measured_lower_bound(env):
     env.clock.at(10, 0)
     assert env.start(build_id="b1")[0] == 0
-    env.spend(10, 5, 2_000_000)
-    env.spend(10, 6, 100_000, model=OTHER_MODEL, usage=UNPRICED_USAGE)
+    env.spend(10, 5, 2_000_000, session="one")
+    env.spend(10, 6, 100_000, model=OTHER_MODEL, usage=UNPRICED_USAGE, session="one")
     _finish_clean(env)
     assert env.settles("b1")[-1]["measured_micro_usd"] == 2_000_000
     before = env.ledger_bytes()
