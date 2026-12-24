@@ -49,11 +49,11 @@ this file or `cases.jsonl` beyond the `prompt` field: the metrics and `minimum_s
 would contaminate the outputs.
 
 Usage:
-    uv run python evals/prototyping/run.py --dry-run
-    uv run python evals/prototyping/run.py --outputs DIR                       # deterministic only
-    uv run python evals/prototyping/run.py --outputs DIR --emit-prompts PROMPTS_DIR
-    uv run python evals/prototyping/run.py --outputs DIR --judgments FILE_OR_DIR
-    uv run python evals/prototyping/run.py --outputs DIR --judgments FILE_OR_DIR --json
+    uv run python evals/proto-research/run.py --dry-run
+    uv run python evals/proto-research/run.py --outputs DIR                       # deterministic only
+    uv run python evals/proto-research/run.py --outputs DIR --emit-prompts PROMPTS_DIR
+    uv run python evals/proto-research/run.py --outputs DIR --judgments FILE_OR_DIR
+    uv run python evals/proto-research/run.py --outputs DIR --judgments FILE_OR_DIR --json
 
 Judgments are JSONL rows of {"id": "<prompt file stem>", "response": "<judge's raw text>"},
 or a directory of `<prompt file stem>.txt` files each holding the raw text.

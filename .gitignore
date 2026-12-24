@@ -32,9 +32,32 @@ build/
 # Consolidation quarantine — staged for deletion, not shipped
 .quarantine/
 
+# Runs: local by default, published by name.
+# A new run directory is ignored until it is added to the list below, so nothing under a
+# run reaches the public repo by accident. A run on the list is tracked like any other
+# code: before 2026-12-24 all of `runs/` was ignored and files were added by force, which
+# silently left new source and test files out of commits (`runs/ml/credit` could not be
+# imported from a clone).
+runs/*
+!runs/_index/
+!runs/_shared/
+!runs/ai/
+!runs/ml/
+runs/ai/*
+runs/ml/*
+!runs/ai/marketing-comms/
+!runs/ai/knowledge-graph/
+!runs/ai/document-assistant/
+!runs/ml/credit/
+!runs/ml/fraud/
+!runs/ml/lending/
+# `runs/ml/customer segmentation/` has tracked files from before this list and is not on
+# it: new files there stay local until the history rewrite below is decided.
+
 # Case-study data — personal financial information about identifiable people.
 # Never commit. Synthetic fixtures only in tests and docs.
-runs/
+runs/**/data/*
+!runs/**/data/.gitkeep
 # A third party's recruiting brief — Trade Republic's document, not ours to publish.
 # Untracked 2026-12-24 (git rm --cached; the file stays on disk). Nothing in the run reads it;
 # the challenge framing is restated in `src/run.py`.

@@ -72,7 +72,7 @@ new_repo() {
 touch_file() { printf 'x = 2\n' > "$REPO/$1"; }
 
 run() {
-  ( cd "$REPO" && env -i PATH="$PATHV" HOME="$T/home" CLAUDE_TELEMETRY_DIR="$T/telem" \
+  ( cd "$REPO/${RUN_SUBDIR:-}" && env -i PATH="$PATHV" HOME="$T/home" CLAUDE_TELEMETRY_DIR="$T/telem" \
       STUB_LOG="$STUB_LOG" UV_RC="$UV_RC" UV_OUT="$UV_OUT" UVX_RC="$UVX_RC" \
       UVX_OUT="$UVX_OUT" NPX_RC="$NPX_RC" NPX_OUT="$NPX_OUT" UV_SLEEP="$UV_SLEEP" \
       TASK_CHECK_TEST_BUDGET="$BUDGET" \
@@ -283,6 +283,31 @@ touch_file "template/_scaffold/{{ py_root }}/ml/a.py"
 UV_OUT="1 passed"
 run
 eq "$RC" 0 "exit"; has "$CALLS" "{{ py_root }}/tests/unit/ml" "package tests run"; hasnt "$CALLS" "tests/unit/agents" "other template tests not run"; hasnt "$CALLS" "{{ py_root }}/tests " "whole template tree not run"
+end_case
+
+begin "an untracked new .py file is linted and its tests run"
+new_repo src/a.py tests/test_a.py
+printf 'x = 3\n' > "$REPO/src/new_mod.py"
+UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$CALLS" "src/new_mod.py" "new file linted"; has "$CALLS" "uv run pytest tests " "pytest target"
+end_case
+
+begin "an ignored untracked .py file is not picked up"
+new_repo src/a.py tests/test_a.py
+printf 'build/\n' > "$REPO/.gitignore"
+mkdir -p "$REPO/build"; printf 'x = 3\n' > "$REPO/build/gen.py"
+run
+eq "$RC" 0 "exit"; hasnt "$CALLS" "build/gen.py" "ignored file"
+end_case
+
+begin "a session started in a subdirectory still checks the changed file"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+RUN_SUBDIR=src; UVX_RC=1; UVX_OUT="E999 bad"
+run
+RUN_SUBDIR=""
+eq "$RC" 2 "exit"; has "$CALLS" "src/a.py" "file linted"; has "$ERR" "LINT ERRORS" "blocked"
 end_case
 
 echo

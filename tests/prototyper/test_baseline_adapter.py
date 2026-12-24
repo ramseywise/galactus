@@ -49,13 +49,13 @@ def test_unsourced_rate_matches_the_grader_directly():
     assert report.rate == (len(direct[0]) / direct[1] if direct[1] else None)
 
 
-def test_evals_prototyping_is_unchanged():
+def test_evals_proto_research_is_unchanged():
     out = subprocess.run(
-        ["git", "diff", "--stat", "--", "evals/prototyping"],
+        ["git", "diff", "--stat", "--", "evals/proto-research"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
     )
     assert out.stdout == ""
-    assert Path(baseline.load_grader().__file__).is_relative_to(ROOT / "evals" / "prototyping")
+    assert Path(baseline.load_grader().__file__).is_relative_to(ROOT / "evals" / "proto-research")

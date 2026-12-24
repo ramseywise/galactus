@@ -101,6 +101,9 @@ def test_first_run_skips_every_metric(tmp_path):
 
     assert verdict.verdicts == []
     assert "first run" in verdict.skipped["roc_auc"]
+    # Nothing compared is not a pass: the gate reports NOT RUN and `passed` is False.
+    assert not verdict.passed
+    assert "overall: NOT RUN" in verdict.report()
 
 
 def test_a_regression_beyond_tolerance_fails(tmp_path):

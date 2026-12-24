@@ -70,7 +70,7 @@ queue; P8 comes first, ahead of any further pipeline work.
 | Design | `/proto-scope`, `/proto-design`, the specs, the architecture page | Requirements have no ids, so nothing downstream can point at one (P10) |
 | Execution | The plan state machine, `proto-worker`, the template | Workers write files the template already has (P1) |
 | Assurance | Hooks, the review engine, the computed verdict, the four seats | See the next section (P9, P10, P11, P3) |
-| Learning | `evals/prototyping` (plan quality, one baseline), `experiments/`, `runs/_index/` | No measure of the built software, and nothing feeds a result back into a skill or the template (P8, P7) |
+| Learning | `evals/proto-research` (plan quality, one baseline), `experiments/`, `runs/_index/` | No measure of the built software, and nothing feeds a result back into a skill or the template (P8, P7) |
 
 Learning is the thinnest. The one baseline (2026-11-04, eight cases, judges marked
 experimental) scores plan documents: 235 of 282 claims supported (83.3%) with 42 it could

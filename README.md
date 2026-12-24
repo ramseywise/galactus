@@ -158,7 +158,7 @@ handling behave as described, and nothing more.
 | [template/](template/), [copier.yaml](copier.yaml) | The project template. Manual: [TEMPLATE.md](TEMPLATE.md) |
 | [ml/](template/_scaffold/{{%20py_project_root%20}}/ml/), [experiments/](template/_scaffold/{{%20py_project_root%20}}/experiments/) | The ML toolkit runs import; the run-record library. Both live inside the template scaffold and ship to generated projects; there is no root copy |
 | [runs/](runs/) | Systems built with the agent |
-| [evals/](evals/), [tests/](tests/) | Evals and tests for the agent itself |
+| [evals/](evals/), [tests/](tests/) | Evals and tests for the agent itself. Two evals: [proto-research](evals/proto-research/README.md) scores the research skill's output, [prototyper](evals/prototyper/README.md) holds the gold PRDs for the LangGraph program |
 
 How the setup was built, layer by layer: [DESIGN-PROCESS.md](DESIGN-PROCESS.md). The
 pipeline's states and tools: [.claude/docs/pipeline.md](.claude/docs/pipeline.md).
@@ -170,13 +170,13 @@ Each run is working code with its own tests and documentation.
 | Run | What it is | Docs |
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
-| `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | [design](runs/ai/order-voice/docs/DESIGN.md), [page](runs/ai/order-voice/docs/architecture.html) |
+| `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |
 | `runs/ai/knowledge-graph` | Knowledge-graph extraction with gates and a blind judge | [README](runs/ai/knowledge-graph/README.md), [design](runs/ai/knowledge-graph/docs/DESIGN.md) |
 | `runs/ml/fraud` | Tabular ML case study that ends in a refusal, not a metric | [README](runs/ml/fraud/README.md), [design](runs/ml/fraud/docs/DESIGN.md) |
 | `runs/ml/lending` | Tabular ML case study | [README](runs/ml/lending/README.md), [design](runs/ml/lending/docs/DESIGN.md) |
 | `runs/ml/credit` | Tabular ML prototype; the reference for the ML branch of `/new` | [README](runs/ml/credit/README.md) |
-| `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | [README](runs/ml/best-time-to-call-challenge/README.md) |
+| `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | kept local, not in this repository |
 | `runs/ml/customer segmentation` | Customer segmentation | none yet |
 
 ## Quickstart

@@ -98,13 +98,8 @@ NOT_IN_A_CLONE = {
     "decisions/": "`.claude/docs/decisions/` is git-ignored working output",
     "reviews/": "`.claude/docs/reviews/` is git-ignored working output",
     "research/": "`.claude/docs/research/` is git-ignored working output",
-    "runs/ai/marketing-comms/README.md": (
-        "on disk, never tracked (`runs/` is ignored and files are added by force), so the "
-        "root README's link is broken in a clone. Open since 2026-12-24: track it or drop the link"
-    ),
     "trace.jsonl": "a file the prototyper writes in a run directory, not a repository path",
     "runs/ai/order-voice": LOCAL_RUN,
-    "runs/ai/document-assistant": LOCAL_RUN,
     "runs/ml/best-time-to-call-challenge": LOCAL_RUN,
 }
 LOCAL_RUNS = sorted(p for p, why in NOT_IN_A_CLONE.items() if why == LOCAL_RUN)
@@ -474,7 +469,7 @@ def _runs() -> list[str]:
 
 
 def test_the_run_counts_are_the_runs_directories() -> None:
-    """Three runs are kept on one machine, so a clone cannot count their files. The total
+    """Some runs are kept on one machine, so a clone cannot count their files. The total
     is exact (tracked runs plus the declared local ones); the design-doc and page counts
     are held between what the tracked runs show and that plus the local runs."""
     tracked = _runs()

@@ -9,7 +9,10 @@ path=$(claude_path)
 [ -f "$path" ] || exit 0
 echo "$path" | grep -qE '(^|/)(CLAUDE\.md|.*\.md)$' || exit 0
 
-python3 - "$path" <<'PY'
+# `|| status=$?`: under `set -e` a bare exit 10 would end the script here, before
+# the status branch below, and the warning would never be logged.
+status=0
+python3 - "$path" <<'PY' || status=$?
 import os
 import re
 import sys
@@ -57,7 +60,6 @@ if issues:
     sys.exit(10)
 PY
 
-status=$?
 if [ "$status" -eq 10 ]; then
   log_event "docs_hygiene" 0 "$path"
 else

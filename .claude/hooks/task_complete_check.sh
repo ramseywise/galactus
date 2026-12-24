@@ -13,9 +13,16 @@ source "$(dirname "$0")/lib.sh" 2>/dev/null || true
 # to drop these is here, before ruff is invoked.
 VENDOR_RE='^(examples|third_party|vendor)/|/(\.venv|venv|node_modules|site-packages)/'
 
-# Get changed files (staged + unstaged vs HEAD), skip deleted files
-changed_py=$(git diff --name-only HEAD 2>/dev/null | grep '\.py$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
-changed_ts=$(git diff --name-only HEAD 2>/dev/null | grep -E '\.(ts|tsx)$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
+# git prints paths relative to the repo root; run from there so they resolve when the
+# session started in a subdirectory (before, every path failed the -f test and the
+# hook logged "pass" having checked nothing).
+top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top"
+
+# Changed files: tracked changes vs HEAD (staged + unstaged) plus untracked files not
+# ignored, so a brand-new module is linted and tested too. Deleted files are skipped.
+all_changed=$( { git diff --name-only HEAD 2>/dev/null; git ls-files -o --exclude-standard 2>/dev/null; } | sort -u || true)
+changed_py=$(printf '%s\n' "$all_changed" | grep '\.py$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
+changed_ts=$(printf '%s\n' "$all_changed" | grep -E '\.(ts|tsx)$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
 
 # No code changes → nothing to check
 if [ -z "$changed_py" ] && [ -z "$changed_ts" ]; then

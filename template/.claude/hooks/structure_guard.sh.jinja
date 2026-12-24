@@ -29,7 +29,9 @@ Canonical dirs under {{ eval_root }}/: $ALLOWED_EVALS_DIRS
 Move this code into one of the existing subtrees instead of creating a new one."
 }
 
-tool="${CLAUDE_TOOL_NAME:-}"
+# From the stdin payload: CLAUDE_TOOL_NAME is never set, so reading it left `tool`
+# empty and neither branch below ever ran.
+tool=$(claude_tool)
 
 # Write / Edit / MultiEdit — check file_path
 if [[ "$tool" == "Write" || "$tool" == "Edit" || "$tool" == "MultiEdit" ]]; then

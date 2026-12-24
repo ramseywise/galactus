@@ -152,7 +152,7 @@ testpaths = [
     "template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
     "template/_scaffold/{{ py_project_root }}/tests/unit/ml",
     "runs/_shared/tests",
-    "evals/prototyping/tests",
+    "evals/proto-research/tests",
     "runs/ai/knowledge-graph/tests",
     "tests/prototyper",
     "runs/ai/order-voice/tests",

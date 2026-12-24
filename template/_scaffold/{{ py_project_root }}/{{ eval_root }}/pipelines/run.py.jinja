@@ -127,9 +127,11 @@ def _warn_no_targets_activated() -> None:
 def _check_targets(report: HeuristicReport, targets: dict[str, float]) -> list[str]:
     """Compare report metrics against targets.yaml; return failure descriptions.
 
-    Prints one PASS/FAIL line per activated target. Metrics that weren't
-    measured this run (e.g. answer overlap without ANTHROPIC_API_KEY) are
-    skipped, not failed — same graceful-degradation contract as W&B logging.
+    Prints one PASS/FAIL/NOT RUN line per activated target. An activated
+    target that wasn't measured this run (e.g. answer overlap without
+    ANTHROPIC_API_KEY) is NOT RUN and counts as a failure: a check that could
+    not run never passes, so `--gate` exits non-zero. Deactivate the target in
+    targets.yaml if the run is not meant to measure it.
     """
     failures: list[str] = []
     for metric, target in targets.items():
@@ -137,7 +139,8 @@ def _check_targets(report: HeuristicReport, targets: dict[str, float]) -> list[s
         if actual is None:
             actual = report.custom_scores.get(metric)
         if actual is None:
-            print(f"target {metric}: n/a (not measured this run — skipped)")
+            print(f"target {metric}: NOT RUN (not measured this run)")
+            failures.append(f"{report.backend}: {metric} not measured (target >= {target})")
             continue
         passed = actual >= target
         print(f"target {metric}: {'PASS' if passed else 'FAIL'} ({actual:.3f} vs >= {target})")
@@ -176,7 +179,8 @@ def _try_generate_answer_lg_agent(question: str, thread_id: str) -> str | None:
         graph = build_graph()
         result = graph.invoke({"message": question}, {"configurable": {"thread_id": thread_id}})
         return result.get("answer")
-    except Exception:
+    except Exception as e:
+        print(f"warning: answer generation failed ({type(e).__name__}): {e}", file=sys.stderr)
         return None
 
 
@@ -215,7 +219,8 @@ def _try_generate_answer_rag_agent(question: str, thread_id: str) -> str | None:
         graph = build_graph()
         result = graph.invoke({"message": question}, {"configurable": {"thread_id": thread_id}})
         return result.get("answer")
-    except Exception:
+    except Exception as e:
+        print(f"warning: answer generation failed ({type(e).__name__}): {e}", file=sys.stderr)
         return None
 
 

@@ -35,12 +35,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "status=$(echo \"$CLAUDE_TOOL_RESPONSE\" | jq -r '.exitCode // empty' 2>/dev/null); [ -z \"$status\" ] || [ \"$status\" = \"0\" ] && exit 0; mkdir -p .claude && echo \"$CLAUDE_TOOL_INPUT\" | jq -c --arg rc \"$status\" '{ts:(now|todate),cmd:.command,rc:$rc}' >> .claude/friction-log.jsonl 2>/dev/null; exit 0",
+            "command": "in=$(cat); status=$(printf '%s' \"$in\" | jq -r '.tool_response.exitCode // .tool_response.exit_code // empty' 2>/dev/null); [ -z \"$status\" ] || [ \"$status\" = \"0\" ] && exit 0; mkdir -p .claude && printf '%s' \"$in\" | jq -c --arg rc \"$status\" '{ts:(now|todate),cmd:.tool_input.command,rc:$rc}' >> .claude/friction-log.jsonl 2>/dev/null; exit 0",
             "timeout": 5
           }
           {% if enable_macos_notifications %}, {
             "type": "command",
-            "command": "cmd=$(jq -r '.tool_input.command // empty'); echo \"$cmd\" | grep -qE 'pytest' || exit 0; duration=$(echo \"$CLAUDE_TOOL_RESPONSE\" | jq -r '.duration // 0' 2>/dev/null); [ \"${duration:-0}\" -gt 30000 ] 2>/dev/null && osascript -e 'display notification \"Tests finished (>30s)\" with title \"Claude Code\"' 2>/dev/null; exit 0",
+            "command": "in=$(cat); cmd=$(printf '%s' \"$in\" | jq -r '.tool_input.command // empty'); echo \"$cmd\" | grep -qE 'pytest' || exit 0; duration=$(printf '%s' \"$in\" | jq -r '.tool_response.duration // 0' 2>/dev/null); [ \"${duration:-0}\" -gt 30000 ] 2>/dev/null && osascript -e 'display notification \"Tests finished (>30s)\" with title \"Claude Code\"' 2>/dev/null; exit 0",
             "timeout": 5
           }{% endif %}
         ]
@@ -182,6 +182,10 @@
       "Write(.env.*)",
       "Write(production.*)"
       {% if agent_config_profile == "guarded" %},
+      "Edit(.claude/settings*.json)",
+      "Write(.claude/settings*.json)",
+      "Edit(.claude/hooks/**)",
+      "Write(.claude/hooks/**)",
       "Bash(curl *)",
       "Bash(wget *)",
       "Bash(ssh *)",

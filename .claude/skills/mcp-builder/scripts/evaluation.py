@@ -74,7 +74,10 @@ def parse_evaluation_file(file_path: Path) -> list[dict[str, Any]]:
 
         return evaluations
     except Exception as e:
-        print(f"Error parsing evaluation file {file_path}: {e}")
+        print(
+            f"Error parsing evaluation file {file_path} ({type(e).__name__}): {e}",
+            file=sys.stderr,
+        )
         return []
 
 
@@ -241,6 +244,9 @@ async def run_evaluation(
     print(f"📋 Loaded {len(tools)} tools from MCP server")
 
     qa_pairs = parse_evaluation_file(eval_path)
+    if not qa_pairs:
+        # Zero tasks is an evaluation that measured nothing; it must not report success.
+        raise SystemExit(f"error: no evaluation tasks loaded from {eval_path}")
     print(f"📋 Loaded {len(qa_pairs)} evaluation tasks")
 
     results = []

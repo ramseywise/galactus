@@ -2067,7 +2067,7 @@
                   "id": "q8",
                   "cells": [
                     "P8",
-                    "Nothing shows that what galactus builds is correct. The one eval (`evals/prototyping`, 2026-11-04) scores plan documents, on eight cases, with judges marked experimental",
+                    "Nothing shows that what galactus builds is correct. The one eval (`evals/proto-research`, 2026-11-04) scores plan documents, on eight cases, with judges marked experimental",
                     "A benchmark of 10 to 15 specs. Each has acceptance tests the builder never sees and defects seeded for the reviewers. Every run records model calls, tokens, cost, time and human interventions, and an unaided session builds the same specs. It reports acceptance pass rate, defects that escaped review, interventions, and cost and time per accepted build; the seeded defects also compare all reporters, one reporter and a human sample",
                     "The largest item here: the tasks and hidden tests have to be written, and both arms spend on models. Needs a plan doc and the engineer's goal",
                     "@gap"
@@ -2394,7 +2394,7 @@
                   "Dry-run baseline only"
                 ],
                 [
-                  "Plan quality (`evals/prototyping`, 2026-11-04)",
+                  "Plan quality (`evals/proto-research`, 2026-11-04)",
                   "Not set",
                   "8 cases, experimental judges: 235 of 282 claims supported (83.3%), 42 ungradable; 287 of 449 numbers unsourced (63.9%); 2.0 extra components per case"
                 ]

@@ -35,8 +35,19 @@ on_spike_branch() {
   [[ "$branch" == spike/* ]]
 }
 
+# Write carries .content, Edit .new_string, MultiEdit .edits[].new_string (joined
+# with newlines). Without the edits branch a MultiEdit payload read as empty, so
+# every content scan passed it unread.
 claude_content() {
-  jq -r '.tool_input.new_string // .tool_input.content // .new_string // .content // empty' <<<"$_HOOK_INPUT"
+  jq -r '.tool_input.new_string // .tool_input.content
+    // ([.tool_input.edits[]?.new_string // empty] | if length > 0 then join("\n") else null end)
+    // .new_string // .content // empty' <<<"$_HOOK_INPUT"
+}
+
+# The tool being called ("Write", "Edit", "Bash", ...), from the stdin payload.
+# CLAUDE_TOOL_NAME is not set by Claude Code, like CLAUDE_TOOL_INPUT above.
+claude_tool() {
+  jq -r '.tool_name // empty' <<<"$_HOOK_INPUT"
 }
 
 # Heredoc bodies are data, not invocations. A `gh issue create --body "$(cat <<'EOF' ...`

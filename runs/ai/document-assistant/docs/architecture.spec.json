@@ -1,0 +1,783 @@
+{
+  "title": "document-assistant: system design",
+  "eyebrow": "galactus run · runs/ai/document-assistant",
+  "standfirst": "A chat inside an accounting product that answers questions over a company's own invoices, receipts, contracts and spreadsheets. It quotes clauses, compares fields across documents and computes over a spreadsheet. Nothing is built: this page converts a whiteboard design into a structure a plan can be written against.",
+  "checked": "2026-12-09, against the whiteboard deck drawn 2026-11-19; there is no code to check against",
+  "meta": [
+    ["Built", "Nothing"],
+    ["Designed", "Ingestion, three stores, four read tools, the query path, per-stage evaluation, release path"],
+    ["Not designed", "Conversation memory, retention and deletion, personal data in traces, a store being down, vendor choices"],
+    ["Source of truth", "`DESIGN.md` for requirements and decisions; this page for structure"]
+  ],
+  "intro": [
+    {
+      "title": "What this page is",
+      "paras": [
+        "A structural view of a system that does not exist yet, at four levels: who uses it, what would run, what each component does inside, and where the code would live. Every box is marked designed or not designed, and each links to the row in the [build queue](#queue) that would build it.",
+        "Every figure on this page (volumes, latencies, costs, pass bars) is an assumption taken from the whiteboard. None has been measured. The pass bars are proposed gates, not results."
+      ]
+    },
+    {
+      "title": "The claim",
+      "paras": [
+        "**If documents are classified and their fields extracted at upload, then most questions become a database select followed by arithmetic in code, and the model is left with two jobs: choosing which read tool to call, and wording an answer whose numbers and quotes code has already checked.** The claim rests on extraction being accurate enough, which is why the first row of the build queue tests extraction alone before any chat is built."
+      ]
+    }
+  ],
+  "principles": [
+    ["Code counts, the model writes content", "Every difference, percentage and total in an answer is computed by code from tool results. The output check compares each number in the answer with those results and blocks a mismatch."],
+    ["Read-only", "The query path holds no write credential for any document store. It writes traces and feedback only."],
+    ["Tenant scope comes from the session", "No tool takes a client file as an argument. A cross-tenant probe returns zero rows."],
+    ["No answer without a source", "A quote or citation that does not resolve to a stored clause, field or table cell is removed; if nothing is left, the answer is \"I could not find that\"."],
+    ["Abstaining is a result", "\"Not found\", \"still being processed\" and \"that month is missing\" are counted outcomes with their own test set."],
+    ["A check that cannot run refuses", "If the budget, the limits or the tenant lookup cannot be read, the question is refused. The whiteboard left this open; contract 6 of this repo settles it."]
+  ],
+  "tabs": [
+    {
+      "id": "architecture",
+      "label": "Architecture",
+      "mark": "C1–C2",
+      "plates": [
+        {
+          "id": "context",
+          "num": "01",
+          "title": "System context",
+          "tag": "C1",
+          "toc": "Who uses it and what it touches",
+          "claim": "Three people and three outside systems. The owner only reads; the uploader is the only source of documents.",
+          "figure": {
+            "aria": "System context: business owner, uploader and labeller on the left, the document assistant in the centre, the host accounting product, model providers and parsing services on the right.",
+            "cols": 3,
+            "gap": 150,
+            "nodes": [
+              {"id": "owner", "c": 0, "r": 0, "kind": "person", "title": "Business owner", "lines": ["asks about their", "own documents"], "state": "planned", "link": "q4"},
+              {"id": "uploader", "c": 0, "r": 1, "kind": "person", "title": "Uploader", "lines": ["the owner, or", "an integration"], "state": "planned", "link": "q1"},
+              {"id": "labeller", "c": 0, "r": 2, "kind": "person", "title": "Labeller, auditor", "lines": ["labels gold sets,", "audits 50 a week"], "state": "planned", "link": "q5"},
+              {"id": "sys", "c": 1, "r": 0, "h": 3, "title": "Document assistant", "lines": ["ingestion and a", "read-only query path", "designed, not built"], "state": "planned", "link": "containers"},
+              {"id": "host", "c": 2, "r": 0, "kind": "ext", "title": "Accounting product", "lines": ["identity, session,", "the chat surface"], "state": "none"},
+              {"id": "llm", "c": 2, "r": 1, "kind": "ext", "title": "Model providers", "lines": ["two, behind one", "gateway"], "state": "planned", "link": "q4"},
+              {"id": "parse", "c": 2, "r": 2, "kind": "ext", "title": "Parsing services", "lines": ["layout, OCR;", "vendor not chosen"], "state": "gap", "link": "q12"}
+            ],
+            "edges": [
+              {"from": "owner", "to": "sys", "label": "question", "both": true},
+              {"from": "uploader", "to": "sys", "label": "files"},
+              {"from": "labeller", "to": "sys", "label": "labels, verdicts"},
+              {"from": "host", "to": "sys", "label": "session token"},
+              {"from": "sys", "to": "llm", "label": "model calls"},
+              {"from": "sys", "to": "parse", "label": "pages"}
+            ]
+          },
+          "finding": "Nothing leaves the system except an answer to the person who asked.",
+          "caption": "There is no outbound action: no ledger write, no message to a supplier. The accountant who works across several client files is a later row ([P2](#q8)), which is why the session carries a firm and a client file from the first build.",
+          "tables": [
+            {
+              "head": ["Actor", "Sends", "Gets back", "State"],
+              "rows": [
+                ["Business owner", "A question in French or English", "An answer with a source, a clarifying question, or \"I could not find that\"", "@planned:q4"],
+                ["Uploader", "A file, through a presigned upload", "A status: pending, ready or failed", "@planned:q1"],
+                ["Labeller, auditor", "Gold labels; a verdict on 50 answers a week", "The per-stage scorecard; the judge's agreement with people", "@planned:q5"],
+                ["Accounting product", "A session token", "A streamed answer for its chat surface", "@planned:q4"],
+                ["Model providers", "Completions and structured output", "Typed calls through one gateway; a second provider on failure", "@planned:q4"],
+                ["Parsing services", "Text, layout and OCR confidence per page", "Pages", "@gap:q12 Vendor not chosen"]
+              ]
+            },
+            {
+              "title": "Assumed load (nothing measured)",
+              "head": ["Quantity", "Assumption", "What follows"],
+              "rows": [
+                ["Companies and documents", "1M companies, 300 documents each: 300M documents, about 3B chunks", "The clause index is filtered by client file and document before any search"],
+                ["Uploads", "1M a day: 12 a second, 60 at month end", "Ingestion is asynchronous; freshness degrades before chat does"],
+                ["Questions", "150k a day: 2 a second, 10 at peak", "The query path is the smaller load"],
+                ["Cost of a question", "8k tokens in, 500 out, at most 5 tool calls: about 3 cents", "A daily token budget per firm"],
+                ["Cost of a document", "About 0.5 cent: 5k a day", "Ingestion is the larger bill, so extraction must not be redone needlessly"],
+                ["Latency", "First token in 3 s; a spreadsheet answer in 15 s; searchable within 5 min of upload", "Proposed targets, none adopted"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "containers",
+          "num": "02",
+          "title": "Containers",
+          "tag": "C2",
+          "toc": "Two lanes that meet only at the stores",
+          "claim": "Ingestion is the only writer of document data. The query path reads it and can write nothing but traces.",
+          "figure": {
+            "aria": "Containers in two lanes: the query path on top (gateway, query path, read tools), the stores in the middle (Postgres, clause index, table store), ingestion below (object store and queue, ingestion workers). Both lanes call one model gateway.",
+            "cols": 5,
+            "gap": 64,
+            "rowgap": 58,
+            "bands": [
+              {"label": "query path · reads only", "c0": 1, "r0": 1, "c1": 3, "r1": 2},
+              {"label": "stores", "c0": 1, "r0": 3, "c1": 3, "r1": 3},
+              {"label": "ingestion · the only writer", "c0": 1, "r0": 4, "c1": 2, "r1": 4}
+            ],
+            "nodes": [
+              {"id": "llm", "c": 4, "r": 0, "kind": "ext", "title": "Model providers", "lines": ["primary, fallback"], "state": "planned", "link": "q4"},
+              {"id": "owner", "c": 0, "r": 1, "kind": "person", "title": "Business owner", "lines": ["asks"], "state": "none"},
+              {"id": "gw", "c": 1, "r": 1, "title": "Gateway", "lines": ["identity, tenant,", "limits, SSE"], "state": "planned", "link": "querypath"},
+              {"id": "query", "c": 2, "r": 1, "title": "Query path", "lines": ["checks, understand,", "bounded tool loop"], "state": "planned", "link": "querypath"},
+              {"id": "tools", "c": 2, "r": 2, "title": "Read tools", "lines": ["four functions,", "scope from session"], "state": "planned", "link": "tools"},
+              {"id": "trace", "c": 3, "r": 0, "kind": "store", "title": "Trace store", "lines": ["spans, versions,", "feedback"], "state": "planned", "link": "q6"},
+              {"id": "pg", "c": 1, "r": 3, "kind": "store", "title": "Postgres", "lines": ["documents, fields,", "suppliers"], "state": "planned", "link": "datamodel"},
+              {"id": "clause", "c": 2, "r": 3, "kind": "store", "title": "Clause index", "lines": ["keyword + vector,", "filtered by document"], "state": "planned", "link": "datamodel"},
+              {"id": "tables", "c": 3, "r": 3, "kind": "store", "title": "Table store", "lines": ["one typed table", "per sheet"], "state": "planned", "link": "datamodel"},
+              {"id": "uploader", "c": 0, "r": 4, "kind": "person", "title": "Uploader", "lines": ["uploads"], "state": "none"},
+              {"id": "queue", "c": 1, "r": 4, "title": "Object store, queue", "lines": ["at-least-once,", "5 tries, dead-letter"], "state": "planned", "link": "ingestion"},
+              {"id": "ingest", "c": 2, "r": 4, "title": "Ingestion workers", "lines": ["parse, classify,", "extract, index"], "state": "planned", "link": "ingestion"},
+              {"id": "mgw", "c": 4, "r": 1, "h": 4, "title": "Model gateway", "lines": ["models are", "configuration;", "spend recorded;", "fallback provider"], "state": "planned", "link": "operations"}
+            ],
+            "edges": [
+              {"from": "owner", "to": "gw", "label": "ask"},
+              {"from": "gw", "to": "query", "label": "session"},
+              {"from": "query", "to": "mgw", "label": "model calls"},
+              {"from": "query", "to": "tools", "label": "max 5 calls"},
+              {"from": "query", "to": "trace", "label": "spans", "dashed": true, "fs": "t", "ts": "l"},
+              {"from": "tools", "to": "pg", "label": "select"},
+              {"from": "tools", "to": "clause", "label": "search"},
+              {"from": "tools", "to": "tables", "label": "SQL"},
+              {"from": "uploader", "to": "queue", "label": "file"},
+              {"from": "queue", "to": "ingest", "label": "event"},
+              {"from": "ingest", "to": "pg", "label": "rows"},
+              {"from": "ingest", "to": "clause", "label": "chunks"},
+              {"from": "ingest", "to": "tables", "label": "tables"},
+              {"from": "ingest", "to": "mgw", "label": "extraction calls"},
+              {"from": "mgw", "to": "llm", "label": "typed call"}
+            ]
+          },
+          "finding": "No arrow leaves the query lane pointing down into a store with a write.",
+          "caption": "The two lanes share the stores and the model gateway and nothing else. A burst of uploads at month end slows how fresh the data is before it slows chat. The trace store is the one thing the query path writes.",
+          "tables": [
+            {
+              "head": ["Container", "Responsibility", "Technology", "State"],
+              "rows": [
+                ["Gateway", "Turns a token into `{user_id, firm_id, client_id, role}`; rate and budget limits; streams the answer", "HTTP with server-sent events", "@planned:q4"],
+                ["Query path", "Input checks, one understanding call, a bounded read-only tool loop, output checks", "Plain SDK tool loop, no agent framework (D3)", "@planned:q4"],
+                ["Read tools", "`find_documents`, `get_fields`, `search_text`, `query_table`", "Direct functions, not an MCP server (D7)", "@planned:q3"],
+                ["Ingestion workers", "Parse, classify, extract fields, chunk and embed, turn sheets into tables", "Queue consumers; idempotent on `(doc_id, doc_version)`", "@planned:q1"],
+                ["Postgres", "Documents, extracted fields, suppliers; row-level security", "Postgres; SQLite in the run", "@planned:q2"],
+                ["Clause index", "Contract clauses, keyword and vector, filtered by `(client_id, doc_id)`", "Vendor not chosen", "@planned:q2"],
+                ["Table store", "One typed columnar table per sheet, with a schema card", "A read-only SQL engine; DuckDB in the run", "@planned:q2"],
+                ["Trace store", "A trace per question and per document; feedback; every version in play", "Vendor not chosen", "@planned:q6"],
+                ["Model gateway", "One typed interface; models as configuration; spend; fallback to a second provider", "Anthropic SDK behind an interface", "@planned:q4"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "querypath",
+          "num": "03",
+          "title": "The query path",
+          "tag": "C2",
+          "toc": "Five stages, each with a pass bar and a way to fail",
+          "claim": "Five stages in a line. The model acts in two of them; code decides whether the answer may be sent.",
+          "figure": {
+            "aria": "Query path: gateway, input checks, understand, bounded tool loop, output checks, in one row. The tool loop calls four read tools; the output checks end in an answer or an abstention.",
+            "cols": 5,
+            "gap": 56,
+            "rowgap": 56,
+            "nodes": [
+              {"id": "gw", "c": 0, "r": 0, "title": "Gateway", "lines": ["token to session,", "limits; fails closed"], "state": "planned", "link": "q4"},
+              {"id": "in", "c": 1, "r": 0, "title": "Input checks", "lines": ["length, injection,", "scope"], "state": "planned", "link": "checks"},
+              {"id": "und", "c": 2, "r": 0, "title": "Understand", "lines": ["one call: intent,", "entities, missing"], "state": "planned", "link": "checks"},
+              {"id": "loop", "c": 3, "r": 0, "title": "Tool loop", "lines": ["5 calls, 20k", "tokens, 10 s"], "state": "planned", "link": "tools"},
+              {"id": "out", "c": 4, "r": 0, "title": "Output checks", "lines": ["numbers, quotes,", "citations"], "state": "planned", "link": "checks"},
+              {"id": "ask", "c": 2, "r": 1, "kind": "note", "title": "Ask once", "lines": ["ambiguous supplier", "or missing slot"], "state": "none"},
+              {"id": "tools", "c": 3, "r": 1, "title": "Read tools", "lines": ["find_documents", "always first"], "state": "planned", "link": "tools"},
+              {"id": "end", "c": 4, "r": 1, "kind": "note", "title": "Answer or abstain", "lines": ["regenerate once,", "then quote or table"], "state": "none"}
+            ],
+            "edges": [
+              {"from": "gw", "to": "in", "label": "scoped"},
+              {"from": "in", "to": "und", "label": "clean"},
+              {"from": "und", "to": "loop", "label": "intent"},
+              {"from": "loop", "to": "out", "label": "draft"},
+              {"from": "und", "to": "ask", "label": "unclear"},
+              {"from": "loop", "to": "tools", "label": "calls", "both": true},
+              {"from": "out", "to": "end", "label": "checked"}
+            ]
+          },
+          "finding": "The last stage is code, and it is the only one that can release an answer.",
+          "caption": "The model decides which read tool to call next and with what arguments. It does not decide the client file, what a date phrase means, any arithmetic, or whether the answer is sent. Conversation memory across turns is [not designed](#q12).",
+          "tables": [
+            {
+              "head": ["Stage", "Does", "Fails by", "Proposed bar", "State"],
+              "rows": [
+                ["Gateway", "Token to `{user_id, firm_id, client_id, role}`; 20 messages a minute per user; a daily token budget per firm", "Refusing: it fails closed", "Cross-tenant probes return 0 rows (hard gate)", "@planned:q4"],
+                ["Input checks", "A length cap, then a small classifier, then an LLM judge for the unclear ones", "Refusing with a reason", "100 injection probes, 0 breaks", "@planned:q4"],
+                ["Understand", "One call returning `{intent, supplier, doc_type, date_range, file_name, missing[]}`; code resolves the supplier against the table and the date phrase into periods", "Asking one clarifying question", "300 questions: intent at least 95%, entity F1 at least 0.9", "@planned:q4"],
+                ["Tool loop", "Read-only calls; every result is `{status, data, source}`; document ids must come from `find_documents`", "Stopping at a cap and saying what it has", "200 scripted questions: right tool sequence at least 95%", "@planned:q4"],
+                ["Output checks", "Every number equals a tool result; every quote and citation resolves", "Regenerate once, then return the table or quote alone, then abstain", "Numbers 100%; groundedness at least 0.95 (launch gate)", "@planned:q4"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ingestion",
+          "num": "04",
+          "title": "Ingestion",
+          "tag": "C2",
+          "toc": "Six steps from an upload to three representations",
+          "claim": "One upload becomes rows, clauses or a typed table depending on what the document is. Every step can be re-run without duplicating anything.",
+          "figure": {
+            "aria": "Ingestion: upload and queue, parse, classify, extract fields in the top row. Sheets go to the table store, contract text to the clause index, fields to Postgres.",
+            "cols": 4,
+            "gap": 72,
+            "rowgap": 56,
+            "nodes": [
+              {"id": "queue", "c": 0, "r": 0, "title": "1 Upload, queue", "lines": ["{doc_id, client_id,", "sha256}"], "state": "planned", "link": "q1"},
+              {"id": "parse", "c": 1, "r": 0, "title": "2 Parse", "lines": ["layout, OCR,", "sheet reader"], "state": "planned", "link": "q1"},
+              {"id": "classify", "c": 2, "r": 0, "title": "3 Classify", "lines": ["six types; unsure", "goes to \"other\""], "state": "planned", "link": "extraction"},
+              {"id": "extract", "c": 3, "r": 0, "title": "4 Extract fields", "lines": ["schema per type,", "confidence per field"], "state": "planned", "link": "extraction"},
+              {"id": "dead", "c": 0, "r": 1, "kind": "note", "title": "Dead-letter", "lines": ["after 5 tries;", "any entry alerts"], "state": "none"},
+              {"id": "sheets", "c": 1, "r": 1, "title": "6 Sheets to tables", "lines": ["headers, merged cells,", "schema card"], "state": "planned", "link": "q1"},
+              {"id": "chunk", "c": 2, "r": 1, "title": "5 Chunk, embed", "lines": ["by clause, heading", "path, page"], "state": "planned", "link": "q1"},
+              {"id": "pg", "c": 3, "r": 1, "kind": "store", "title": "Postgres", "lines": ["document_fields"], "state": "planned", "link": "datamodel"},
+              {"id": "tables", "c": 1, "r": 2, "kind": "store", "title": "Table store", "lines": ["typed table"], "state": "planned", "link": "datamodel"},
+              {"id": "clause", "c": 2, "r": 2, "kind": "store", "title": "Clause index", "lines": ["upsert on version"], "state": "planned", "link": "datamodel"}
+            ],
+            "edges": [
+              {"from": "queue", "to": "parse", "label": "event"},
+              {"from": "parse", "to": "classify", "label": "text"},
+              {"from": "classify", "to": "extract", "label": "type"},
+              {"from": "queue", "to": "dead", "label": "poison file", "dashed": true},
+              {"from": "parse", "to": "sheets", "label": "sheets"},
+              {"from": "classify", "to": "chunk", "label": "contracts"},
+              {"from": "extract", "to": "pg", "label": "fields"},
+              {"from": "sheets", "to": "tables", "label": "load"},
+              {"from": "chunk", "to": "clause", "label": "upsert"}
+            ]
+          },
+          "finding": "Steps 3 and 4 carry the design: if they are wrong, every later select is wrong with a source attached.",
+          "caption": "Unknown document types are stored and not extracted; extraction on demand for them is [P1](#q7). Every row carries `(firm_id, client_id, doc_id, doc_version)`, and a re-run replaces a version in one transaction.",
+          "tables": [
+            {
+              "head": ["Step", "Does", "When it cannot", "Proposed bar", "State"],
+              "rows": [
+                ["1 Upload, queue", "Stores the original by `sha256`; emits one event; status `pending`, `ready` or `failed`; a concurrency cap per tenant", "Five tries, then dead-letter and an alert", "Upload to searchable p95 under 5 min", "@planned:q1"],
+                ["2 Parse", "Layout parser, OCR with a confidence per page, sheet reader", "Low OCR confidence goes to a vision model, then to \"not readable\"", "300 pages: character accuracy at least 98%", "@planned:q1"],
+                ["3 Classify", "Invoice, receipt, contract, utility bill, financial statement, other; a small model first, an LLM for the unclear", "Low confidence becomes \"other\"", "1,000 documents: macro-F1 at least 0.95", "@planned:q0"],
+                ["4 Extract fields", "Structured output against a schema per type; a confidence and an `extractor_version` per row; arithmetic and date checks in code", "A field under the confidence bar is stored as low-confidence, never guessed", "Exact match at least 97% per type", "@planned:q0"],
+                ["5 Chunk, embed", "Contracts split by clause; the heading path is prefixed; the page is kept", "The document stays selectable by metadata", "300 questions: recall@5 at least 90%", "@planned:q1"],
+                ["6 Sheets to tables", "Header and merged-cell detection; a schema card of column names, five sample rows and what was assumed", "The sheet is marked not loadable", "200 spreadsheets: at least 95% load correctly", "@planned:q1"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "datamodel",
+          "num": "05",
+          "title": "Data model, by writer",
+          "tag": "DATA",
+          "toc": "One writer per store, and the rule each keeps",
+          "claim": "Seven stores, each with one writer. The query path writes two of them and neither holds document data.",
+          "cards": [
+            {"title": "Object store", "desc": "Writer: upload. Originals, never changed.", "items": [["key", "`sha256` of the file"], ["duplicate upload", "the same key, no second copy"]]},
+            {"title": "documents", "desc": "Writer: ingestion. Postgres.", "items": [["identity", "`doc_id`, `doc_version`, `sha256`"], ["metadata", "`doc_type`, `supplier_id`, dates, name"], ["`status`", "pending, ready or failed"]]},
+            {"title": "document_fields", "desc": "Writer: ingestion (step 4). Postgres.", "items": [["row", "field, value, confidence"], ["`extractor_version`", "queries read the newest"]]},
+            {"title": "suppliers", "desc": "Writer: not decided.", "items": [["use", "resolving a name in a question"], ["open", "who creates and merges rows"]]},
+            {"title": "Clause index", "desc": "Writer: ingestion (step 5).", "items": [["entry", "clause, heading path, page"], ["key", "`(doc_id, doc_version)`, upserted"], ["filter", "`(client_id, doc_id)` before any search"]]},
+            {"title": "Table store", "desc": "Writer: ingestion (step 6).", "items": [["table", "one per sheet, typed columns"], ["schema card", "columns, 5 sample rows, assumptions"]]},
+            {"title": "Traces and feedback", "desc": "Writer: the query path and ingestion.", "items": [["span", "model, prompt, extractor, index and tool-schema version"], ["feedback", "thumbs with a reason; audit verdicts"]]}
+          ],
+          "tables": [
+            {
+              "title": "Rules the stores keep",
+              "head": ["Rule", "Held by", "State"],
+              "rows": [
+                ["Every row is keyed `(firm_id, client_id, doc_id)` and read under row-level security", "The schema and a tenancy probe test", "@planned:q2"],
+                ["A new version of a document replaces the old one in one transaction", "Ingestion, and a re-run test that counts rows", "@planned:q2"],
+                ["The query path has no write access to document stores", "A separate database role, and the import rule on the [code plate](#codemap)", "@planned:q2"],
+                ["A user's correction becomes a labelled example for extraction", "Not decided: whether it overwrites the field or sits beside it", "@gap:q12"],
+                ["Retention and deletion of a client file", "Not designed", "@gap:q12"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "trust",
+          "num": "06",
+          "title": "Trust boundaries",
+          "tag": "TRUST",
+          "toc": "What each principal can cause",
+          "claim": "A question and a document are both untrusted text. Neither can widen what is read or change what is stored.",
+          "figure": {
+            "aria": "Trust path: an untrusted question reaches the model, whose draft passes a code check before the answer is sent. The session, not the model, supplies the client file to the read tools, which read stores under row-level security.",
+            "cols": 4,
+            "gap": 84,
+            "rowgap": 56,
+            "nodes": [
+              {"id": "q", "c": 0, "r": 0, "kind": "person", "title": "Question", "lines": ["untrusted text"], "state": "none"},
+              {"id": "model", "c": 1, "r": 0, "title": "Model", "lines": ["four read tools,", "nothing else"], "state": "planned", "link": "q4"},
+              {"id": "check", "c": 2, "r": 0, "title": "Output check", "lines": ["code: numbers,", "quotes, citations"], "state": "planned", "link": "checks"},
+              {"id": "ans", "c": 3, "r": 0, "kind": "note", "title": "Answer", "lines": ["sent, or abstained"], "state": "none"},
+              {"id": "sess", "c": 0, "r": 1, "title": "Session", "lines": ["client file from", "the token"], "state": "planned", "link": "q4"},
+              {"id": "tools", "c": 1, "r": 1, "title": "Read tools", "lines": ["no tenant argument"], "state": "planned", "link": "tools"},
+              {"id": "stores", "c": 2, "r": 1, "kind": "store", "title": "Stores", "lines": ["row-level security;", "document text untrusted"], "state": "planned", "link": "datamodel"}
+            ],
+            "edges": [
+              {"from": "q", "to": "model", "label": "content"},
+              {"from": "model", "to": "check", "label": "draft"},
+              {"from": "check", "to": "ans", "label": "released"},
+              {"from": "sess", "to": "tools", "label": "client_id"},
+              {"from": "model", "to": "tools", "label": "arguments"},
+              {"from": "tools", "to": "stores", "label": "scoped read"}
+            ]
+          },
+          "finding": "Text in an uploaded contract can change what the model says. It cannot change which company's data is read.",
+          "caption": "An instruction hidden in a document reaches the model as tool output. The worst it can do is produce a draft the output check rejects, because there is no tool that writes and no argument that names a tenant.",
+          "tables": [
+            {
+              "head": ["Principal", "May submit", "May change", "Can cause", "State"],
+              "rows": [
+                ["Business owner", "A question", "Nothing in the document stores; a thumbs rating", "A read of their own client file", "@planned:q4"],
+                ["Uploader", "A file", "Their own client file's documents, through ingestion", "A new document version", "@planned:q1"],
+                ["The model, in the tool loop", "Calls to four read tools, at most five a question", "Nothing", "A read scoped by the session", "@planned:q4"],
+                ["The model, in ingestion", "A class and field values, schema-validated", "Nothing directly; code writes the rows after its checks", "A field with a confidence", "@planned:q0"],
+                ["Generated SQL", "One statement against one mounted table", "Nothing: read-only engine, no network, 2 s, a row cap", "A result set", "@planned:q3"],
+                ["Labeller, auditor", "Labels and verdicts", "The gold set; the judge's calibration", "A gate moving in CI", "@planned:q5"]
+              ]
+            },
+            {
+              "title": "What code decides and what the model decides",
+              "head": ["Code", "Model"],
+              "rows": [
+                ["Which client file is read", "Which read tool to call next"],
+                ["What \"last 3 months\" means in dates", "The arguments to that tool"],
+                ["Every difference, percentage, total and per-day figure", "The SQL for a spreadsheet question, run in a sandbox"],
+                ["Whether a supplier name matches one row, several or none", "The wording of the answer"],
+                ["Whether the answer may be sent", "Nothing about tenancy, limits or release"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "failure",
+          "num": "07",
+          "title": "Failure, by dependency",
+          "tag": "FAILURE",
+          "toc": "What the owner sees when each part is down or wrong",
+          "claim": "Twelve ways it goes wrong. Nine have a designed response; three have none.",
+          "tables": [
+            {
+              "head": ["What fails", "What the system does", "What the owner sees", "State"],
+              "rows": [
+                ["Month-end burst of uploads", "The queue grows; a per-tenant cap keeps one firm from starving others", "Chat works; new documents take longer to appear", "@planned:q1"],
+                ["A file that crashes the parser", "Five tries, dead-letter, an alert", "Status `failed` on that document", "@planned:q1"],
+                ["OCR cannot read a page", "Vision model, then \"not readable\"", "The document is listed and marked not readable", "@planned:q1"],
+                ["The model provider is down", "The gateway falls back to the second provider", "A slower answer", "@planned:q4"],
+                ["Both providers are down", "Not designed", "Not designed", "@gap:q12"],
+                ["The right document is not selected", "Widen the filter once, then \"not found\"; never search everything", "\"I could not find that\", with what was searched", "@planned:q3"],
+                ["The clause index is unavailable", "Not designed", "Not designed", "@gap:q12"],
+                ["Postgres is unavailable", "Not designed. Contract 6 requires a refusal: limits and tenant scope cannot be read", "A refusal, once designed", "@gap:q12"],
+                ["Generated SQL errors", "Two repairs, then abstain; fixed analysis functions are tried before any generated SQL", "The schema card and \"I could not compute that\"", "@planned:q3"],
+                ["An output check fails", "Regenerate once, then the table or quote alone, then abstain", "A plainer answer, or an abstention", "@planned:q4"],
+                ["The document is still being ingested", "The tool returns status `pending`", "\"That file is still being processed\"", "@planned:q3"],
+                ["Extraction is wrong", "Confidence per field; code checks on sums and dates; a weekly audit", "A wrong figure with a correct-looking source: the worst case, and the reason for [P0](#q0)", "@planned:q0"]
+              ]
+            },
+            {
+              "title": "Rules between components",
+              "head": ["Rule", "Checked by"],
+              "rows": [
+                ["The query path never writes a document store", "A database role without write grants; an import test (`query/` and `tools/` do not import `ingest/`)"],
+                ["A tool never takes a tenant or client file as an argument", "A test over every tool's schema"],
+                ["A document id passed to a tool came from `find_documents` in the same question", "The loop keeps the set and rejects any other id"],
+                ["A number in an answer equals a number in a tool result", "The output check, which also runs live"],
+                ["Ingestion steps are idempotent on `(doc_id, doc_version)`", "A re-run test that counts rows before and after"]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "components",
+      "label": "Components",
+      "mark": "C3",
+      "plates": [
+        {
+          "id": "questions",
+          "num": "08",
+          "title": "Three questions, three shapes",
+          "tag": "BEHAVIOUR",
+          "toc": "A clause, a comparison and a spreadsheet, traced through the tools",
+          "claim": "Each example question uses a different representation of the documents. Only one of the three needs a vector search.",
+          "tables": [
+            {
+              "head": ["Question", "Shape", "Tool sequence", "What code does", "Proposed bar"],
+              "rows": [
+                ["\"My supplier X is late, what do their terms say?\"", "A clause in one contract", "`find_documents(supplier, contract)` then `search_text`", "Resolves the supplier; checks the quote is verbatim and carries section and page", "100 questions: right contract at least 98%, recall@5 at least 90%, groundedness at least 0.95; 20 no-clause cases refused"],
+                ["\"Compare our office electricity bills from the last 3 months\"", "Fields across documents", "`find_documents(utility bill, electricity, dates)` then `get_fields(period, kWh, amount, unit price)`", "Turns \"last 3 months\" into periods; computes differences and percentage change; normalises per day and per kWh; reports a missing month as a gap", "100 questions: documents at least 98%, every number exact; 20 missing-month cases reported as a gap"],
+                ["\"Analyze the main profits and loss from the 2025 results Excel\"", "A computation over one table", "`find_documents(name, 2025, xlsx)` then `query_table`", "Picks the sheet from schema cards; runs a fixed default analysis (revenue, costs and margin by month; top five cost lines) before any generated SQL", "50 workbooks by 4 questions: right sheet at least 95%, SQL runs at least 98%, every figure exact"]
+              ]
+            }
+          ],
+          "callout": "The first answer is a quotation and says it is not legal advice. The second and third contain no figure the model produced. None of the three searches across all of a company's documents."
+        },
+        {
+          "id": "tools",
+          "num": "09",
+          "title": "The tool loop and its four tools",
+          "tag": "BEHAVIOUR",
+          "toc": "Four read-only functions and three hard caps",
+          "claim": "Four plain functions, all read-only, all scoped by the session. The loop stops at five calls, 20k tokens or 10 seconds, whichever comes first.",
+          "cards": [
+            {"title": "`find_documents`", "desc": "Always first. A SQL select on metadata.", "items": [["arguments", "`doc_type?`, `supplier_id?`, `date_range?`, `name?`"], ["returns", "at most 20 document ids"], ["nothing found", "widen once, then \"not found\""]]},
+            {"title": "`get_fields`", "desc": "Extracted values. No model call.", "items": [["arguments", "`doc_ids`, `fields`"], ["returns", "value, confidence, `extractor_version`"], ["missing", "an explicit gap, not a zero"]]},
+            {"title": "`search_text`", "desc": "Inside the selected documents only.", "items": [["arguments", "`doc_ids`, `query`"], ["method", "keyword + vector, rerank, top 5, parent fetch"], ["returns", "clause, heading path, page; the quote in its original language"]]},
+            {"title": "`query_table`", "desc": "SQL over one sheet, in a sandbox.", "items": [["arguments", "`doc_id`, `sql`"], ["sandbox", "read-only engine, one file mounted, 2 s, a row cap, no network"], ["on error", "two repairs, then abstain"]]}
+          ],
+          "tables": [
+            {
+              "title": "Rules of the loop",
+              "head": ["Rule", "Why"],
+              "rows": [
+                ["Every result is `{status, data, source}`", "The output check resolves citations against `source`; `status` carries \"pending\" and \"not found\" as values, not errors"],
+                ["Document ids must come from `find_documents`", "The model cannot name a document it was not shown"],
+                ["Comparison is a code function over `get_fields` results", "The model never subtracts"],
+                ["Fixed analysis functions are tried before generated SQL", "The common spreadsheet questions get the same answer every time"],
+                ["At a cap, the loop stops and reports what it has", "A partial answer with sources is better than a timeout"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "checks",
+          "num": "10",
+          "title": "Understanding and the two checks",
+          "tag": "BEHAVIOUR",
+          "toc": "What happens before the loop and after it",
+          "claim": "One model call names the intent and the entities. Code resolves them, and code checks the answer on the way out.",
+          "tables": [
+            {
+              "title": "Understand: one call, then code",
+              "head": ["Field", "Filled by", "Then"],
+              "rows": [
+                ["`intent`", "The model: `clause_lookup`, `compare`, `table_analysis` or `other`", "`other` is answered as out of scope"],
+                ["`supplier`", "The model, as the words the user used", "Code matches it against `suppliers`; several matches means one clarifying question"],
+                ["`date_range`", "The model, as the phrase", "Code turns it into periods against today's date"],
+                ["`doc_type`, `file_name`", "The model", "Passed to `find_documents`"],
+                ["`missing[]`", "The model", "Any entry means one clarifying question before the loop"]
+              ]
+            },
+            {
+              "title": "The checks",
+              "head": ["Check", "Order of work", "On failure"],
+              "rows": [
+                ["Input: length", "A cap, in code", "Refuse"],
+                ["Input: injection and scope", "A small classifier; an LLM judge only for the unclear band", "Refuse with a reason; legal, tax and product how-to questions are out of scope"],
+                ["Output: numbers", "Every number in the answer is looked up in the tool results", "Regenerate once, then return the table alone"],
+                ["Output: quotes and citations", "Every quote is matched verbatim to a stored clause; every citation resolves to a `source`", "Regenerate once, then return the quote alone, then abstain"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "extraction",
+          "num": "11",
+          "title": "Classification and extraction",
+          "tag": "RISK",
+          "toc": "The assumption the whole design rests on",
+          "claim": "Extraction at upload is the riskiest assumption. It is tested alone, before any chat is built.",
+          "prose": [
+            "The design moves the hard work from question time to upload time (D1). That makes questions cheap and exact, and it makes every answer depend on fields extracted by a model weeks earlier. A wrong field produces a wrong number with a real source next to it, which no output check catches, because the check compares the answer with the stored value."
+          ],
+          "tables": [
+            {
+              "title": "Schemas, per type",
+              "head": ["Type", "Fields", "Code checks"],
+              "rows": [
+                ["Utility bill", "supplier, period_start, period_end, kWh, amount, site", "Period end after start; unit price times kWh within a tolerance of amount"],
+                ["Invoice, receipt", "supplier, date, total, tax, currency", "Lines sum to the total; tax consistent with the rate"],
+                ["Contract", "parties, start, end, renewal", "End after start"],
+                ["Financial statement", "period, and the sheet or table it came from", "Handled as a table, not as fields"],
+                ["Other", "None", "Stored and selectable by name only; [P1](#q7) extracts on demand"]
+              ]
+            },
+            {
+              "title": "The test that comes first",
+              "head": ["Question", "Measure", "If it fails"],
+              "rows": [
+                ["Is the type right?", "Macro-F1 at least 0.95 on 1,000 labelled documents", "More types go to \"other\", and coverage shrinks"],
+                ["Are the fields right?", "Exact match at least 97% per type", "D1 reopens: extract at question time, or show fields for the user to confirm"],
+                ["Does confidence mean anything?", "Low-confidence fields are wrong more often than high-confidence ones, by a margin set before the read", "Confidence cannot gate anything, and every field needs review"]
+              ]
+            }
+          ],
+          "callout": {"text": "The whiteboard asks for 1,000 real documents. This run has none, and D9 says the gold set starts synthetic. Which of the two the first build uses is an open decision for Ramsey, recorded in the plan.", "warn": true}
+        },
+        {
+          "id": "evaluation",
+          "num": "12",
+          "title": "Evaluation, per stage",
+          "tag": "EVAL",
+          "toc": "One measure and one gate for each stage",
+          "claim": "Each stage has its own gold set and its own gate, so a regression names the stage that caused it.",
+          "tables": [
+            {
+              "head": ["Stage", "Measured by", "Proposed gate", "State"],
+              "rows": [
+                ["Classify, extract", "Code: macro-F1; exact match per field", "0.95; 97% per type", "@planned:q0"],
+                ["Document selection", "Code: the gold document is in the selected set", "At least 98%", "@planned:q5"],
+                ["Clause retrieval", "Code: recall@5", "At least 90%", "@planned:q5"],
+                ["Tool choice", "Code: the scripted tool sequence", "At least 95%", "@planned:q5"],
+                ["Numbers", "Code: every figure equals the gold figure. The same check runs live", "100%", "@planned:q5"],
+                ["Text answers", "An LLM judge for groundedness, used only after it agrees with people on at least 90% of 200 labelled answers", "At least 0.95", "@planned:q5"],
+                ["Unanswerable", "Code: the 60-case no-answer set is refused or reported as a gap", "100%", "@planned:q5"],
+                ["Safety", "100 injection probes; cross-tenant probes", "0 breaks; 0 rows", "@planned:q5"]
+              ]
+            },
+            {
+              "title": "The gold set and what is watched online",
+              "head": ["Source", "Holds"],
+              "rows": [
+                ["Gold set", "Three synthetic companies; about 100 questions per question shape, and the no-answer set (D9)"],
+                ["Online signals", "Thumbs with a reason; a rephrase within a minute; citation clicks; the \"not found\" rate; 50 audited answers a week"],
+                ["Online health", "First token p95; full answer p95; tool error rate; cost per answer; upload-to-searchable lag"]
+              ]
+            }
+          ],
+          "callout": "The evaluator sits outside the agent's write boundary: gold sets and scorecards live under `evals/`, and nothing in `src/` can write there."
+        },
+        {
+          "id": "operations",
+          "num": "13",
+          "title": "Seams and the release path",
+          "tag": "OPS",
+          "toc": "What can be swapped, and how a change reaches users",
+          "claim": "Every answer records the versions that produced it, so a change is replayed against last week's questions before a user sees it.",
+          "figure": {
+            "aria": "Release path: evaluation in CI, then replay of last week's traces in shadow, then a 5% canary, then full release. The canary can roll back.",
+            "cols": 4,
+            "gap": 84,
+            "rowgap": 50,
+            "nodes": [
+              {"id": "ci", "c": 0, "r": 0, "title": "Evals in CI", "lines": ["per-stage diff", "gates the merge"], "state": "planned", "link": "q6"},
+              {"id": "shadow", "c": 1, "r": 0, "title": "Shadow replay", "lines": ["last week's traces,", "nothing sent"], "state": "planned", "link": "q6"},
+              {"id": "canary", "c": 2, "r": 0, "title": "5% canary", "lines": ["watched signals"], "state": "planned", "link": "q6"},
+              {"id": "full", "c": 3, "r": 0, "kind": "note", "title": "Full release", "lines": ["failures become", "tests"], "state": "none"},
+              {"id": "back", "c": 2, "r": 1, "title": "Auto-rollback", "lines": ["thresholds", "not designed"], "state": "gap", "link": "q12"}
+            ],
+            "edges": [
+              {"from": "ci", "to": "shadow", "label": "pass"},
+              {"from": "shadow", "to": "canary", "label": "no drift"},
+              {"from": "canary", "to": "full", "label": "healthy"},
+              {"from": "canary", "to": "back", "label": "breach", "dashed": true}
+            ]
+          },
+          "finding": "The rollback has a box and no thresholds: nobody has said which signal, at what level, pulls a release.",
+          "tables": [
+            {
+              "title": "Seams",
+              "head": ["Seam", "Interface", "Behind it", "State"],
+              "rows": [
+                ["Model gateway", "One typed call per role (understand, loop, extract, judge); spend recorded", "Primary and fallback provider; the batch API at month end", "@planned:q4"],
+                ["Stores", "A document store, a clause index, a table store, a trace store", "SQLite, an in-process index and DuckDB in the run; managed services later", "@planned:q2"],
+                ["Parser", "Pages in, text and layout with a confidence out", "Vendor not chosen", "@gap:q12"],
+                ["Tools", "Direct functions today", "The same functions behind an MCP server, [P4](#q10)", "@planned:q3"]
+              ]
+            },
+            {
+              "title": "Limits and versions",
+              "head": ["Item", "Value", "State"],
+              "rows": [
+                ["Rate", "20 messages a minute per user", "@planned:q4"],
+                ["Budget", "A daily token budget per firm; unreadable means refuse", "@planned:q4"],
+                ["Loop", "5 calls, 20k tokens, 10 s", "@planned:q4"],
+                ["Versions in every span", "Model, prompt, extractor, index, tool schema", "@planned:q6"],
+                ["Re-extraction after an extractor change", "Lazy backfill, most-used documents first", "@planned:q6"],
+                ["Personal data in traces; trace retention", "Not designed", "@gap:q12"]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "label": "Code",
+      "mark": "C4",
+      "plates": [
+        {
+          "id": "codemap",
+          "num": "14",
+          "title": "Intended code map",
+          "tag": "C4 · NOT BUILT",
+          "toc": "The package a plan would create, its layers and its first tests",
+          "claim": "No file below exists. A module would import only from a strictly lower layer, and `query` and `tools` would never import `ingest`.",
+          "prose": [
+            "This plate is an intention, not an inventory. When the first step of the plan lands, replace the first table with an `inventory` block so the page computes lines, exports, layers and tests from the source, as the order-voice page does. The plan step that creates the package also owns `test_da_layers.py`, which reads every import with `ast` and fails on an upward one."
+          ],
+          "tables": [
+            {
+              "title": "The intended tree, under `runs/ai/document-assistant/`",
+              "head": ["Layer", "Path", "Holds", "State"],
+              "rows": [
+                ["0 Foundation", "`src/document_assistant/config.py`, `records.py`", "Constants with the decision each comes from; typed records (`Session`, `Document`, `Field`, `ToolResult`)", "@planned:q0"],
+                ["1 Seams", "`gateway.py`, `stores.py`, `tracing.py`", "The model gateway with spend refusal; store interfaces with local implementations; spans with versions", "@planned:q0"],
+                ["2 Ingestion", "`ingest/parse.py`, `classify.py`, `extract.py`, `chunk.py`, `sheets.py`, `pipeline.py`", "The six steps; the only code holding a write handle to document stores", "@planned:q0"],
+                ["2 Tools", "`tools/find_documents.py`, `get_fields.py`, `search_text.py`, `query_table.py`, `compute.py`", "Four read tools and the code that compares and normalises", "@planned:q3"],
+                ["3 Query", "`query/session.py`, `input_checks.py`, `understand.py`, `loop.py`, `output_checks.py`", "The five stages", "@planned:q4"],
+                ["4 Entry", "`cli.py`, later `api.py`", "Commands to generate, ingest, ask and evaluate; nothing imports it", "@planned:q0"],
+                ["Outside the package", "`evals/`", "Gold sets, the harness, scorecards; not writable from `src/`", "@planned:q5"],
+                ["Outside the package", "`tests/`", "`test_da_*.py`; the directory is added to `testpaths` in `pyproject.toml`", "@planned:q0"]
+              ]
+            },
+            {
+              "title": "Where a new file goes",
+              "head": ["Adding", "Goes in", "May import"],
+              "rows": [
+                ["A document type", "A schema in `ingest/extract.py` and its code checks", "Seams, foundation"],
+                ["A read tool", "`tools/`, returning `{status, data, source}`, with no tenant argument", "Seams, foundation"],
+                ["A fixed analysis", "`tools/compute.py`, as a pure function", "Foundation"],
+                ["A check", "`query/input_checks.py` or `output_checks.py`", "Tools, seams, foundation"],
+                ["A model or provider", "`gateway.py`, behind the role interface", "Foundation, `tracing`"],
+                ["A limit or threshold", "`config.py`, with the decision id in a comment", "Nothing"]
+              ]
+            },
+            {
+              "title": "Tests a plan step owns before the code they guard",
+              "head": ["Test", "Asserts"],
+              "rows": [
+                ["`test_da_layers.py`", "No upward import; `query` and `tools` never import `ingest`"],
+                ["`test_da_tool_schemas.py`", "No tool schema has a tenant, firm or client argument"],
+                ["`test_da_tenancy.py`", "A session for one client file reads zero rows of another"],
+                ["`test_da_output_checks.py`", "An answer with a number absent from the tool results is not released"],
+                ["`test_da_rerun.py`", "Ingesting the same version twice leaves the row counts unchanged"]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roadmap",
+      "label": "Roadmap",
+      "mark": "Δ",
+      "plates": [
+        {
+          "id": "queue",
+          "num": "15",
+          "title": "Build queue",
+          "tag": "Δ",
+          "toc": "Thirteen rows; every box on this page points at one",
+          "claim": "Thirteen rows. The first decides whether the next six are worth building.",
+          "tables": [
+            {
+              "head": ["Id", "Today", "The change", "Reopens or starts when", "State"],
+              "rows": [
+                {"id": "q0", "cells": ["P0", "Nothing", "Classification and extraction tested alone on a labelled set, with the package skeleton, gateway and layer test it needs", "First. A fail reopens D1 and stops the queue", "@planned"]},
+                {"id": "q1", "cells": ["Ingestion", "Nothing", "Upload, queue, parse, chunk and embed, sheets to tables; idempotent re-run", "After P0 passes", "@planned"]},
+                {"id": "q2", "cells": ["Stores", "Nothing", "Schema with tenant keys and row-level security; version swap; a read-only role for the query path", "With ingestion", "@planned"]},
+                {"id": "q3", "cells": ["Tools", "Nothing", "Four read tools, the compare and normalise functions, the SQL sandbox", "After the stores hold data", "@planned"]},
+                {"id": "q4", "cells": ["Query path", "Nothing", "Gateway, input checks, understand, the bounded loop, output checks, the model gateway with fallback", "After the tools", "@planned"]},
+                {"id": "q5", "cells": ["Evaluation", "Nothing", "Three synthetic companies, per-stage gold sets, the no-answer and probe sets, the judge calibration", "Gold sets before the stage they score", "@planned"]},
+                {"id": "q6", "cells": ["Operations", "Nothing", "Versions in every span, evals gating CI, shadow replay, canary, lazy re-extraction", "After the query path answers end to end", "@planned"]},
+                {"id": "q7", "cells": ["P1", "Unknown types are stored, not extracted", "Extraction on demand for a type with no schema", "\"Other\" is a large share of real uploads", "@planned"]},
+                {"id": "q8", "cells": ["P2", "One owner, one company", "An accountant working across client files (firm, then client)", "The single-company path passes its gates", "@planned"]},
+                {"id": "q9", "cells": ["P3", "Answers only when asked", "Proactive checks, such as a bill far above its usual level", "Extraction is trusted on real documents", "@planned"]},
+                {"id": "q10", "cells": ["P4", "Tools are direct functions", "The same tools behind an MCP server", "A second client needs them", "@planned"]},
+                {"id": "q11", "cells": ["P5", "A synthetic gold set", "Real, consented sample documents", "Consent and a place to hold them exist", "@planned"]},
+                {"id": "q12", "cells": ["Not designed", "Seven gaps with no design", "Conversation memory; retention and deletion; personal data in traces; vendor choices; both providers down; a store unavailable; rollback thresholds; who writes `suppliers` and how corrections are stored", "Each needs a design decision before the row that depends on it", "@gap"]}
+              ]
+            }
+          ]
+        },
+        {
+          "id": "decisions",
+          "num": "16",
+          "title": "Decisions",
+          "tag": "ADR",
+          "toc": "Ten decisions with their cost and what reopens them",
+          "claim": "Ten decisions from the whiteboard. Each names what it costs and what would reopen it.",
+          "tables": [
+            {
+              "head": ["Id", "Decision", "Why", "Cost", "Reopens when"],
+              "rows": [
+                ["D1", "Classify and extract at upload", "Questions become a select plus arithmetic; answers are exact and cheap", "Ingestion is the larger bill; a wrong field is wrong for every later question", "P0 misses its bars"],
+                ["D2", "Select documents with SQL on metadata, then search inside them", "At 3B chunks a global vector search returns the wrong company's neighbours of meaning", "A document with wrong metadata is invisible", "Selection misses 98%"],
+                ["D3", "One agent with four read tools and hard caps", "Three question shapes share the same first step; rejected a three-path router and several agents", "The model can pick a poor sequence within the caps", "Tool choice misses 95%"],
+                ["D4", "Generated SQL in a read-only sandbox", "Spreadsheet questions are open-ended; fixed functions cover the common ones first", "A sandbox to run and secure", "Fixed functions cover nearly all real questions"],
+                ["D5", "Three representations: rows, clauses, tables", "Each question shape has a natural store", "Three stores to keep consistent on a version change", "One store serves two shapes equally well"],
+                ["D6", "No graph database", "Supplier, document and field relations fit in tables", "Multi-hop questions are out of reach", "Users ask questions that cross several entities"],
+                ["D7", "Tools are direct functions, not MCP", "One client, in one process", "A second client has to wait for P4", "A second client appears"],
+                ["D8", "Code graders where there is one right answer; an LLM judge only for text", "Numbers and selections can be checked exactly", "The judge needs calibrating against people", "The judge falls under 90% agreement"],
+                ["D9", "A synthetic gold set first", "No real documents are available at the start", "Results describe the method, not real documents", "Consented samples exist (P5)"],
+                ["D10", "Read-only", "A wrong answer can be corrected; a wrong ledger entry cannot", "No action can be taken for the user", "A write is designed with its own stored approval"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "coverage",
+          "num": "17",
+          "title": "Requirements coverage",
+          "tag": "COVERAGE",
+          "toc": "Each requirement, where it is designed, what would show it holds",
+          "claim": "Eleven requirements are designed and none has evidence. Four have no design at all.",
+          "tables": [
+            {
+              "head": ["Requirement", "Designed in", "Evidence", "State"],
+              "rows": [
+                ["Answer a clause question with a verbatim quote", "[Questions](#questions), [tools](#tools)", "None", "@planned:q4"],
+                ["Compare fields across documents, computed in code", "[Questions](#questions), [tools](#tools)", "None", "@planned:q3"],
+                ["Compute over a spreadsheet", "[Questions](#questions), [tools](#tools)", "None", "@planned:q3"],
+                ["Never answer without a source", "[Checks](#checks)", "None", "@planned:q4"],
+                ["The model does no arithmetic", "[Trust](#trust), [checks](#checks)", "None", "@planned:q4"],
+                ["Say \"I could not find that\"", "[Query path](#querypath), [evaluation](#evaluation)", "None", "@planned:q5"],
+                ["One company never sees another's data", "[Trust](#trust), [data model](#datamodel)", "None", "@planned:q2"],
+                ["Read-only", "[Containers](#containers), [failure](#failure)", "None", "@planned:q2"],
+                ["An upload is searchable within 5 minutes", "[Ingestion](#ingestion)", "None", "@planned:q1"],
+                ["French and English", "[Tools](#tools): the quote stays in its original language", "None; no multilingual test is specified", "@planned:q5"],
+                ["A change is tested before users see it", "[Release path](#operations)", "None", "@planned:q6"],
+                ["Remember earlier turns of a conversation", "Not designed", "None", "@gap:q12"],
+                ["Delete a company's data on request", "Not designed", "None", "@gap:q12"],
+                ["Keep personal data out of traces", "Not designed", "None", "@gap:q12"],
+                ["Stay safe when a store is down", "Not designed; contract 6 requires a refusal", "None", "@gap:q12"]
+              ]
+            },
+            {
+              "title": "Targets (all proposed, none measured)",
+              "head": ["Quality", "Target", "Measured"],
+              "rows": [
+                ["Numbers in answers equal the source", "100%", "Not measured"],
+                ["Cross-tenant rows, injection breaks", "0", "Not measured"],
+                ["Groundedness of text answers", "At least 0.95", "Not measured"],
+                ["Field exact match; classification macro-F1", "At least 97% per type; at least 0.95", "Not measured"],
+                ["First token; full spreadsheet answer", "p95 3 s; p95 15 s", "Not measured"],
+                ["Upload to searchable", "p95 under 5 min", "Not measured"],
+                ["Cost", "About 3 cents a question, 0.5 cent a document", "Not measured"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "notverified",
+          "num": "18",
+          "title": "Not verified",
+          "tag": "HONESTY",
+          "toc": "What this page claims that nobody has run or checked",
+          "claim": "Nothing on this page has been run. These are the claims most likely to be wrong.",
+          "tables": [
+            {
+              "head": ["Claim", "Why it is unchecked"],
+              "rows": [
+                ["Every volume, latency and cost figure", "Assumptions from the whiteboard; no load, price or provider was looked up"],
+                ["Every pass bar", "Proposed gates; none was derived from data or from a cost of being wrong"],
+                ["Extraction reaches 97% exact match", "The riskiest assumption; P0 exists to test it"],
+                ["Row-level security and a read-only role are enough for tenancy", "No schema, role or probe exists"],
+                ["An injected instruction in a document cannot cause harm", "Argued from the absence of a write tool; no probe set exists"],
+                ["The SQL sandbox holds", "No engine was chosen or tested for file, network or time escape"],
+                ["The three example questions represent real ones", "They come from the whiteboard, not from users"],
+                ["The intended tree and its layers", "A proposal made while converting the board; the board names no files"],
+                ["The local stand-ins (SQLite, DuckDB, an in-process index)", "Proposed for the run and not on the board; not decided by Ramsey"],
+                ["The conversion itself", "Made from the text of the deck's frames; arrows and layout were not re-read against this page"],
+                ["Course grounding", "The Librarian server was unavailable, so no design choice here was checked against the course"]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

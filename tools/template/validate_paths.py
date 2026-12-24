@@ -788,12 +788,14 @@ def run_render_tests() -> list[dict[str, Any]]:
             capture_output=True,
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
+        # Only reached when --render-test was asked for: render tests that could not
+        # run are a failure, not a skip, or a missing copier reads as a green run.
         findings.append(
             {
                 "type": "RENDER_SKIP",
-                "severity": "WARNING",
+                "severity": "ERROR",
                 "path": "",
-                "detail": "copier not found or not runnable — skipping render tests",
+                "detail": "copier not found or not runnable — render tests did not run",
             }
         )
         return findings

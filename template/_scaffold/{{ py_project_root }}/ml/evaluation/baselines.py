@@ -61,7 +61,9 @@ class RunVerdict:
 
     @property
     def passed(self) -> bool:
-        return all(v.passed for v in self.verdicts)
+        """True only if at least one metric was compared and none failed. A run
+        where every metric was skipped measured nothing, and that is never a pass."""
+        return bool(self.verdicts) and all(v.passed for v in self.verdicts)
 
     @property
     def failures(self) -> list[MetricVerdict]:
@@ -73,7 +75,8 @@ class RunVerdict:
             f"[SKIP] {metric}: {reason}" for metric, reason in sorted(self.skipped.items())
         )
         lines.append("")
-        lines.append(f"overall: {'PASS' if self.passed else 'FAIL'}")
+        overall = "NOT RUN" if not self.verdicts else ("PASS" if self.passed else "FAIL")
+        lines.append(f"overall: {overall}")
         return "\n".join(lines)
 
 
