@@ -34,6 +34,12 @@ def revises_left(revisions: int) -> int:
     return max(MAX_GATE_REVISES - 1 - revisions, 0)
 
 
+def gate_token(gate: str, revisions: int) -> str:
+    """Names one pause: the gate and how many revisions it has counted. Sent back as
+    ``token`` in a decision, it ties that decision to the payload it answers."""
+    return f"{gate.removesuffix('_gate')}:{revisions}"
+
+
 def _read_run_file(state: GraphState, rel: str | None) -> str:
     if not rel or not state.get("run_dir"):
         return ""
@@ -64,6 +70,7 @@ def gate1_payload(state: GraphState) -> dict[str, Any]:
     text = _read_run_file(state, state.get("requirements_path"))
     return {
         "gate": "requirements",
+        "decision_token": gate_token("requirements", int(state.get("gate1_revisions", 0))),
         # supporting quotes first, the other track's strongest signal beside them
         "track": {
             "decided": track,
@@ -117,6 +124,7 @@ def gate2_payload(state: GraphState, choices: dict[str, list[str]]) -> dict[str,
     run_dir = state.get("run_dir")
     return {
         "gate": "design",
+        "decision_token": gate_token("design", int(state.get("gate2_revisions", 0))),
         "design_path": state.get("design_path"),
         "checks": state.get("checks"),
         "verdict": state.get("verdict"),
@@ -194,6 +202,10 @@ def _finish(
     count_key = f"{key}_revisions"
     n = int(state.get(count_key, 0))
     decision, invalid = parse_decision(value)
+    expected = gate_token(gate, n)
+    if not invalid and decision.token is not None and decision.token != expected:
+        # a decision written for another pause (a retry, or one meant for the other gate)
+        invalid = f"invalid gate decision: token {decision.token!r} is not {expected!r}"
     tracer.decision(gate, n, decision.model_dump(mode="json"))
     conflicts: list[str] = []
     if invalid:

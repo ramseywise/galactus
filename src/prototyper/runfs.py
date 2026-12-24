@@ -119,7 +119,7 @@ class RunDir:
         src = self._resolve("scaffold.tmp")
         dst = self._resolve("scaffold")
         aside = self._resolve("scaffold.old")
-        self._remove(aside)
+        self.recover_scaffold()
         moved = False
         try:
             if dst.exists() or dst.is_symlink():
@@ -132,6 +132,23 @@ class RunDir:
             raise
         self._remove(aside)
         return dst
+
+    def recover_scaffold(self) -> None:
+        """Finish a promotion that a kill interrupted, before anything else touches it.
+
+        ``scaffold.old`` only exists while a promotion is under way. If it is there and
+        ``scaffold`` is not, the process died between the two renames and the aside is the
+        last good scaffold: put it back. If both are there, the new scaffold is in place and
+        the aside is debris: remove it.
+        """
+        dst = self._resolve("scaffold")
+        aside = self._resolve("scaffold.old")
+        if not (aside.exists() or aside.is_symlink()):
+            return
+        if dst.exists() or dst.is_symlink():
+            self._remove(aside)
+        else:
+            os.rename(aside, dst)
 
     @staticmethod
     def _remove(path: Path) -> None:

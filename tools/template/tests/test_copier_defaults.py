@@ -114,34 +114,49 @@ def test_design_yaml_in_cwd_does_not_change_defaults(tmp_path: Path, monkeypatch
     }
 
 
+def _backend_at_destination(root: Path, design_yaml: str | None) -> str:
+    """Copier's own answer for the backend, with `design_yaml` (or nothing) at the destination."""
+    from copier import Worker
+
+    src, dst = root / "src", root / "dst"
+    src.mkdir(parents=True)
+    dst.mkdir()
+    shutil.copy(copier_defaults.COPIER_YAML, src / "copier.yaml")
+    if design_yaml is not None:
+        (dst / "design.yaml").write_text(design_yaml)
+    with Worker(
+        src_path=str(src),
+        dst_path=dst,
+        data=UNPINNED,
+        defaults=True,
+        pretend=True,
+        unsafe=True,
+        quiet=True,
+    ) as worker:
+        worker._ask()
+        return worker.answers.combined["primary_backend_language"]
+
+
 def test_the_design_yaml_above_is_read_when_it_sits_at_the_destination(tmp_path: Path) -> None:
     """Control for the test above: at Copier's destination the same file is not inert.
 
     Copier then either seeds the backend from it or, the file being partial, rejects a
     later default. Either way the python default no longer comes out, which is what
     resolving against an empty destination protects.
+
+    The same call runs first against an empty destination and must give python there. So
+    an error that has nothing to do with the file (a Copier upgrade, a broken copier.yaml)
+    fails this test instead of passing it: only the file may make the difference.
     """
-    from copier import Worker
     from copier.errors import UserMessageError
 
-    src, dst = tmp_path / "src", tmp_path / "dst"
-    src.mkdir()
-    dst.mkdir()
-    shutil.copy(copier_defaults.COPIER_YAML, src / "copier.yaml")
-    (dst / "design.yaml").write_text(DESIGN_YAML)
+    assert _backend_at_destination(tmp_path / "empty", None) == "python"
     try:
-        with Worker(
-            src_path=str(src),
-            dst_path=dst,
-            data=UNPINNED,
-            defaults=True,
-            pretend=True,
-            unsafe=True,
-            quiet=True,
-        ) as worker:
-            worker._ask()
-            backend = worker.answers.combined["primary_backend_language"]
-    except (ValueError, UserMessageError):
+        backend = _backend_at_destination(tmp_path / "designed", DESIGN_YAML)
+    except (ValueError, UserMessageError) as exc:
+        # Copier 9.19: the partial file leaves a design-gated default empty, and the
+        # choice validator rejects it by name.
+        assert "Invalid choice" in str(exc), exc
         return
     assert backend != "python"
 
@@ -198,3 +213,15 @@ def test_missing_copier_exits_non_zero_without_a_fallback(monkeypatch, capsys) -
         _resolve()
     assert exc.value.code != 0
     assert "cannot import copier" in capsys.readouterr().err
+
+
+def test_resolve_all_splits_asked_from_hidden() -> None:
+    values, hidden = copier_defaults.resolve_all({"external_systems": ["slack", "github"]})
+
+    assert set(copier_defaults.resolve(list(values), {})) == set(values)
+    assert not {name for name in values if name.startswith("_")}
+    assert "now" not in values and "make_secret" not in values
+    assert "project_name" in values and "project_name" not in hidden
+    assert "py_project_root" in hidden
+    assert hidden <= values.keys()
+    assert values["external_systems"] == ["slack", "github"]

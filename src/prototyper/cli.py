@@ -231,6 +231,12 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
         if pending is not None:
             if decision is None:
                 raise CliError("a gate is pending: pass --decision or --decision-file")
+            expected, sent = pending.get("decision_token"), decision.get("token")
+            if sent is not None and sent != expected:
+                raise CliError(
+                    f"decision token {sent!r} is not for the pending gate (expected "
+                    f"{expected!r}); nothing was changed"
+                )
             _guarded_invoke(ctx, lambda: graph.invoke(Command(resume=decision), config))
         elif snap.next:
             if decision is not None:

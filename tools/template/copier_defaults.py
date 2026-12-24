@@ -39,6 +39,27 @@ def resolve(
     Exits non-zero (SystemExit) when Copier cannot be imported, rejects the answers, or
     does not know one of the names.
     """
+    wanted = list(names)
+    values, _hidden = resolve_all(answers, copier_yaml=copier_yaml)
+    missing = [name for name in wanted if name not in values]
+    if missing:
+        raise _fail(f"copier.yaml defines no question named: {', '.join(missing)}")
+    return {name: str(values[name]) for name in wanted}
+
+
+def resolve_all(
+    answers: Mapping[str, object],
+    *,
+    copier_yaml: Path = COPIER_YAML,
+) -> tuple[dict[str, object], frozenset[str]]:
+    """Every question's raw value, in copier.yaml order, and the names Copier hides.
+
+    A question is "asked" when its name is not in the second item. That set is Copier's
+    own (`answers.hidden`), not a reading of `when:` done here. Copier's non-question
+    keys (`_external_data`, `_src_path`, `make_secret`, `now`) are left out.
+
+    Exits non-zero (SystemExit) when Copier cannot be imported or rejects the answers.
+    """
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -49,7 +70,6 @@ def resolve(
             "call this through uv (`uv run python ...`), not bare python3."
         ) from exc
 
-    wanted = list(names)
     # Two new temp dirs, never the working directory. The source holds copier.yaml alone,
     # so the result does not depend on git state. The destination is empty because
     # copier.yaml loads `design.yaml` relative to it (_external_data), and a stray one
@@ -75,10 +95,10 @@ def resolve(
                     # dependency is pinned <10 because of this call.
                     worker._ask()
                     combined = dict(worker.answers.combined)
+                    hidden = frozenset(worker.answers.hidden)
+                    questions = list(worker.template.questions_data)
         except Exception as exc:
             raise _fail(f"copier could not resolve {copier_yaml}: {exc}") from exc
 
-    missing = [name for name in wanted if name not in combined]
-    if missing:
-        raise _fail(f"copier.yaml defines no question named: {', '.join(missing)}")
-    return {name: str(combined[name]) for name in wanted}
+    values = {name: combined[name] for name in questions if name in combined}
+    return values, hidden & values.keys()

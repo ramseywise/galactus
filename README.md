@@ -50,6 +50,97 @@ CROSS    /assumption-audit  /review-defense  /fog  attack a plan at any point
 none of this: a clear bug or a one-file change is just an edit. The routing table in
 [CLAUDE.md](CLAUDE.md) decides.
 
+## What runs today, and what is simulated
+
+The pipeline above is driven by a person in a Claude Code session. The part that runs as a
+program is the design half, [src/prototyper/](src/prototyper/): a PRD goes in, and a
+reviewed design and a rendered scaffold come out. This is one run of it, as the code
+executes it.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Person
+    participant C as CLI (run / resume)
+    participant G as Graph (nine nodes)
+    participant M as Model port
+    participant D as Run directory
+    participant K as checkpoints.sqlite
+    participant T as copier
+
+    P->>C: run prd.md --dry-run
+    C->>G: start
+    G->>D: prd.snapshot.md + sha256 (later nodes read only this copy)
+    Note over G,K: one checkpoint after every node
+    G->>M: route track, draft requirements
+    M-->>G: SIMULATED: scripted replies, schema-checked,<br/>one repair call at most
+    G->>D: spend.ledger line per charge, written before the node returns
+    G->>D: requirements.md
+    G->>K: checkpoint, then pause at gate 1
+    C-->>P: exit 10, gate payload with decision_token
+    P->>C: resume --decision (approve / revise / abort)
+    G->>M: draft design, then one reviewer per dimension
+    M-->>G: SIMULATED
+    Note over G: verdict computed in code,<br/>two redrafts at most
+    G->>D: design.md, gap-report.md
+    G->>K: checkpoint, then pause at gate 2
+    C-->>P: exit 10, findings, verdict, copier answers
+    P->>C: resume --decision approve
+    G->>T: REAL: copier renders into scaffold.tmp
+    T-->>G: exit code
+    G->>D: rename scaffold.tmp to scaffold (only after a good render)
+    C-->>P: exit 0, summary
+```
+
+**Simulated.** Every model reply. `--dry-run` uses a scripted port; the live port is a stub
+that raises. Without `--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set, and
+with it set the stub ends the run with exit 1. Spend is therefore zero, and the metering
+and the ceiling are tested with a priced fake.
+
+**Real.** The graph, the checkpoints, both gates, the schema checks, the deterministic
+checks on each draft, the review verdict, and the copier render. The rendered scaffold is
+files in the run directory. Nothing installs it, runs it, commits it or deploys it.
+
+**On failure.**
+
+| What happens | What the run is left with |
+|---|---|
+| A node raises, or the model's reply is invalid twice | Exit 1 with the error on stderr. The last checkpoint stands, and `resume` runs that node again |
+| The process is killed inside a node | The same. A charge already in `spend.ledger` is counted on resume, even though no checkpoint recorded it |
+| The process is killed while the scaffold is promoted | The next render first puts the previous scaffold back, or clears the leftover copy |
+| The render fails or times out | Exit 3. The previous scaffold, if any, is untouched |
+| A decision carries the token of a gate that is no longer pending | Exit 1 and no state change. The token is optional: a decision sent without one is taken by whichever gate is pending |
+| A third revise at one gate, or an abort | Exit 4. The run is over |
+| The PRD file is edited or deleted after intake | No effect. A changed snapshot stops the next node that reads it (the three before gate 1) |
+| A run file is a symlink out of the run directory | The write is refused. This covers artifacts, trace, ledger, checkpoints and scaffold |
+
+Each row has a test in
+[tests/prototyper/test_fault_injection.py](tests/prototyper/test_fault_injection.py); the
+kills are real `SIGKILL`s.
+
+### Maturity
+
+| Capability | Status |
+|---|---|
+| Requirements and design orchestration | Implemented, with a scripted model |
+| Deterministic validation of drafts | Implemented |
+| Human approval gates | Implemented |
+| Review and verdict computation | Implemented |
+| Scaffold rendering | Implemented; the rendered project is checked in CI per template profile, not as the output of a prototyper run |
+| Live model integration | Not implemented |
+| End-to-end autonomous build | Not yet demonstrated |
+| Independent quality benchmark | Not yet demonstrated |
+
+### End-to-end reference evaluation
+
+Not yet run. It needs paid model calls, and that spend has not been approved.
+
+When it runs, it is one PRD taken through a live run to a built system, scored by tests the
+builder never saw, with the cost recorded beside a build of the same PRD made without
+galactus. Until then, nothing here supports a claim about the quality or the cost of what
+galactus builds. The dry-run tests show that the control flow, the gates and the failure
+handling behave as described, and nothing more.
+
 ## What is in the repo
 
 | Path | What it is |

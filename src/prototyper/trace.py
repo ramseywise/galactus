@@ -13,6 +13,8 @@ from typing import Any
 
 import structlog
 
+from prototyper.runfs import RunDir
+
 TRACE_FILE = "trace.jsonl"
 _PER_WRITE_FIELDS = frozenset({"ts"})
 
@@ -25,7 +27,7 @@ def decision_id(gate: str, gate_revision: int, decision: dict[str, Any]) -> str:
 
 class Tracer:
     def __init__(self, run_dir: Path | str):
-        self.path = Path(run_dir).resolve() / TRACE_FILE
+        self.path = RunDir(run_dir).path(TRACE_FILE)  # guarded: never through a symlink out
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = open(self.path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         self._log = structlog.wrap_logger(

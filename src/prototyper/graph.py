@@ -22,6 +22,7 @@ from prototyper.nodes.resolve import resolve_track
 from prototyper.nodes.review import decide_next, review_design
 from prototyper.nodes.scaffold import render_scaffold
 from prototyper.nodes.track import route_track
+from prototyper.runfs import RunDir
 from prototyper.state import WRITERS, GraphState
 
 RECURSION_LIMIT = 40
@@ -141,8 +142,12 @@ def run_config(run_id: str, recursion_limit: int = RECURSION_LIMIT) -> dict[str,
 
 
 def open_checkpointer(run_dir: Path | str):
-    """A context manager yielding a ``SqliteSaver`` on ``<run_dir>/checkpoints.sqlite``."""
-    return SqliteSaver.from_conn_string(str(Path(run_dir) / CHECKPOINT_FILE))
+    """A context manager yielding a ``SqliteSaver`` on ``<run_dir>/checkpoints.sqlite``.
+
+    The path goes through the run-directory guard, so a ``checkpoints.sqlite`` that is a
+    symlink out of the run directory raises ``OutsideRunDir`` and is never opened.
+    """
+    return SqliteSaver.from_conn_string(str(RunDir(run_dir).path(CHECKPOINT_FILE)))
 
 
 def checkpoint_state(saver: Any, run_id: str) -> dict[str, Any]:

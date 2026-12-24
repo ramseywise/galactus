@@ -4,7 +4,7 @@ Status: PLANNED
 Date: 2026-11-04
 Describes: partly (Phases A-C are built and have results sections; Phase D is open: no `evals/prototyping/after-*.json` and no `## Results` table exist, D3 deferred by Ramsey; Status stays PLANNED because the gate was waived and only /proto-refine may write READY)
 > **Note 2026-12-17:** Librarian is wired in `.mcp.json` and in `proto-design`, `proto-execute`, `proto-research`, `proto-review` SKILL.md; `evals/prototyping/` holds only baseline, improvements and preflight files dated 2026-11-04.
-Issue: — (none yet)
+Issue: #54
 Epistemic: CONFLICTED
 Epistemic-by: fog-advisor (via /proto-refine, Phase B gate)
 Epistemic-at: 2026-11-04

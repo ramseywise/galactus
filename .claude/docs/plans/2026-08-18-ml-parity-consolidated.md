@@ -1,5 +1,6 @@
 # ml parity — one execute across fraud, segmentation, and credit sourcing
 Date: 2026-08-18
+Issue: #56
 Status: READY
 Track: ml
 Epistemic: NO_CONFLICT
