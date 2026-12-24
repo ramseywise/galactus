@@ -92,10 +92,11 @@ sequenceDiagram
     C-->>P: exit 0, summary
 ```
 
-**Simulated.** Every model reply. `--dry-run` uses a scripted port; the live port is a stub
-that raises. Without `--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set, and
-with it set the stub ends the run with exit 1. Spend is therefore zero, and the metering
-and the ceiling are tested with a priced fake.
+**Simulated.** Every model reply so far. `--dry-run` uses a scripted port. A live port
+exists and has never made a call: it is tested against recorded reply shapes only. Without
+`--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set; with it set and no
+`ANTHROPIC_API_KEY`, the run ends with exit 1 before anything is sent. Spend to date is
+zero, and the metering and the ceiling are tested with a priced fake.
 
 **Real.** The graph, the checkpoints, both gates, the schema checks, the deterministic
 checks on each draft, the review verdict, and the copier render. The rendered scaffold is
@@ -132,7 +133,7 @@ kills are real `SIGKILL`s.
 | Human approval gates | Implemented |
 | Review and verdict computation | Implemented |
 | Scaffold rendering | Implemented; the rendered project is checked in CI per template profile, not as the output of a prototyper run |
-| Live model integration | Not implemented |
+| Live model integration | Built and contract-tested against recorded replies; never run against the API |
 | End-to-end autonomous build | Not yet demonstrated |
 | Independent quality benchmark | Not yet demonstrated |
 

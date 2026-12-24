@@ -134,7 +134,8 @@ class Cli:
 
 
 def cli_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k not in ("PROTOTYPER_LIVE",)}
+    # Neither the live flag nor a key reaches a child: no test can make a paid call.
+    env = {k: v for k, v in os.environ.items() if k not in ("PROTOTYPER_LIVE", "ANTHROPIC_API_KEY")}
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), str(ROOT)])
     env.update(extra or {})
     return env

@@ -18,6 +18,7 @@ from prototyper.checks import GROUNDING_LINE, ML_STAMP, required_headings
 from prototyper.ports import (
     ModelOutputInvalid,
     ModelPort,
+    ModelReplyUnusable,
     ModelResult,
     TransientModelError,
 )
@@ -182,7 +183,11 @@ def structured_call(
     sleep: Callable[[float], None] = time.sleep,
     max_retries: int = 3,
 ) -> BaseModel:
-    """One call, one repair call at most. SpendCeilingExceeded and LiveCallBlocked propagate."""
+    """One call, one repair call at most. SpendCeilingExceeded and LiveCallBlocked propagate.
+
+    A refused or cut-off reply (`ModelReplyUnusable`) is traced with its usage and raised as
+    it is: asking again with the same input is the retry `agent-reliability.md` §2 rules out.
+    """
 
     def trace(result: ModelResult, sent_user: str, outcome: str) -> None:
         tracer.event(
@@ -194,15 +199,29 @@ def structured_call(
             output=result.parsed,
         )
 
-    result = _complete(
-        port,
-        node=node,
-        system=system,
-        user=user,
-        schema=schema,
-        sleep=sleep,
-        max_retries=max_retries,
-    )
+    def attempt(sent_user: str) -> ModelResult:
+        try:
+            return _complete(
+                port,
+                node=node,
+                system=system,
+                user=sent_user,
+                schema=schema,
+                sleep=sleep,
+                max_retries=max_retries,
+            )
+        except ModelReplyUnusable as unusable:
+            tracer.event(
+                "model.call",
+                node=node,
+                prompt_sha256=_sha(system, sent_user),
+                outcome=unusable.reason,
+                usage=asdict(unusable.usage),
+                output=None,
+            )
+            raise
+
+    result = attempt(user)
     try:
         parsed = schema.model_validate(result.parsed)
         trace(result, user, "valid")
@@ -211,15 +230,7 @@ def structured_call(
         trace(result, user, "invalid")
         repair_user = f"{user}\n\nYour previous reply failed validation:\n{err}\nReply again with a corrected JSON object."
 
-    result = _complete(
-        port,
-        node=node,
-        system=system,
-        user=repair_user,
-        schema=schema,
-        sleep=sleep,
-        max_retries=max_retries,
-    )
+    result = attempt(repair_user)
     try:
         parsed = schema.model_validate(result.parsed)
     except ValidationError as err:

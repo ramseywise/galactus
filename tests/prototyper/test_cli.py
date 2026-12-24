@@ -49,9 +49,7 @@ def test_resume_without_dry_run_is_guarded_too(tmp_path):
     assert res.code == 2 and "PROTOTYPER_LIVE=1" in res.err
 
 
-def test_live_env_without_dry_run_reaches_the_stub_and_exits_1_with_no_network(
-    tmp_path, prd, monkeypatch, capsys
-):
+def test_live_env_without_a_key_exits_1_before_any_network_call(tmp_path, prd, monkeypatch, capsys):
     def no_socket(*a, **k):
         raise AssertionError("network used")
 
@@ -61,7 +59,7 @@ def test_live_env_without_dry_run_reaches_the_stub_and_exits_1_with_no_network(
         env={"PROTOTYPER_LIVE": "1"},
     )
     err = capsys.readouterr().err
-    assert code == 1 and "the live port arrives with the first-live-run plan" in err
+    assert code == 1 and "ANTHROPIC_API_KEY is not set; no live call was made" in err
 
 
 def test_dry_run_with_the_live_flag_set_makes_no_paid_call(

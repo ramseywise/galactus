@@ -8,7 +8,7 @@ from prototyper.ports import (
     AnthropicPort,
     GuardedPort,
     LiveCallBlocked,
-    LiveNotImplemented,
+    LivePortRefused,
     ModelResult,
     SpendCeilingExceeded,
     Usage,
@@ -46,13 +46,15 @@ def test_paid_port_blocked_when_not_live():
     assert fake.called == 0
 
 
-def test_anthropic_stub_raises_without_network(monkeypatch):
+def test_live_port_without_a_key_refuses_without_network(monkeypatch):
     def no_socket(*a, **k):
         raise AssertionError("network attempted")
 
     monkeypatch.setattr(socket, "socket", no_socket)
-    with pytest.raises(LiveNotImplemented):
-        _call(GuardedPort(AnthropicPort(), live=True, meter=Meter(1.0)))
+    meter = Meter(1.0)
+    with pytest.raises(LivePortRefused, match="ANTHROPIC_API_KEY is not set"):
+        _call(GuardedPort(AnthropicPort({}), live=True, meter=meter))
+    assert meter.spent == 0.0
 
 
 def test_live_enabled_requires_env_and_no_dry_run():

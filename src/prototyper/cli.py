@@ -38,7 +38,8 @@ from prototyper.ports import (
     AnthropicPort,
     GuardedPort,
     LiveCallBlocked,
-    LiveNotImplemented,
+    LiveCallFailed,
+    LivePortRefused,
     ModelPort,
     SpendCeilingExceeded,
     live_enabled,
@@ -79,14 +80,15 @@ def _out(obj: Any) -> None:
 def _build_port(
     dry_run: bool, meter: Meter, script: Mapping[str, Any] | None, env: Mapping[str, str]
 ) -> ModelPort:
-    """The guarded port. Dry run: scripted, never paid. Otherwise the live stub, which is
-    only built when PROTOTYPER_LIVE=1 is in `env`: no caller gets a paid port without it."""
+    """The guarded port. Dry run: scripted, never paid. Otherwise the live port, which is
+    only built when PROTOTYPER_LIVE=1 is in `env`: no caller gets a paid port without it.
+    It calls the model the estimate was priced for, and reads its key from `env` per call."""
     if dry_run:
         scripted = ScriptedModelPort({**default_script(), **(script or {})})
         return GuardedPort(scripted, live=False, meter=meter)
     if not live_enabled(env, dry_run):
         raise LiveCallBlocked(LIVE_REQUIRED)
-    return GuardedPort(AnthropicPort(), live=True, meter=meter)
+    return GuardedPort(AnthropicPort(env, model=ESTIMATE_MODEL), live=True, meter=meter)
 
 
 def _estimate_line() -> str:
@@ -358,7 +360,7 @@ def main(
     except LiveCallBlocked as err:
         _err(f"error: {err}")
         return EXIT_LIVE_GUARD
-    except (LiveNotImplemented, SpendCeilingExceeded) as err:
+    except (LivePortRefused, LiveCallFailed, SpendCeilingExceeded) as err:
         _err(f"error: {err}")
     except Exception as err:  # noqa: BLE001 - the CLI's contract is an exit code, never a traceback
         _err(f"error: {type(err).__name__}: {err}")
