@@ -45,6 +45,7 @@ NINE_RUNS = {
     "ml/customer segmentation",
     "ml/fraud",
     "ml/lending",
+    "ml/text-encoder",
 }
 MADE_UP = Wrapper(
     run="ai/made up",

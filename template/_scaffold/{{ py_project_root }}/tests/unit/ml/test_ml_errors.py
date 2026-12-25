@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+
 from ml.evaluation.errors import (
     MIN_SLICE_COUNT,
     error_slice_table,
@@ -76,7 +77,13 @@ def _planted(n_bad: int = 150):
 def test_planted_bad_slice_ranks_first_with_its_count():
     y, flagged, frame = _planted()
     table = error_slice_table(
-        y, flagged, frame, ["seg"], deciles=score_deciles(np.arange(len(y))), cost_fp=1.0, cost_fn=4.0
+        y,
+        flagged,
+        frame,
+        ["seg"],
+        deciles=score_deciles(np.arange(len(y))),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
     first = table.ranked()[0]
     assert (first.column, first.level, first.n) == ("seg", "bad", 150)
@@ -92,19 +99,30 @@ def test_slice_table_finds_the_planted_bad_slice():
     miss = np.where(seg == "z", 0.6, 0.2)
     flagged = np.where(y == 1, rng.random(n) > miss, rng.random(n) < 0.05)
     table = error_slice_table(
-        y, flagged, pd.DataFrame({"seg": seg}), ["seg"],
-        deciles=score_deciles(rng.random(n)), cost_fp=1.0, cost_fn=4.0,
+        y,
+        flagged,
+        pd.DataFrame({"seg": seg}),
+        ["seg"],
+        deciles=score_deciles(rng.random(n)),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
-    top = [r for r in table.ranked() if r.column == "seg"][0]
+    top = next(r for r in table.ranked() if r.column == "seg")
     assert top.level == "z"
 
 
 def test_thin_slice_is_not_ranked_even_with_the_worst_rate():
     y, flagged, frame = _planted(n_bad=40)
     table = error_slice_table(
-        y, flagged, frame, ["seg"], deciles=score_deciles(np.arange(len(y))), cost_fp=1.0, cost_fn=4.0
+        y,
+        flagged,
+        frame,
+        ["seg"],
+        deciles=score_deciles(np.arange(len(y))),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
-    thin = [r for r in table.rows if r.level == "bad"][0]
+    thin = next(r for r in table.rows if r.level == "bad")
     assert thin.low_count and thin.n == 40
     assert all(r.level != "bad" for r in table.ranked())
     assert MIN_SLICE_COUNT == 100
@@ -113,7 +131,13 @@ def test_thin_slice_is_not_ranked_even_with_the_worst_rate():
 def test_rows_of_one_column_sum_to_the_table():
     y, flagged, frame = _planted()
     table = error_slice_table(
-        y, flagged, frame, ["seg"], deciles=score_deciles(np.arange(len(y))), cost_fp=1.0, cost_fn=4.0
+        y,
+        flagged,
+        frame,
+        ["seg"],
+        deciles=score_deciles(np.arange(len(y))),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
     seg_rows = [r for r in table.rows if r.column == "seg"]
     assert sum(r.n for r in seg_rows) == len(y)
@@ -134,8 +158,13 @@ def test_wide_absent_and_single_level_columns_are_skipped_with_reasons():
     )
     y = np.arange(n) % 2
     table = error_slice_table(
-        y, np.zeros(n, bool), frame, ["wide", "ghost", "one", "allnan", "ok"],
-        deciles=score_deciles(np.arange(n)), cost_fp=1.0, cost_fn=1.0,
+        y,
+        np.zeros(n, bool),
+        frame,
+        ["wide", "ghost", "one", "allnan", "ok"],
+        deciles=score_deciles(np.arange(n)),
+        cost_fp=1.0,
+        cost_fn=1.0,
     )
     assert table.skipped == {
         "wide": "too many levels",
@@ -148,8 +177,13 @@ def test_wide_absent_and_single_level_columns_are_skipped_with_reasons():
 def test_absent_slice_column_is_listed_as_skipped():
     n = 200
     table = error_slice_table(
-        np.arange(n) % 2, np.zeros(n, bool), pd.DataFrame({"a": ["u", "v"] * 100}),
-        ["a", "missing_col"], deciles=score_deciles(np.arange(n)), cost_fp=1.0, cost_fn=1.0,
+        np.arange(n) % 2,
+        np.zeros(n, bool),
+        pd.DataFrame({"a": ["u", "v"] * 100}),
+        ["a", "missing_col"],
+        deciles=score_deciles(np.arange(n)),
+        cost_fp=1.0,
+        cost_fn=1.0,
     )
     assert table.skipped == {"missing_col": "absent"}
     assert {r.column for r in table.rows} == {"a", "score_decile"}
@@ -166,8 +200,13 @@ def test_missing_values_form_their_own_level():
     n = 400
     col = np.array(["a", None, "b", np.nan] * 100, dtype=object)
     table = error_slice_table(
-        np.arange(n) % 2, np.zeros(n, bool), pd.DataFrame({"c": col}), ["c"],
-        deciles=score_deciles(np.arange(n)), cost_fp=1.0, cost_fn=1.0,
+        np.arange(n) % 2,
+        np.zeros(n, bool),
+        pd.DataFrame({"c": col}),
+        ["c"],
+        deciles=score_deciles(np.arange(n)),
+        cost_fp=1.0,
+        cost_fn=1.0,
     )
     levels = {r.level for r in table.rows if r.column == "c"}
     assert levels == {"a", "b", "(missing)"}
@@ -179,10 +218,15 @@ def test_slice_with_few_positives_is_not_ranked():
     seg = np.array(["rare"] * 500 + ["common"] * 500)
     y = np.r_[(np.arange(500) < 5).astype(int), (rng.random(500) < 0.4).astype(int)]
     table = error_slice_table(
-        y, np.zeros(n, bool), pd.DataFrame({"seg": seg}), ["seg"],
-        deciles=score_deciles(rng.random(n)), cost_fp=1.0, cost_fn=4.0,
+        y,
+        np.zeros(n, bool),
+        pd.DataFrame({"seg": seg}),
+        ["seg"],
+        deciles=score_deciles(rng.random(n)),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
-    rare = [r for r in table.rows if r.level == "rare"][0]
+    rare = next(r for r in table.rows if r.level == "rare")
     assert rare.low_count and rare.n == 500
     assert all(r.level != "rare" for r in table.ranked())
 
@@ -192,10 +236,15 @@ def test_undefined_rate_is_none_and_low_count_rows_carry_no_rate():
     seg = np.array(["nopos"] * 200 + ["ok"] * 200)
     y = np.r_[np.zeros(200, int), np.arange(200) % 2]
     table = error_slice_table(
-        y, np.zeros(n, bool), pd.DataFrame({"seg": seg}), ["seg"],
-        deciles=score_deciles(np.arange(n)), cost_fp=1.0, cost_fn=4.0,
+        y,
+        np.zeros(n, bool),
+        pd.DataFrame({"seg": seg}),
+        ["seg"],
+        deciles=score_deciles(np.arange(n)),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
-    row = [r for r in table.rows if r.level == "nopos"][0]
+    row = next(r for r in table.rows if r.level == "nopos")
     assert row.low_count and row.fnr is None and row.fpr is None
     assert row.cost is None and row.cost_per_row is None and row.error_rate is None
 
@@ -206,10 +255,22 @@ def test_gapped_index_gives_the_same_table_as_a_reset_index():
     gapped = frame.copy()
     gapped.index = perm * 3 + 7
     a = error_slice_table(
-        y, flagged, frame, ["seg"], deciles=score_deciles(np.arange(len(y))), cost_fp=1.0, cost_fn=4.0
+        y,
+        flagged,
+        frame,
+        ["seg"],
+        deciles=score_deciles(np.arange(len(y))),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
     b = error_slice_table(
-        y, flagged, gapped, ["seg"], deciles=score_deciles(np.arange(len(y))), cost_fp=1.0, cost_fn=4.0
+        y,
+        flagged,
+        gapped,
+        ["seg"],
+        deciles=score_deciles(np.arange(len(y))),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
     assert a == b
 
@@ -217,6 +278,11 @@ def test_gapped_index_gives_the_same_table_as_a_reset_index():
 def test_length_mismatch_raises():
     with pytest.raises(ValueError):
         error_slice_table(
-            np.zeros(10), np.zeros(9, bool), pd.DataFrame({"a": range(10)}), ["a"],
-            deciles=score_deciles(np.arange(10)), cost_fp=1.0, cost_fn=1.0,
+            np.zeros(10),
+            np.zeros(9, bool),
+            pd.DataFrame({"a": range(10)}),
+            ["a"],
+            deciles=score_deciles(np.arange(10)),
+            cost_fp=1.0,
+            cost_fn=1.0,
         )

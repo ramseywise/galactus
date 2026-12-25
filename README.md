@@ -176,6 +176,7 @@ Each run is working code with its own tests and documentation.
 | `runs/ml/fraud` | Tabular ML case study that ends in a refusal, not a metric | [README](runs/ml/fraud/README.md), [design](runs/ml/fraud/docs/DESIGN.md) |
 | `runs/ml/lending` | Tabular ML case study | [README](runs/ml/lending/README.md), [design](runs/ml/lending/docs/DESIGN.md) |
 | `runs/ml/credit` | Tabular ML prototype; the reference for the ML branch of `/new` | [README](runs/ml/credit/README.md) |
+| `runs/ml/text-encoder` | Text classification: TF-IDF baseline against a fine-tuned encoder, with an int8 copy | [README](runs/ml/text-encoder/README.md), [findings](runs/ml/text-encoder/docs/FINDINGS.md) |
 | `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | kept local, not in this repository |
 | `runs/ml/customer segmentation` | Customer segmentation | none yet |
 

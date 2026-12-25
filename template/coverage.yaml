@@ -654,24 +654,32 @@ rows:
   - {path: runs/ai/marketing-comms/evals/search_eval.py, symbol: sweep, where: run}
 - note: generative-ai/05-rl/07-reward-design-and-tool-calling
   status: partial
-  note_text: "Sparse and gated dense reward exist and are tested on a toy environment; weights are stipulated, not fitted, and no scaffolded agent is scored."
+  note_text: "Sparse and gated dense reward exist and are tested on a toy environment; weights are stipulated, not fitted, and no scaffolded agent is scored. On runs/ai/order-voice four scripted policies are scored offline on the fake ERP (writes evals/reports/tool-env-r3.md); that shows the scorer works, not how a model behaves. The replay arm over recorded live answers has no result, because every recording was made with another setup."
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/reward.py", symbol: episode_return, where: template}
+  - {path: runs/ai/order-voice/src/order_voice/evals/tool_reward.py, symbol: episode_return, where: run}
+  - {path: runs/ai/order-voice/src/order_voice/evals/tool_env_run.py, symbol: score_scripted, where: run}
+  run: runs/ai/order-voice
 - note: generative-ai/05-rl/07b-rl-for-tool-calling-and-dense-signals
   status: partial
-  note_text: "Episode record, gated rewards and a policy scorer exist and are tested on a toy backend; no scaffolded agent is scored."
+  note_text: "Episode record, gated rewards and a policy scorer exist and are tested on a toy backend; no scaffolded agent is scored. On runs/ai/order-voice a scored voice call is turned into an Episode and four scripted policies are scored (one goal per episode, tool names only for replayed calls); the replay arm has no result."
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/env.py", symbol: Episode, where: template}
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/policy_scoring.py", symbol: score_policy, where: template}
+  - {path: runs/ai/order-voice/src/order_voice/evals/voice_episode.py, symbol: episode_from_call, where: run}
+  - {path: runs/ai/order-voice/src/order_voice/evals/tool_env_run.py, symbol: score_scripted, where: run}
+  run: runs/ai/order-voice
 - note: generative-ai/05-rl/06-data-and-environments
   status: partial
-  note_text: "ToolEnv (reset and step over a fake backend, tenant-bound) exists and is tested on a toy backend; no scaffolded agent runs in it and no gymnasium dependency is used."
+  note_text: "ToolEnv (reset and step over a fake backend, tenant-bound) exists and is tested on a toy backend; no scaffolded agent runs in it and no gymnasium dependency is used. On runs/ai/order-voice the voice agent is not stepped by ToolEnv: its calls are scored as episodes by a rollout adapter on the fake ERP."
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/env.py", symbol: ToolEnv, where: template}
+  - {path: runs/ai/order-voice/src/order_voice/evals/voice_episode.py, symbol: run_voice_call, where: run}
+  run: runs/ai/order-voice
 - note: generative-ai/05-rl/05b-choosing-sft-rl-or-no-training
   status: lacking
   slice: R3
-  note_text: "No fine-tuning dependency or SFT or RL decision record in the scaffold."
+  note_text: "The scaffold ships no fine-tuning dependency, by decision: a written SFT, RL or no-training decision for order-voice is at .claude/docs/decisions/r3-training-decision.md. This row stays lacking until a slice adds a real fine-tuning path."
   absent:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}

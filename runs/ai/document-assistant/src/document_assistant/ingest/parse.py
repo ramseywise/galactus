@@ -133,17 +133,10 @@ def check_receipt_like(text: str) -> None:
 
 
 def check_workbook(text: str) -> None:
-    lines = text.rstrip("\n").split("\n")
-    if lines[0] != _WORKBOOK_HEADER:
-        raise ParseError("wrong workbook header")
-    if len(lines) < 2:
-        raise ParseError("workbook has no data row")
-    for line in lines[1:]:
-        cells = line.split(",")
-        if len(cells) != 4 or not _PERIOD.match(cells[0]):
-            raise ParseError(f"bad workbook row: {line!r}")
-        try:
-            for cell in cells[1:]:
-                int(cell)
-        except ValueError as exc:
-            raise ParseError(f"non-integer cell in row: {line!r}") from exc
+    """Thin wrapper over the pure validator in `ingest.sheets`."""
+    from document_assistant.ingest.sheets import SheetsUnreadable, parse_workbook
+
+    try:
+        parse_workbook("", "", text)
+    except SheetsUnreadable as exc:
+        raise ParseError(f"workbook unreadable: {exc.why}") from exc

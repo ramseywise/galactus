@@ -157,16 +157,31 @@ def _cost_of(counts, *, cost_fp, cost_fn, review_cost) -> float:
     return float(cost_fn * pos_auto + review_cost * n_rev + cost_fp * (n_rej - pos_rej))
 
 
-def _held_out(scores, actual, test_folds, covered, *, cost_fp, cost_fn, review_cost,
-              max_candidates, diagonal_only):
+def _held_out(
+    scores,
+    actual,
+    test_folds,
+    covered,
+    *,
+    cost_fp,
+    cost_fn,
+    review_cost,
+    max_candidates,
+    diagonal_only,
+):
     """Per-fold pairs chosen on the other folds; pooled counts on the held-out rows."""
     pooled = np.zeros((3, 2), dtype=np.int64)
     pairs = []
     for test_idx in test_folds:
         sel = np.setdiff1d(covered, test_idx)
         (lo, hi), _, _, _ = _search(
-            scores[sel], actual[sel], cost_fp=cost_fp, cost_fn=cost_fn,
-            review_cost=review_cost, max_candidates=max_candidates, diagonal_only=diagonal_only,
+            scores[sel],
+            actual[sel],
+            cost_fp=cost_fp,
+            cost_fn=cost_fn,
+            review_cost=review_cost,
+            max_candidates=max_candidates,
+            diagonal_only=diagonal_only,
         )
         pairs.append((lo, hi))
         pooled += np.array(_counts(scores[test_idx], actual[test_idx], lo, hi), dtype=np.int64)
@@ -210,8 +225,12 @@ def choose_band(
 
     def run(rc: float):
         diag = rc >= ceiling
-        kw = dict(cost_fp=cost_fp, cost_fn=cost_fn, review_cost=rc,
-                  max_candidates=max_candidates)
+        kw = {
+            "cost_fp": cost_fp,
+            "cost_fn": cost_fn,
+            "review_cost": rc,
+            "max_candidates": max_candidates,
+        }
         pairs, counts = _held_out(scores, actual, test_folds, covered, diagonal_only=diag, **kw)
         pair, sel_cost, runner, n_cand = _search(scores, actual, diagonal_only=diag, **kw)
         return diag, pairs, counts, pair, sel_cost, runner, n_cand
@@ -219,7 +238,7 @@ def choose_band(
     diag, pairs, counts, pair, sel_cost, runner, n_cand = run(review_cost)
     lo, hi = pair
     names = ("automate", "review", "reject")
-    unit = dict(cost_fp=cost_fp, cost_fn=cost_fn, review_cost=review_cost)
+    unit = {"cost_fp": cost_fp, "cost_fn": cost_fn, "review_cost": review_cost}
     band_costs = (
         float(cost_fn * counts[0][1]),
         float(review_cost * counts[1][0]),
@@ -232,18 +251,22 @@ def choose_band(
     total_cost = _cost_of(counts, **unit)
 
     _, single_counts = _held_out(
-        scores, actual, test_folds, covered, cost_fp=cost_fp, cost_fn=cost_fn,
-        review_cost=review_cost, max_candidates=max_candidates, diagonal_only=True,
+        scores,
+        actual,
+        test_folds,
+        covered,
+        cost_fp=cost_fp,
+        cost_fn=cost_fn,
+        review_cost=review_cost,
+        max_candidates=max_candidates,
+        diagonal_only=True,
     )
     single_cost = _cost_of(single_counts, **unit)
 
     # Unstable: the standard error of the deployable pair's per-row cost over the folds
     # exceeds the per-row gap to the best clearly different pair.
     fold_costs = np.array(
-        [
-            _cost_of(_counts(scores[t], actual[t], lo, hi), **unit) / len(t)
-            for t in test_folds
-        ]
+        [_cost_of(_counts(scores[t], actual[t], lo, hi), **unit) / len(t) for t in test_folds]
     )
     spread = float(fold_costs.std(ddof=1) / np.sqrt(len(fold_costs)))
     gap = (runner - sel_cost) / total_rows if np.isfinite(runner) else np.inf

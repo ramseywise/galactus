@@ -14,10 +14,17 @@ from jobs.sqs import make_sqs_queue
 from jobs.store import MemoryJobStore
 from middleware.auth import get_current_user_id
 
-settings = JobSettings.from_env()          # raises Refused on a bad value
+settings = JobSettings.from_env()  # raises Refused on a bad value
 queue = make_sqs_queue(settings) if settings.queue_backend == "sqs" else LocalQueue()
-app.include_router(build_router(queue=queue, store=store, settings=settings,
-                                user_dep=get_current_user_id, limiter=MemoryRateLimiter()))
+app.include_router(
+    build_router(
+        queue=queue,
+        store=store,
+        settings=settings,
+        user_dep=get_current_user_id,
+        limiter=MemoryRateLimiter(),
+    )
+)
 ```
 
 Worker: `Worker(queue, store, handler, settings, handler_timeout_s=...).run(stop_event)`.

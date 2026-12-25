@@ -366,6 +366,9 @@ def build_graph(
                 f"{len(ids)} documents in {state.period.label}; the limit is {MAX_FIELD_DOCS}",
             )
         name_field = _NAME_FIELD[state.doc_type]
+        if delta["tool_calls"] >= read_caps(config).calls:
+            # The name read is a tool call: it does not run past the cap (review IN-001).
+            return _stop("abstained", "cap_calls")
         try:
             rows = stores.get_fields(ids, [name_field])
         except ValueError:

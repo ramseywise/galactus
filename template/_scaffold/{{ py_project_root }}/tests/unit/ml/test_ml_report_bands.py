@@ -7,11 +7,12 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.datasets import load_breast_cancer
+
 from ml.evaluation.band import choose_band
 from ml.evaluation.errors import error_slice_table, score_deciles
 from ml.reporting.html import render_report
 from ml.workflows.classification import run_classification
-from sklearn.datasets import load_breast_cancer
 
 
 def _folds(n, k=5):
@@ -28,8 +29,13 @@ def base():
 def _slices(levels, y, flagged):
     n = len(y)
     return error_slice_table(
-        y, flagged, pd.DataFrame({"seg": levels}), ["seg"],
-        deciles=score_deciles(np.linspace(0, 1, n)), cost_fp=1.0, cost_fn=4.0,
+        y,
+        flagged,
+        pd.DataFrame({"seg": levels}),
+        ["seg"],
+        deciles=score_deciles(np.linspace(0, 1, n)),
+        cost_fp=1.0,
+        cost_fn=4.0,
     )
 
 
@@ -48,7 +54,7 @@ def _band(**kw):
     rng = np.random.default_rng(0)
     p = rng.random(2000)
     y = (rng.random(2000) < p).astype(int)
-    args = dict(cost_fp=1.0, cost_fn=4.0, review_cost=0.5)
+    args = {"cost_fp": 1.0, "cost_fn": 4.0, "review_cost": 0.5}
     args.update(kw)
     return choose_band(y, p, _folds(2000), **args)
 
@@ -113,8 +119,9 @@ def test_zero_rankable_slices_says_so_and_prints_no_table(base):
 
 def test_tied_scores_say_tied_not_no_band(base):
     y = np.array([0, 1] * 500)
-    band = choose_band(y, np.full(1000, 0.3), _folds(1000), cost_fp=1.0, cost_fn=4.0,
-                       review_cost=0.5)
+    band = choose_band(
+        y, np.full(1000, 0.3), _folds(1000), cost_fp=1.0, cost_fn=4.0, review_cost=0.5
+    )
     html = render_report(_with(base, decision_band=band))
     assert "scores are tied" in html and "No review band at this cost" not in html
 

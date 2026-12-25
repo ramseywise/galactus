@@ -65,6 +65,7 @@ sys.path.insert(0, str(_TOOLKIT))
 # The sibling `credit_*` modules, appended so nothing here can shadow the root packages.
 sys.path.append(_HERE)
 
+from credit_learning import mlp_learning_check  # noqa: E402
 from ml.evaluation.splitting import RANDOM_STATE, make_splitter  # noqa: E402
 from ml.workflows.base import DEFAULT_TIE_TOLERANCE  # noqa: E402
 from ml.workflows.classification import run_classification  # noqa: E402
@@ -82,7 +83,6 @@ from credit_frame import (  # noqa: E402
     provenance,
 )
 from credit_record import assemble_credit_record  # noqa: E402
-from credit_learning import mlp_learning_check  # noqa: E402
 from credit_summary import summarise  # noqa: E402
 from runs._shared.leakage import single_feature_auc_alarm  # noqa: E402
 from runs._shared.parity import persist, record_destination  # noqa: E402

@@ -409,10 +409,14 @@ def _decision_band(result: RunResult) -> str:
         f"<th>Positives</th><th>Cost</th></tr></thead>\n<tbody>{rows}</tbody>\n</table></div>\n",
     ]
     if b.n_candidates == 1:
-        parts.append('<p class="note warn">The scores are tied (one distinct value), so no band can be drawn.</p>\n')
+        parts.append(
+            '<p class="note warn">The scores are tied (one distinct value), so no band can be drawn.</p>\n'
+        )
     elif review.n == 0:
         reason = " A review costs more than it can save." if b.empty_by_cost else ""
-        parts.append(f'<p class="note">No review band at this cost: the two thresholds coincide.{reason}</p>\n')
+        parts.append(
+            f'<p class="note">No review band at this cost: the two thresholds coincide.{reason}</p>\n'
+        )
     spread = ", ".join(f"({lo:.3g}, {hi:.3g})" for lo, hi in b.fold_pairs)
     parts.append(
         f'<p class="note">Per-fold pairs (automate, reject), each chosen on the other folds: '
@@ -424,8 +428,10 @@ def _decision_band(result: RunResult) -> str:
             "pair is smaller than the fold-to-fold noise in this pair's cost.</p>\n"
         )
     lower = (
-        "lower than" if b.total_cost < b.single_threshold_cost
-        else "equal to" if b.total_cost == b.single_threshold_cost
+        "lower than"
+        if b.total_cost < b.single_threshold_cost
+        else "equal to"
+        if b.total_cost == b.single_threshold_cost
         else "higher than"
     )
     basis = (

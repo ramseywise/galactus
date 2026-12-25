@@ -127,9 +127,12 @@ ARG_FACTORIES: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
         "date_to": "2024-12-31",
     },
     "get_fields": lambda company, entry: {"doc_ids": [], "names": []},
+    "get_workbooks": lambda company, entry: {},
 }
 # Slice 2 methods have no entry in gold `tenancy.json`; `test_da_fields_scoped.py` covers them.
-GOLD_METHODS = [n for n in ARG_FACTORIES if n not in ("find_documents", "get_fields")]
+GOLD_METHODS = [
+    n for n in ARG_FACTORIES if n not in ("find_documents", "get_fields", "get_workbooks")
+]
 
 
 def public_methods(cls: type) -> set[str]:
@@ -146,7 +149,7 @@ def check_surface(cls: type) -> list[str]:
     return problems
 
 
-def test_case25_surface_is_exactly_eight() -> None:
+def test_case25_surface_is_exactly_nine() -> None:
     assert public_methods(ScopedStores) == {
         "search_chunks",
         "get_contract_chunks",
@@ -156,6 +159,7 @@ def test_case25_surface_is_exactly_eight() -> None:
         "count_chunks",
         "find_documents",
         "get_fields",
+        "get_workbooks",
     }
     assert check_surface(ScopedStores) == []
 
@@ -169,7 +173,7 @@ def test_case25_check_surface_can_fail() -> None:
 
     problems = check_surface(Seven)
     assert problems == ["public method without an ARG_FACTORIES entry: delete_everything"]
-    assert len(check_surface(Five)) == 7
+    assert len(check_surface(Five)) == 8
 
 
 def test_case25_signatures() -> None:
@@ -183,6 +187,7 @@ def test_case25_signatures() -> None:
         "count_chunks": [],
         "find_documents": ["doc_type", "date_from", "date_to"],
         "get_fields": ["doc_ids", "names"],
+        "get_workbooks": [],
     }
     for name, params in want.items():
         got = [p for p in inspect.signature(getattr(ScopedStores, name)).parameters if p != "self"]
@@ -670,7 +675,7 @@ def _sql_problems(source: str) -> list[str]:
 def test_case35_every_read_is_filtered() -> None:
     assert _sql_problems((PKG / "stores.py").read_text("utf-8")) == []
     assert stores._STATEMENTS  # the scan has something to look at
-    assert len([v for v in stores._STATEMENTS.values() if TABLE_REF.search(v)]) == 9
+    assert len([v for v in stores._STATEMENTS.values() if TABLE_REF.search(v)]) == 10
 
 
 def test_case35_scan_can_fail() -> None:
@@ -695,13 +700,32 @@ def test_case36_duckdb_installed() -> None:
     assert any(d.lower().startswith("duckdb") for d in data["project"]["dependencies"])
 
 
+def _duckdb_importers(source_files: dict[Path, str]) -> list[Path]:
+    """Files that import `duckdb`, by AST."""
+    found: list[Path] = []
+    for path, text in source_files.items():
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import) and any(
+                a.name.split(".")[0] == "duckdb" for a in node.names
+            ):
+                found.append(path)
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "duckdb":
+                found.append(path)
+    return found
+
+
 def test_case37_duckdb_not_used_in_src() -> None:
-    for path in PKG.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
-            if isinstance(node, ast.Import):
-                assert not any(a.name.split(".")[0] == "duckdb" for a in node.names), path
-            if isinstance(node, ast.ImportFrom):
-                assert (node.module or "").split(".")[0] != "duckdb", path
+    files = {p: p.read_text("utf-8") for p in PKG.rglob("*.py")}
+    # Only `stores.py` may name duckdb (inside `build_sheets`); every other file still fails.
+    assert {p.name for p in _duckdb_importers(files)} <= {"stores.py"}
+
+
+def test_case37b_planted_duckdb_import_in_tools_fails_the_scan() -> None:
+    files = {p: p.read_text("utf-8") for p in PKG.rglob("*.py")}
+    tools_path = PKG / "tools.py"
+    files[tools_path] = "import duckdb\n" + files[tools_path]
+    assert "tools.py" in {p.name for p in _duckdb_importers(files)}
+    assert not {p.name for p in _duckdb_importers(files)} <= {"stores.py"}
 
 
 # --- case 38 ---------------------------------------------------------------------------------

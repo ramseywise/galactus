@@ -32,7 +32,7 @@ from document_assistant.query.graph import (
     release_answer,
     run_query,
 )
-from document_assistant.query.input_checks import detect_shape, parse_period
+from document_assistant.query.input_checks import detect_shape, parse_period, read_caps
 from document_assistant.query.output_checks import NUMBER_WORDS, format_minor
 from document_assistant.query.session import SessionRefused, open_scoped_stores
 from document_assistant.query.state import QueryResult, QueryState, Source
@@ -1072,3 +1072,14 @@ def test_case76_tool_messages_carry_ids_and_codes_only(
     result, gw = ask(db, "c1", Q3, [find("receipt"), find(), get(ids), refs(ids)])
     assert gw.calls[1]["messages"][-1]["content"] == "find_documents error: doc_type"
     assert tools.DETAIL_DOC_TYPE not in gw.calls[1]["messages"][-1]["content"]
+
+
+# --- review IN-001: the code-driven name read counts against the call cap -----------------------
+
+
+def test_review_in001_name_read_does_not_run_past_the_call_cap(db: Path) -> None:
+    cap = read_caps(load_config()).calls
+    script = [find("receipt")] * (cap - 1) + [find("invoice")]
+    result, _ = ask(db, "c1", Q3, script)
+    assert (result.outcome, result.reason) == ("abstained", "cap_calls")
+    assert result.tool_calls == cap

@@ -15,18 +15,19 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
-from ml.evaluation.splitting import make_splitter
-from ml.selection import registry, tuning
-from ml.selection.registry import get_search_space, get_spec
-from ml.selection.tuning import TunedOutOfFold, TuningConfig, tuned_out_of_fold
-from ml.workflows import classification
-from ml.workflows.classification import run_classification
 from scipy.stats import loguniform
 from sklearn.datasets import make_classification
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import ParameterSampler
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+
+from ml.evaluation.splitting import make_splitter
+from ml.selection import registry, tuning
+from ml.selection.registry import get_search_space, get_spec
+from ml.selection.tuning import TunedOutOfFold, TuningConfig, tuned_out_of_fold
+from ml.workflows import classification
+from ml.workflows.classification import run_classification
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
