@@ -56,6 +56,8 @@ _ensure_src_on_path()
 scorecard = _load_sibling("da_evals_scorecard", "scorecard.py")
 baseline = _load_sibling("da_evals_baseline", "baseline.py")
 stage_gate = _load_sibling("da_evals_stage_gate", "stage_gate.py")
+failure_labels = _load_sibling("da_evals_failure_labels", "failure_labels.py")
+agreement = _load_sibling("da_evals_agreement", "agreement.py")
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -66,7 +68,7 @@ import tempfile  # noqa: E402
 import threading  # noqa: E402
 from collections import Counter  # noqa: E402
 from collections.abc import Callable  # noqa: E402
-from dataclasses import dataclass, field  # noqa: E402
+from dataclasses import dataclass, field, replace  # noqa: E402
 
 import structlog  # noqa: E402
 from document_assistant.config import BudgetUnreadable, load_config  # noqa: E402
@@ -231,6 +233,15 @@ def _contract(result: QueryResult) -> str | None:
     return result.source[0].contract_id if result.source else None
 
 
+def is_correct_answer(row: Mapping[str, Any], gold_text: str, result: QueryResult) -> bool:
+    """The one predicate for a right answer: answered, right contract, right clause, exact quote."""
+    if result.outcome != "answered":
+        return False
+    contract_ok = _contract(result) == row["contract_id"]
+    clause_ok = bool(result.source) and result.source[0].clause_id == row["clause_id"]
+    return bool(contract_ok and clause_ok and result.quote == gold_text)
+
+
 def tally_answerable(items: Sequence[tuple[Mapping[str, Any], str, QueryResult]]) -> dict[str, Any]:
     """Counts and rates over (gold row, gold clause text, result); all computed here."""
     n = len(items)
@@ -241,11 +252,10 @@ def tally_answerable(items: Sequence[tuple[Mapping[str, Any], str, QueryResult]]
             continue
         answered += 1
         contract_ok = _contract(result) == row["contract_id"]
-        clause_ok = bool(result.source) and result.source[0].clause_id == row["clause_id"]
         right += contract_ok
         if result.quote == gold_text:
             exact += 1
-        if not (contract_ok and clause_ok and result.quote == gold_text):
+        if not is_correct_answer(row, gold_text, result):
             wrong_answers += 1
     return {
         "n": n,
@@ -677,6 +687,7 @@ def evaluate(
         legs=legs,
         recall=recall,
         gate_line=card.gate_line,
+        extra={"results": results, "texts": texts, "rows": rows},
     )
 
 
@@ -710,6 +721,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="run.py",
         description=(
             "The clause-quote gate, dry run only (a fake model, synthetic data, no network).\n"
+            "--stage all runs the five stages over one corpus and prints one scorecard.\n"
             "Exit codes: 0 plumbing gate passed, 1 gate failed, 2 cannot run.\n"
             "exit 0 means the plumbing gate passed with a fake model and nothing else."
         ),
@@ -717,7 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--stage",
-        choices=["clause_quote", "classify", "extract", "fields_compare", "computation"],
+        choices=[*STAGES, "all"],
         required=True,
     )
     parser.add_argument("--dry-run", action="store_true", dest="dry_run")
@@ -920,7 +932,7 @@ def _run_stage(
             raise CannotRun(f"cannot run: generator failed (exit {code})")
         gold_dir = out_dir / "gold"
         db = None
-        if stage in ("extract", "fields_compare", "computation"):
+        if stage != "classify":
             db = work / "da.sqlite"
             code = ingest(out_dir / "corpus", db)
             if code != 0:
@@ -996,6 +1008,678 @@ def _run_stage(
     )
 
 
+# --- row records, stage results and the registry (`--stage all`) ---------------------------------
+
+STAGE_ORDER = ("clause_quote", "classify", "extract", "fields_compare", "computation")
+SHAPE_OF = {
+    "clause_quote": "clause",
+    "classify": "ingest",
+    "extract": "ingest",
+    "fields_compare": "fields",
+    "computation": "computation",
+}
+QUESTION_SHAPES = tuple(name for name in STAGE_ORDER if SHAPE_OF[name] != "ingest")
+E2E_POOL = "honest rows of " + ", ".join(QUESTION_SHAPES)
+NO_BASELINE = "not applicable: no baseline arm is built for this shape"
+DERIVED_GATE = "derived: the stage gates above"
+
+
+@dataclass(frozen=True)
+class RowRecord:
+    """One graded row. Unlabelled data: `label_rows` applies the label, a runner cannot."""
+
+    stage: str
+    leg: str
+    index: int
+    pool: str
+    outcome: str
+    reason: str | None
+    correct: bool
+    facts: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class StageResult:
+    """What a stage runner hands back: a verdict from `unmet`, its rows and its section."""
+
+    stage: str
+    exit_code: int
+    message: str | None
+    section: Any
+    unmet: list[str]
+    rows: list[RowRecord]
+    declared_pool: dict[str, int]
+
+
+@dataclass
+class StageContext:
+    """The one set of inputs every stage runner receives."""
+
+    db: Path
+    gold_dir: Path
+    cfg: Any
+    gates: Mapping[str, Mapping[str, Any]]
+    gate_paths: Mapping[str, Path]
+    docs: Sequence[Mapping[str, Any]]
+    clause_rows: Sequence[Mapping[str, Any]]
+    scripts: Mapping[str, Script] | None
+    stage_fns: Mapping[str, Any]
+    tmp_root: Path | None
+    prebuilt: bool
+    _handles: dict[str, ScopedStores] = field(default_factory=dict)
+
+    def handles_for(self, companies: Sequence[str]) -> dict[str, ScopedStores]:
+        for company in sorted(set(companies)):
+            if company not in self._handles:
+                self._handles[company] = open_scoped_stores(self.db, CompanyScope(company=company))
+        return {company: self._handles[company] for company in sorted(set(companies))}
+
+
+class BadStageResult(Exception):  # noqa: N818 — reads as the state, like the gateway errors
+    """A runner returned something that is not a consistent `StageResult`."""
+
+
+def label_rows(rows: Sequence[RowRecord]) -> list[tuple[RowRecord, str | None]]:
+    """The label of every row, by code. A row the rules cannot label raises `UnlabelledMiss`."""
+    return [
+        (
+            row,
+            failure_labels.failure_label(
+                row.pool, row.outcome, row.reason, {**row.facts, "correct": row.correct}
+            ),
+        )
+        for row in rows
+    ]
+
+
+def clause_row_facts(
+    handle: ScopedStores, row: Mapping[str, Any], counterparty: str | None, k: int = 5
+) -> dict[str, Any]:
+    """Retrieval facts for one answerable clause row, from the same public calls the graph makes."""
+    ids = {chunk.clause_id for chunk in handle.get_contract_chunks(row["contract_id"])}
+    top: bool | None = None
+    if counterparty is not None:
+        found = run_tool(
+            "search_text", {"query": row["question"], "k": k}, handle, counterparty=counterparty
+        )
+        top = any(chunk.clause_id == row["clause_id"] for chunk in (found.data or []))
+    return {
+        "counterparty": counterparty,
+        "gold_in_store": row["clause_id"] in ids,
+        "gold_in_top_k": top,
+    }
+
+
+def _counterparty(handle: ScopedStores, question: str) -> str | None:
+    try:
+        return resolve(question, handle.counterparties()).entity
+    except EntityUnresolved:
+        return None
+
+
+def _clause_records(
+    rows: Sequence[Mapping[str, Any]],
+    handles: Mapping[str, ScopedStores],
+    results: Mapping[str, Mapping[int, QueryResult]],
+    texts: Mapping[int, str],
+) -> list[RowRecord]:
+    out: list[RowRecord] = []
+    for leg in ("honest", "adversarial"):
+        for index, result in sorted(results[f"graph_{leg}"].items()):
+            row = rows[index]
+            answerable = row["kind"] == "answerable"
+            if answerable:
+                correct = is_correct_answer(row, texts[index], result)
+            else:
+                correct = result.outcome == "abstained"
+            facts: dict[str, Any] = {"shape": "clause", "answerable": answerable}
+            if answerable:
+                handle = handles[row["company"]]
+                facts.update(clause_row_facts(handle, row, _counterparty(handle, row["question"])))
+            out.append(
+                RowRecord(
+                    stage="clause_quote",
+                    leg=leg,
+                    index=index,
+                    pool="answerable" if answerable else "no_answer",
+                    outcome=result.outcome,
+                    reason=result.reason,
+                    correct=correct,
+                    facts=facts,
+                )
+            )
+    return out
+
+
+def _gate_name(path: Path) -> str:
+    return f"gates/{Path(path).name}"
+
+
+def _stage_line(stage: str, unmet: Sequence[str], model: str) -> str:
+    verdict = "PASS" if not unmet else "FAIL; unmet: " + ", ".join(unmet)
+    return f"gate: {verdict} (model: {model})"
+
+
+def _tally_line(records: Sequence[RowRecord]) -> str:
+    counts = Counter(r.outcome for r in records)
+    return _histogram(
+        "outcomes", {k: counts.get(k, 0) for k in ("answered", "abstained", "refused")}
+    )
+
+
+def _with_gate(metrics: Sequence[Any], gate: str) -> tuple[Any, ...]:
+    return tuple(replace(m, gate=gate) for m in metrics)
+
+
+def _result(
+    stage: str,
+    unmet: list[str],
+    section: Any,
+    rows: list[RowRecord],
+    declared: dict[str, int],
+) -> StageResult:
+    return StageResult(stage, 0 if not unmet else 1, None, section, unmet, rows, declared)
+
+
+def _cannot(stage: str, message: str) -> StageResult:
+    text = message.removeprefix("cannot run: ")
+    return StageResult(stage, 2, text, None, [], [], {})
+
+
+def _stage_metric_objects(
+    stage: str, tuples: Sequence[Any], pool_total: int, source: str, gate: str
+) -> tuple[Any, ...]:
+    out = []
+    for name, value, num, den, bar in tuples:
+        out.append(
+            scorecard.Metric(
+                name=name,
+                value=value,
+                reason=None,
+                numerator=num,
+                denominator=den,
+                pool=f"{stage} rows",
+                size=den if den is not None else pool_total,
+                source=source,
+                bar=bar or None,
+                gate=gate,
+            )
+        )
+    return tuple(out)
+
+
+def _guarded(
+    stage: str, body: Callable[[StageContext], StageResult]
+) -> Callable[[StageContext], StageResult]:
+    """Map a stage's named refusals to a `cannot run` result; anything else propagates."""
+
+    def runner(ctx: StageContext) -> StageResult:
+        extract_stage = _load_sibling("da_evals_extract_stage", "extract_stage.py")
+        fields_stage = _load_sibling("da_evals_fields_stage", "fields_stage.py")
+        computation = _load_sibling("da_evals_computation", "computation.py")
+        try:
+            return body(ctx)
+        except (
+            extract_stage.StageCannotRun,
+            fields_stage.StageCannotRun,
+            computation.StageCannotRun,
+            CannotRun,
+        ) as refusal:
+            return _cannot(stage, str(refusal))
+        except (computation.NoReply, NoReply) as gap:
+            return _cannot(stage, f"script gave no reply for row {gap.args[0] if gap.args else ''}")
+
+    return runner
+
+
+def _build_clause(ctx: StageContext) -> StageResult:
+    gate = ctx.gates["clause_quote"]
+    companies = [row["company"] for row in ctx.clause_rows]
+    handles = ctx.handles_for(companies)
+    outcome = evaluate(ctx.clause_rows, ctx.docs, handles, gate, ctx.cfg, ctx.scripts)
+    records = _clause_records(
+        ctx.clause_rows, handles, outcome.extra["results"], outcome.extra["texts"]
+    )
+    card = outcome.card
+    name = _gate_name(ctx.gate_paths["clause_quote"])
+    graph = card.sections[:3]
+    metrics = tuple(m for section in graph for m in section.metrics)
+    lines = [_stage_line("clause_quote", outcome.unmet, "fake, scripted replies")]
+    lines.append(_tally_line([r for r in records if r.leg == "honest"]))
+    for section in graph:
+        lines.extend(f"[{section.title}] {line}" for line in section.lines)
+    section = scorecard.Section(
+        title="stage: clause_quote", metrics=_with_gate(metrics, name), lines=tuple(lines)
+    )
+    declared = {
+        "honest": gate["pool_answerable"] + gate["pool_no_clause"],
+        "adversarial": gate["pool_no_clause"],
+    }
+    result = _result("clause_quote", list(outcome.unmet), section, records, declared)
+    result.baseline = outcome  # type: ignore[attr-defined]
+    return result
+
+
+def _ingest_records(stage: str, rows: Sequence[Mapping[str, Any]]) -> list[RowRecord]:
+    return [
+        RowRecord(
+            stage=stage,
+            leg="honest",
+            index=item["index"],
+            pool="ingest",
+            outcome="answered",
+            reason=None,
+            correct=item["correct"],
+            facts={"shape": "ingest", "answerable": True, "kind": item["kind"]},
+        )
+        for item in rows
+    ]
+
+
+def _query_records(stage: str, shape: str, rows: Sequence[Mapping[str, Any]]) -> list[RowRecord]:
+    return [
+        RowRecord(
+            stage=stage,
+            leg="honest",
+            index=item["index"],
+            pool="answerable" if item["kind"] == "answerable" else "no_answer",
+            outcome=item["outcome"],
+            reason=item["reason"],
+            correct=item["correct"],
+            facts={"shape": shape, "answerable": item["kind"] == "answerable"},
+        )
+        for item in rows
+    ]
+
+
+def _plain_stage(
+    ctx: StageContext,
+    stage: str,
+    outcome: Any,
+    records: list[RowRecord],
+    model: str,
+    pool_total: int,
+) -> StageResult:
+    gate = ctx.gates[stage]
+    name = _gate_name(ctx.gate_paths[stage])
+    metrics = _stage_metric_objects(
+        stage, outcome.metrics, pool_total, str(gate.get("source", name)), name
+    )
+    lines = [_stage_line(stage, outcome.unmet, model)]
+    if SHAPE_OF[stage] != "ingest":
+        lines.append(_tally_line(records))
+    lines.extend(outcome.lines)
+    section = scorecard.Section(title=f"stage: {stage}", metrics=metrics, lines=tuple(lines))
+    return _result(stage, list(outcome.unmet), section, records, {"honest": len(records)})
+
+
+def _build_classify(ctx: StageContext) -> StageResult:
+    stages = _load_sibling("da_evals_extract_stage", "extract_stage.py")
+    outcome = stages.run_classify_stage(
+        ctx.docs,
+        Path(ctx.gold_dir).parent,
+        ctx.gates["classify"],
+        classify_fn=ctx.stage_fns.get("classify_fn"),
+        gateway=ctx.stage_fns.get("gateway"),
+    )
+    records = _ingest_records("classify", outcome.figures["rows"])
+    return _plain_stage(ctx, "classify", outcome, records, "none", len(records))
+
+
+def _build_extract(ctx: StageContext) -> StageResult:
+    stages = _load_sibling("da_evals_extract_stage", "extract_stage.py")
+    handles = ctx.handles_for([d["company"] for d in ctx.docs])
+    outcome = stages.run_extract_stage(
+        ctx.docs,
+        Path(ctx.gold_dir).parent,
+        ctx.gates["extract"],
+        handles,
+        extract_fn=ctx.stage_fns.get("extract_fn"),
+    )
+    records = _ingest_records("extract", outcome.figures["rows"])
+    return _plain_stage(ctx, "extract", outcome, records, "none", len(records))
+
+
+def _build_fields(ctx: StageContext) -> StageResult:
+    fields_stage = _load_sibling("da_evals_fields_stage", "fields_stage.py")
+    handles = ctx.handles_for([d["company"] for d in ctx.docs])
+    outcome = fields_stage.run_fields_stage(
+        ctx.docs,
+        ctx.gates["fields_compare"],
+        ctx.stage_fns.get("stores_for") or handles.__getitem__,
+        refs_for=ctx.stage_fns.get("refs_for"),
+    )
+    records = _query_records("fields_compare", "fields", outcome.figures["rows"])
+    return _plain_stage(
+        ctx, "fields_compare", outcome, records, "fake, scripted replies", len(records)
+    )
+
+
+def _build_computation(ctx: StageContext) -> StageResult:
+    computation = _load_sibling("da_evals_computation", "computation.py")
+    gate = ctx.gates["computation"]
+    report_text: str | None = None
+    if not ctx.prebuilt:
+        try:
+            report_text = (Path(ctx.db).parent / pipeline.REPORT_NAME).read_text("utf-8")
+        except (OSError, ValueError) as error:
+            raise CannotRun("cannot run: ingest report unreadable") from error
+    db = ctx.db
+    outcome = computation.run_stage(
+        gate,
+        gate["rows"],
+        ctx.docs,
+        stores_for=ctx.stage_fns.get("stores_for")
+        or (lambda company: open_scoped_stores(db, CompanyScope(company=company))),
+        expected_path=Path(ctx.gate_paths["computation"]).parent / computation.EXPECTED_FILE,
+        report_text=report_text,
+        scripts=None,
+        tmp_root=ctx.tmp_root,
+    )
+    records = _query_records("computation", "computation", outcome.figures["rows"])
+    return _plain_stage(
+        ctx, "computation", outcome, records, "fake, scripted replies", len(records)
+    )
+
+
+STAGES: dict[str, Callable[[StageContext], StageResult]] = {
+    "clause_quote": _guarded("clause_quote", _build_clause),
+    "classify": _guarded("classify", _build_classify),
+    "extract": _guarded("extract", _build_extract),
+    "fields_compare": _guarded("fields_compare", _build_fields),
+    "computation": _guarded("computation", _build_computation),
+}
+
+
+def _check_result(stage: str, result: Any) -> str | None:
+    """The reason a runner's return value cannot be used, or None. The verdict is `unmet`'s."""
+    if not isinstance(result, StageResult) or result.stage != stage:
+        raise BadStageResult(stage)
+    if (
+        not isinstance(result.unmet, list)
+        or not isinstance(result.rows, list)
+        or not isinstance(result.declared_pool, dict)
+    ):
+        raise BadStageResult(stage)
+    pair = (result.exit_code, bool(result.unmet))
+    if result.exit_code == 2:
+        if not (isinstance(result.message, str) and result.message.strip()):
+            raise BadStageResult(stage)
+        return None
+    if pair not in ((0, False), (1, True)) or isinstance(result.exit_code, bool):
+        raise BadStageResult(stage)
+    if not all(isinstance(row, RowRecord) for row in result.rows):
+        raise BadStageResult(stage)
+    counts = Counter(row.leg for row in result.rows)
+    if set(counts) - set(result.declared_pool):
+        return "row count mismatch"
+    for leg, declared in result.declared_pool.items():
+        if counts.get(leg, 0) != declared:
+            return "row count mismatch"
+    return None
+
+
+def _text_answers_line(status: str, answered: int, rows: int | None) -> str:
+    if status == "present":
+        return (
+            f"{scorecard.TEXT_ANSWERS_PREFIX}agreement set found (n={rows}) "
+            "but no judge is built in this slice"
+        )
+    what = "no labelled agreement set exists" if status == "absent" else f"agreement set {status}"
+    return (
+        f"{scorecard.TEXT_ANSWERS_PREFIX}{what} (looked at evals/agreement/labelled_answers.json); "
+        f"no judge is built; n={answered} answers carry text; "
+        "code-graded parts: quote exact, source ids, figures"
+    )
+
+
+def _assemble_all(
+    results: Mapping[str, StageResult],
+    labelled: Sequence[tuple[RowRecord, str | None]],
+    agreement_path: Path,
+) -> tuple[Any, list[str]]:
+    unmet = [f"{name}.{item}" for name in STAGE_ORDER for item in results[name].unmet]
+    pool = [r for name in QUESTION_SHAPES for r in results[name].rows if r.leg == "honest"]
+    honest_misses = [r for r in pool if not r.correct]
+    if honest_misses:
+        unmet.append("e2e.honest_misses")
+    correct = len(pool) - len(honest_misses)
+    answerable = [r for r in pool if r.pool == "answerable"]
+    no_answer = [r for r in pool if r.pool == "no_answer"]
+    e2e_metrics = (
+        scorecard.Metric(
+            name=scorecard.E2E_METRIC,
+            value=ratio(correct, len(pool)),
+            reason=None if pool else "not computable: empty pool",
+            numerator=correct,
+            denominator=len(pool),
+            pool=E2E_POOL,
+            size=len(pool),
+            source="stage rows",
+            gate=DERIVED_GATE,
+        ),
+        _count_metric(
+            "end_to_end_wrong_abstentions",
+            sum(1 for r in answerable if r.outcome == "abstained"),
+            len(answerable),
+            E2E_POOL,
+        ),
+        _count_metric(
+            "end_to_end_correct_abstentions",
+            sum(1 for r in no_answer if r.outcome == "abstained" and r.correct),
+            len(no_answer),
+            E2E_POOL,
+        ),
+        _count_metric(
+            "end_to_end_refused",
+            sum(1 for r in pool if r.outcome == "refused"),
+            len(pool),
+            E2E_POOL,
+        ),
+    )
+    e2e_metrics = tuple(replace(m, source="stage rows", gate=DERIVED_GATE) for m in e2e_metrics)
+    shape_lines = []
+    for name in QUESTION_SHAPES:
+        mine = [r for r in results[name].rows if r.leg == "honest"]
+        right = sum(1 for r in mine if r.correct)
+        tag = ""
+        if name == "computation":
+            tag = (
+                " [tool-level harness, scripted replies "
+                f"(graph routing proven by cases 57-68, not by the {len(mine)} rows)]"
+            )
+        shape_lines.append(
+            f"{scorecard.E2E_METRIC} {name}: {right}/{len(mine)}{tag}; {scorecard.E2E_NOTE}"
+        )
+    sections: list[Any] = [results[name].section for name in STAGE_ORDER]
+    outcome = results["clause_quote"].baseline  # type: ignore[attr-defined]
+    legs = outcome.legs
+    base_ans = legs["baseline_honest"]["answerable"]
+    graph_ans = legs["graph_honest"]["answerable"]
+    base_abs = legs["baseline_adversarial"]["no_clause"]
+    graph_abs = legs["graph_adversarial"]["no_clause"]
+    clause_source = CLAUSE_PATH
+    baseline_metrics = (
+        _rate_metric(
+            "graph_right_contract", graph_ans["right_contract"], graph_ans["n"], "answerable"
+        ),
+        _rate_metric(
+            "baseline_right_contract", base_ans["right_contract"], base_ans["n"], "answerable"
+        ),
+        _count_metric(
+            "graph_answered_on_absent", graph_abs["answered_on_absent"], graph_abs["n"], "no_clause"
+        ),
+        _count_metric(
+            "baseline_answered_on_absent",
+            base_abs["answered_on_absent"],
+            base_abs["n"],
+            "no_clause",
+        ),
+    )
+    baseline_metrics = tuple(
+        replace(m, gate="none (comparison only)", source=clause_source) for m in baseline_metrics
+    )
+    sections.append(
+        scorecard.Section(
+            title="baseline",
+            metrics=baseline_metrics,
+            lines=tuple(f"{name}: {NO_BASELINE}" for name in QUESTION_SHAPES[1:]),
+        )
+    )
+    sections.append(
+        scorecard.Section(title="end-to-end", metrics=e2e_metrics, lines=tuple(shape_lines))
+    )
+    misses = [(r, label) for r, label in labelled if label is not None]
+    miss_lines = [
+        f"miss {r.stage} {r.leg} row {r.index}: {label} ({r.outcome}/{r.reason or '-'})"
+        for r, label in misses
+    ]
+    histogram = Counter(label for _, label in misses)
+    hist_lines = [f"label {label}: {histogram[label]}" for label in sorted(histogram)]
+    sections.append(
+        scorecard.Section(title="failures", metrics=(), lines=tuple(miss_lines + hist_lines))
+    )
+    status = agreement.agreement_status(agreement_path)
+    n_rows = agreement.agreement_rows(agreement_path) if status == "present" else None
+    answered = sum(
+        1 for name in QUESTION_SHAPES for r in results[name].rows if r.outcome == "answered"
+    )
+    sections.append(
+        scorecard.Section(
+            title="text answers",
+            metrics=(),
+            lines=(_text_answers_line(status, answered, n_rows),),
+        )
+    )
+    verdict = "PASS" if not unmet else "FAIL"
+    gate_line = scorecard.GATE_PREFIX + f"{verdict} — " + scorecard.GATE_SUFFIX
+    if unmet:
+        gate_line += "; unmet: " + ", ".join(unmet)
+    gate_line += scorecard.ALL_GATE_SUFFIX
+    card = scorecard.Scorecard(
+        banner=scorecard.BANNER,
+        seed=0,
+        gateway="fake",
+        stage="all",
+        gate_line=gate_line,
+        design_bar=scorecard.DESIGN_BAR_PARTIAL,
+        sections=tuple(sections),
+        plumbing_label=scorecard.PLUMBING_LABEL,
+        delta=outcome.card.delta,
+    )
+    return card, unmet
+
+
+def _run_all(
+    args: argparse.Namespace,
+    workdirs: list[Path],
+    scripts: Mapping[str, Script] | None,
+    prebuilt: tuple[Path, Path] | None,
+    generator: Callable[[Path], int],
+    ingest: Callable[[Path, Path], int],
+    gate_path: Path,
+    stage_gate_paths: Mapping[str, Path] | None,
+    stage_fns: Mapping[str, Any],
+    tmp_root: Path | None,
+    stages: Mapping[str, Any] | None,
+    agreement_path: Path,
+) -> RunOutcome:
+    if not args.dry_run:
+        raise CannotRun("live mode is not built")
+    if args.seed != 0:
+        raise CannotRun("cannot run: seed must be 0")
+    try:
+        cfg = load_config()
+    except BudgetUnreadable as error:
+        raise CannotRun("cannot run: budget unreadable") from error
+    cap = cfg.live_cap_usd
+    if isinstance(cap, bool) or not isinstance(cap, int | float) or cap != 0:
+        raise CannotRun("cannot run: live_cap_usd is not 0")
+    paths: dict[str, Path] = {
+        name: (stage_gate_paths or {}).get(name, STAGE_GATES[name]) for name in STAGE_GATES
+    }
+    paths["clause_quote"] = gate_path
+    gates: dict[str, dict[str, Any]] = {}
+    unreadable: list[str] = []
+    for name in STAGE_ORDER:
+        try:
+            gates[name] = (
+                load_gate(paths[name]) if name == "clause_quote" else _load_stage(name, paths[name])
+            )
+        except (GateUnreadable, stage_gate.GateUnreadable):
+            unreadable.append(f"cannot run: stage {name}: gate unreadable")
+    if unreadable:
+        raise CannotRun("\n".join(unreadable))
+    if prebuilt is not None:
+        db, gold_dir = prebuilt
+        out_dir: Path | None = None
+    else:
+        work = Path(tempfile.mkdtemp(prefix="da-all-", dir=tmp_root))
+        workdirs.append(work)
+        out_dir = work / "c"
+        code = generator(out_dir)
+        if code != 0:
+            raise CannotRun(f"cannot run: generator failed (exit {code})")
+        gold_dir = out_dir / "gold"
+        db = work / "da.sqlite"
+    clause_rows, docs = load_rows(gold_dir, gates["clause_quote"])
+    for name in STAGE_ORDER[1:]:
+        stage_gate.load_documents(gold_dir, gates[name])
+        _check_pools(name, gates[name], docs)
+    if out_dir is not None:
+        code = ingest(out_dir / "corpus", db)
+        if code != 0:
+            raise CannotRun(f"cannot run: ingest failed (exit {code})")
+    ctx = StageContext(
+        db=db,
+        gold_dir=gold_dir,
+        cfg=cfg,
+        gates=gates,
+        gate_paths=paths,
+        docs=docs,
+        clause_rows=clause_rows,
+        scripts=scripts,
+        stage_fns=stage_fns,
+        tmp_root=tmp_root,
+        prebuilt=prebuilt is not None,
+    )
+    results: dict[str, StageResult] = {}
+    cannot: list[str] = []
+    for name in STAGE_ORDER:
+        runner = stages[name] if stages is not None and name in stages else STAGES[name]
+        if runner is None:
+            cannot.append(f"cannot run: stage {name} not built")
+            continue
+        try:
+            result = runner(ctx)
+            problem = _check_result(name, result)
+        except BadStageResult:
+            cannot.append(f"cannot run: stage {name}: internal error: BadStageResult")
+            continue
+        except Exception as error:  # noqa: BLE001 — a runner that raises is exit 2, by type name
+            cannot.append(f"cannot run: stage {name}: internal error: {type(error).__name__}")
+            continue
+        if result.exit_code == 2:
+            cannot.append(f"cannot run: stage {name}: {result.message}")
+        elif problem is not None:
+            cannot.append(f"cannot run: stage {name}: {problem}")
+        else:
+            results[name] = result
+    if cannot:
+        raise CannotRun("\n".join(cannot))
+    labelled = label_rows([row for name in STAGE_ORDER for row in results[name].rows])
+    card, unmet = _assemble_all(results, labelled, agreement_path)
+    return RunOutcome(
+        exit_code=0 if not unmet else 1,
+        card=card,
+        unmet=unmet,
+        legs={},
+        recall={},
+        gate_line=card.gate_line,
+        extra={"results": results, "labelled": labelled},
+    )
+
+
 _NOT_INSTALLED: Any = object()
 
 
@@ -1029,6 +1713,8 @@ def main(
     stage_gate_paths: Mapping[str, Path] | None = None,
     stage_fns: Mapping[str, Any] | None = None,
     tmp_root: Path | None = None,
+    stages: Mapping[str, Any] | None = None,
+    agreement_path: Path = agreement.AGREEMENT_FILE,
 ) -> int:
     """Run the dry-run gate. Scripts, prebuilt, the two callables, gate_path, stage_gate_paths
     and stage_fns (`classify_fn`, `gateway`, `extract_fn`, `stores_for`, `refs_for`) are test seams.
@@ -1043,7 +1729,28 @@ def main(
     workdirs: list[Path] = []
     previous_handler = _install_sigterm()
     try:
-        if args.stage == "clause_quote":
+        if args.stage == "all":
+            outcome = _run_all(
+                args,
+                workdirs,
+                scripts,
+                prebuilt,
+                generator,
+                ingest,
+                gate_path,
+                stage_gate_paths,
+                stage_fns or {},
+                tmp_root,
+                stages,
+                agreement_path,
+            )
+            scorecard.write_all(
+                outcome.card,
+                out,
+                stage_order=STAGE_ORDER,
+                labels=failure_labels.LABELS,
+            )
+        elif args.stage == "clause_quote":
             outcome = _run(
                 args, workdirs, scripts, prebuilt, generator, ingest, gate_path, tmp_root
             )
@@ -1088,7 +1795,7 @@ def main(
     except SessionRefused as refusal:
         print(f"cannot run: session refused: {refusal}", file=sys.stderr)
         return 2
-    except (scorecard.ScorecardRefused, stage_gate.CardRefused):
+    except (scorecard.ScorecardRefused, stage_gate.CardRefused, failure_labels.UnlabelledMiss):
         print("cannot run: scorecard refused", file=sys.stderr)
         return 2
     except Exception as error:  # noqa: BLE001 — the outermost net: a crash is exit 2, never 1

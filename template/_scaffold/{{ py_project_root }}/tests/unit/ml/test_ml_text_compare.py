@@ -196,3 +196,28 @@ def test_unequal_train_rows_raise():
     s["models"]["tfidf"]["n_train"] = 400
     with pytest.raises(ValueError, match="same number"):
         validate_summary(s)
+
+
+def _with_neural(**over):
+    s = _good()
+    rec = {**s["models"]["tfidf"], "stopped_by_budget": False,
+           "seed_spread": {"n": 3, "mean": 0.7, "min": 0.65, "max": 0.75}}
+    rec.update(over)
+    s["models"]["neural_bag"] = rec
+    return s
+
+
+def test_neural_record_with_seed_spread_passes():
+    validate_summary(_with_neural())
+
+
+def test_neural_record_missing_seed_spread_raises():
+    s = _with_neural()
+    del s["models"]["neural_bag"]["seed_spread"]
+    with pytest.raises(ValueError, match="seed_spread"):
+        validate_summary(s)
+
+
+def test_neural_seed_spread_out_of_order_raises():
+    with pytest.raises(ValueError, match="min <= mean <= max"):
+        validate_summary(_with_neural(seed_spread={"n": 3, "mean": 0.9, "min": 0.65, "max": 0.75}))

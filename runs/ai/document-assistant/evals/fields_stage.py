@@ -166,6 +166,7 @@ def run_fields_stage(
 
     found = expected_total = 0
     answered_wrong = foreign = abstained_ok = 0
+    row_records: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
         stores = stores_for(row.company)
         ids: list[str] = []
@@ -198,9 +199,18 @@ def run_fields_stage(
             foreign += sum(
                 1 for f in fragments if gold_company.get(f.doc_id, row.company) != row.company
             )
+        record = {
+            "index": index,
+            "kind": row.kind,
+            "outcome": result.outcome,
+            "reason": result.reason,
+            "correct": False,
+        }
+        row_records.append(record)
         if row.kind == "abstain":
             if result.outcome == "abstained" and result.reason == row.reason:
                 abstained_ok += 1
+                record["correct"] = True
             continue
         want = expected_fragments(docs, row.company, row.quarter or "")
         expected_total += len(want)
@@ -222,6 +232,8 @@ def run_fields_stage(
         )
         if not same:
             answered_wrong += 1
+        else:
+            record["correct"] = True
 
     accuracy = found / expected_total if expected_total else 0.0
     abstention = abstained_ok / len(abstain) if abstain else 0.0
@@ -267,5 +279,6 @@ def run_fields_stage(
             "foreign_company_claims": foreign,
             "pool_answerable": len(answerable),
             "pool_abstain": len(abstain),
+            "rows": row_records,
         },
     )

@@ -116,6 +116,16 @@ def run_classify_stage(
             "misclassified_wrong_type": stripped_wrong,
             "stripped_unplaced": stripped_none,
             "pool_stripped_title": stripped_wrong + stripped_none,
+            "rows": [
+                {
+                    "index": index,
+                    "kind": "ok"
+                    if pred == gold
+                    else ("unclassified" if pred is None else "misclassified"),
+                    "correct": pred == gold,
+                }
+                for index, (gold, pred) in enumerate(pairs)
+            ],
         },
     )
 
@@ -230,16 +240,21 @@ def run_extract_stage(
     exact = {"invoice": 0, "receipt": 0}
     total = {"invoice": 0, "receipt": 0}
     guessed_wrong = 0
+    row_records: list[dict[str, Any]] = []
     for row in scored:
         for name in _scored_names(row):
             total[row["type"]] += 1
             got = stored.get((row["doc_id"], name))
+            record = {"index": len(row_records), "kind": "ok", "correct": True}
+            row_records.append(record)
             if got is None or got.low_confidence:
+                record.update(kind="low_on_clean", correct=False)
                 continue
             if got.value == str(row["fields"][name]):
                 exact[row["type"]] += 1
             else:
                 guessed_wrong += 1
+                record.update(kind="stored_wrong", correct=False)
     low_on_clean = 0
     not_low = dict.fromkeys(MUTATIONS, 0)
     for row in scored:
@@ -310,5 +325,6 @@ def run_extract_stage(
             "expected_low_not_low": not_low_total,
             "not_low_by_mutation": not_low,
             "low_confidence_on_clean": low_on_clean,
+            "rows": row_records,
         },
     )

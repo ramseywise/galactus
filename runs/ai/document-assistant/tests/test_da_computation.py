@@ -1279,19 +1279,11 @@ def test_case51_stage_choice(corpus_seed0: Path, ingested_seed0: Any, capsys: An
 
 
 def test_case52_one_stage_list_in_run_py() -> None:
-    """Departure: the plan's `STAGES` registry does not exist in slice 2's `run.py`; the
-    equivalent pinned here is one `--stage` choices literal plus `STAGE_GATES` (one dict)."""
+    """Slice 4 supersedes the slice 2 pin: one `STAGES` registry feeds the `--stage` choices
+    (plus `all`); `STAGE_GATES` keeps the four gated stages."""
     r = rn()
-    tree = ast.parse((EVALS / "run.py").read_text("utf-8"))
-    literals = [
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.List)
-        and {e.value for e in n.elts if isinstance(e, ast.Constant)} >= {"clause_quote", "classify"}
-    ]
-    assert len(literals) == 1
-    choices = {e.value for e in literals[0].elts}  # type: ignore[attr-defined]
-    assert choices == {"clause_quote", *r.STAGE_GATES}
+    choices = {"clause_quote", *r.STAGE_GATES, "all"}
+    assert set(r.STAGES) == {"clause_quote", *r.STAGE_GATES}
     assert set(r.STAGE_GATES) == {"classify", "extract", "fields_compare", "computation"}
     assert set(r._STAGE_SPECS) == set(r.STAGE_GATES)
     action = next(a for a in r.build_parser()._actions if a.dest == "stage")

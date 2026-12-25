@@ -131,6 +131,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--latency-n", type=int, default=200)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument(
+        "--seeds",
+        type=int,
+        default=None,
+        help="seeds for the neural_bag and neural_gru rows only (default 3; 2 on tiny)",
+    )
+    ap.add_argument("--neural-epochs", type=int, default=None, help="default 8 (newsgroups) or 15 (tiny)")
+    ap.add_argument(
         "--probe", action="store_true", help="time 20 real steps, print the projection, exit"
     )
     ap.add_argument(
@@ -144,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
     tiny = args.source == "tiny"
     args.epochs = args.epochs or (15 if tiny else 3)
     args.batch_size = args.batch_size or (8 if tiny else 16)
+    args.seeds = args.seeds or (2 if tiny else 3)
+    args.neural_epochs = args.neural_epochs or (15 if tiny else 8)
+    args.neural_max_length = args.max_length
     deadline = Deadline(args.deadline_minutes)
     t_run = time.monotonic()
 
@@ -174,7 +184,10 @@ def main(argv: list[str] | None = None) -> int:
             "source": args.source,
             "seed": args.seed,
             "device": "cpu",
-            "interval_note": "one fine-tuning seed: the intervals cover test-sample noise only, not training variance",
+            "interval_note": (
+                "intervals cover test-sample noise only, not training variance; neural_bag and "
+                f"neural_gru add a seed_spread over {args.seeds} seeds; DistilBERT is one seed"
+            ),
             "hf_hub_offline": os.environ.get("HF_HUB_OFFLINE"),
             "deadline_minutes": args.deadline_minutes,
             "epochs": args.epochs,
@@ -211,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"probe: encoder unavailable ({status}: {reason})", file=sys.stderr)
             return 3
         src, _ = _model_source(args, raw)
+        cut = _neural_cut(args, tr_x, tr_y, val_fraction, deadline)
+        print("neural:", json.dumps(cut))
         spb = enc_mod.probe_step_seconds(
             tr_x,
             tr_y,
@@ -424,6 +439,10 @@ def main(argv: list[str] | None = None) -> int:
                 }
         write_summary(summary, args.out)
 
+    # ── phase 4b: from-scratch neural rows, several seeds (cheap models only) ────
+    _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_idx, val_fraction, deadline)
+    write_summary(summary, args.out)
+
     # ── phase 5: paired bootstrap, filling the intervals ─────────────────────────
     if preds and not deadline.expired():
         boot = paired_bootstrap(te_y_arr, preds, k, n_boot=args.n_boot, seed=args.seed)
@@ -449,14 +468,27 @@ def main(argv: list[str] | None = None) -> int:
                 else "no_detectable_difference"
             )
     summary["verdict"] = verdict
+    learn_ref = (models.get("encoder_float") or {}).get("learning") or (
+        models.get("neural_bag") or {}
+    ).get("learning")
+    if learn_ref:
+        summary["meta"]["majority_floor"] = {
+            "majority_f1": learn_ref["majority_f1"],
+            "floor": learn_ref["floor"],
+        }
     write_summary(summary, args.out)
 
     # ── phase 6: latency table ───────────────────────────────────────────────────
+    variants: dict[str, Any] = {}
     if enc_mod is not None and enc is not None and ef.get("status") == "ok":
         variants = {"float": enc}
         if q is not None:
             variants["int8"] = q
-        summary["latency"] = enc_mod.latency_table(
+    variants.update({f"neural_{a}": e for a, e in _NEURAL_FITTED.items() if e is not None})
+    if variants:
+        from ml.deep.text_encoder import latency_table
+
+        summary["latency"] = latency_table(
             variants, te_x, n=args.latency_n, warmup=10, deadline=deadline
         )
     else:
@@ -503,6 +535,169 @@ def main(argv: list[str] | None = None) -> int:
         verdict,
     )
     return 0
+
+
+_NEURAL_FITTED: dict[str, Any] = {"bag": None, "gru": None}
+NEURAL_ARCHS = ("bag", "gru")
+
+
+def _neural_kwargs(args: argparse.Namespace, val_fraction: float) -> dict[str, Any]:
+    tiny = args.source == "tiny"
+    return {
+        "max_length": args.neural_max_length,
+        "epochs": args.neural_epochs,
+        "batch_size": 8 if tiny else 32,
+        "lr": 1e-2 if tiny else 3e-3,
+        "patience": 99 if tiny else 2,
+        "val_fraction": val_fraction,
+    }
+
+
+def plan_neural_cut(
+    sec_per_epoch: float, epochs: int, max_length: int, seeds: int, remaining_s: float
+) -> dict[str, Any]:
+    """Cut epochs (floor 2), then max_length (halving, floor 16), until the GRU fits half the time left."""
+    budget = remaining_s * 0.5
+    e, m = epochs, max_length
+    proj = lambda: sec_per_epoch * (m / max_length) * e * seeds  # noqa: E731
+    while proj() > budget and e > 2:
+        e -= 1
+    while proj() > budget and m > 16:
+        m = max(16, m // 2)
+    return {
+        "sec_per_epoch": sec_per_epoch,
+        "projected_seconds": proj(),
+        "epochs": e,
+        "max_length": m,
+        "cut": (e, m) != (epochs, max_length),
+        "fits": proj() <= budget,
+    }
+
+
+def _neural_cut(args, tr_x, tr_y, val_fraction, deadline) -> dict[str, Any]:
+    """Time the GRU, apply any cut to `args`, and say so (`CUT: ...`)."""
+    from ml.deep.text_neural import probe_epoch_seconds
+
+    kw = _neural_kwargs(args, val_fraction)
+    kw.pop("epochs")
+    spe = probe_epoch_seconds(tr_x, tr_y, "gru", n_steps=20, random_state=args.seed, **kw)
+    plan = plan_neural_cut(
+        spe, args.neural_epochs, args.neural_max_length, args.seeds, deadline.remaining()
+    )
+    if plan["cut"]:
+        args.neural_epochs, args.neural_max_length = plan["epochs"], plan["max_length"]
+        print(f"CUT: neural epochs {plan['epochs']}, max_length {plan['max_length']}")
+    return plan
+
+
+def _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_idx, val_fraction, deadline):
+    """neural_bag and neural_gru: seed `args.seed` is the scored row, later seeds the spread."""
+    try:
+        from ml.deep.text_encoder import classify_fit
+        from ml.deep.text_neural import NeuralTextClassifier, assert_vocab_from_fit_only
+    except Exception as exc:  # noqa: BLE001 - recorded, not hidden
+        for arch in NEURAL_ARCHS:
+            summary["models"][f"neural_{arch}"] = {
+                "status": "error",
+                "macro_f1": None,
+                "reason": f"{type(exc).__name__}: {exc}",
+            }
+        return
+    models, k = summary["models"], summary["data"]["n_classes"]
+    if not deadline.expired():
+        try:
+            summary["meta"]["neural_cut"] = _neural_cut(args, tr_x, tr_y, val_fraction, deadline)
+        except Exception as exc:  # noqa: BLE001
+            summary["meta"]["neural_cut"] = {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
+    summary["meta"]["neural"] = {
+        "epochs": args.neural_epochs,
+        "max_length": args.neural_max_length,
+        "seeds": args.seeds,
+    }
+    for arch in NEURAL_ARCHS:
+        name = f"neural_{arch}"
+        if deadline.expired():
+            models[name] = {"status": "skipped", "macro_f1": None, "reason": "deadline"}
+            continue
+        per_seed: list[float] = []
+        try:
+            for j in range(args.seeds):
+                if j > 0 and deadline.expired():
+                    break
+                est = NeuralTextClassifier(
+                    arch=arch,
+                    max_seconds=min(args.max_seconds, deadline.remaining()),
+                    random_state=args.seed + j,
+                    **_neural_kwargs(args, val_fraction) | {"epochs": args.neural_epochs},
+                )
+                est.fit(tr_x, tr_y)
+                if j == 0:
+                    if not (
+                        np.array_equal(est.train_idx_, fit_idx)
+                        and np.array_equal(est.val_idx_, val_idx)
+                    ):
+                        raise RuntimeError(f"{name} and the baseline did not train on the same rows")
+                    assert_vocab_from_fit_only(
+                        est.vocab_,
+                        [tr_x[i] for i in est.train_idx_],
+                        [tr_x[i] for i in est.val_idx_] + list(te_x),
+                        min_count=est.min_count,
+                    )
+                st, why = classify_fit(est)
+                if st != "ok":
+                    if j == 0:
+                        models[name] = {
+                            "status": st,
+                            "macro_f1": None,
+                            "reason": why,
+                            "stopped_by_budget": bool(est.stopped_by_budget_),
+                        }
+                        break
+                    continue
+                p = est.predict_proba(te_x).argmax(axis=1)
+                per_seed.append(float(macro_f1(te_y_arr, p, k)))
+                if j == 0:
+                    learn = check_learning(te_y_arr, p, k, est.first_loss_, est.last_loss_)
+                    if not learn["passed"]:
+                        models[name] = {
+                            "status": "no_learning",
+                            "macro_f1": None,
+                            "reason": f"did not clear the learning check: {learn}",
+                            "stopped_by_budget": False,
+                        }
+                        break
+                    preds[name] = p
+                    _NEURAL_FITTED[arch] = est
+                    models[name] = _scored(
+                        p, te_y_arr, k, n_train=int(est.n_train_), n_test=len(te_x),
+                        fit_seconds=est.fit_seconds_,
+                    ) | {
+                        "stopped_by_budget": False,
+                        "learning": learn,
+                        "history": est.history_,
+                        "steps": est.steps_,
+                        "epochs_run": len(est.history_),
+                        "first_loss": est.first_loss_,
+                        "last_loss": est.last_loss_,
+                        "vocab_size": len(est.vocab_),
+                    }
+            if name in models and models[name]["status"] == "ok" and per_seed:
+                models[name]["seed_spread"] = {
+                    "n": len(per_seed),
+                    "mean": float(np.mean(per_seed)),
+                    "min": float(np.min(per_seed)),
+                    "max": float(np.max(per_seed)),
+                    "per_seed": per_seed,
+                }
+        except Exception as exc:  # noqa: BLE001
+            preds.pop(name, None)
+            _NEURAL_FITTED[arch] = None
+            models[name] = {
+                "status": "error",
+                "macro_f1": None,
+                "stopped_by_budget": False,
+                "reason": f"{type(exc).__name__}: {exc}",
+            }
 
 
 def _scored(

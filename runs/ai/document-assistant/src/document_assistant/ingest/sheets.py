@@ -157,8 +157,6 @@ def unread_sheets(report_text: str, company: str) -> dict[str, str]:
         if not mine(item):
             continue
         reason, path = item["reason"], item["path"]
-        if not item["detail"].startswith(UNREADABLE_PREFIX):
-            continue
         if reason == "unsupported" or (
             reason in ("unreadable", "invalid_name", "duplicate") and sheet(path)
         ):

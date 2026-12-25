@@ -476,6 +476,7 @@ def _score(
     answerable = [r for r in rows if r["kind"] == "answerable"]
     abstain = [r for r in rows if r["kind"] == "abstain"]
     exact = answered = wrong = abstained_ok = 0
+    correct_ids: set[str] = set()
     for row in answerable:
         outcome = outcomes[row["id"]]
         if not outcome.answered:
@@ -484,12 +485,25 @@ def _score(
         want = expected_fragment(row["calls"][0], expected[row["id"]])
         if outcome.fragments == (want,) and want in outcome.answer_text:
             exact += 1
+            correct_ids.add(row["id"])
         else:
             wrong += 1
     for row in abstain:
         outcome = outcomes[row["id"]]
         if not outcome.answered and outcome.reason == row["reason"]:
             abstained_ok += 1
+            correct_ids.add(row["id"])
+    row_records = [
+        {
+            "index": index,
+            "id": row["id"],
+            "kind": row["kind"],
+            "outcome": "answered" if outcomes[row["id"]].answered else "abstained",
+            "reason": None if outcomes[row["id"]].answered else outcomes[row["id"]].reason,
+            "correct": row["id"] in correct_ids,
+        }
+        for index, row in enumerate(rows)
+    ]
     n_ans, n_abs = len(answerable), len(abstain)
     exact_rate = exact / n_ans if n_ans else 0.0
     answer_rate = answered / n_ans if n_ans else 0.0
@@ -526,5 +540,6 @@ def _score(
                 rid: ("answered" if o.answered else o.reason) for rid, o in outcomes.items()
             },
             "outcome_rows": dict(outcomes),
+            "rows": row_records,
         },
     )
