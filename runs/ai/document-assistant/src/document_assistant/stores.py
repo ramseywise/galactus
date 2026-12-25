@@ -1,0 +1,553 @@
+"""The stores: a SQLite writer for ingest and a tenant-scoped read handle for everything else.
+
+Layer 5. Imports `records` only; nothing from `ingest`, which sits above it.
+
+Tenant scope (repo contract 3, `agent-safety.md` section 4): the company comes from a
+`CompanyScope`, never from a method argument. `ScopedStores` has six public methods, none of
+which takes a company, holds no connection, cursor or path a caller can reach by name, and
+reads only through a closure that adds `WHERE company = ?` to every fixed statement. Python
+cannot make a handle private: `Stores._for_scope`, `_scoped_stores` and `_make_runner` take the
+tenant as an argument, so the one barrier is a static scan of `src/` (a test), and the
+closure's cells stay readable to anyone who inspects `__closure__`. That limit is stated, not
+hidden.
+
+A store that cannot be read refuses (repo contract 6): a missing file, a file that is not
+SQLite, a wrong schema version, a missing table or a database without its completion marker
+raises `StoreUnreadable`; a scope that cannot be read raises `ScopeUnreadable`. Nothing is
+created or altered by a refusal.
+
+The embedder is a deterministic stand-in: hashed token counts, no model, no randomness. It is
+not claimed to rank a natural question well; slice 1b measures that.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import math
+import re
+import sqlite3
+import struct
+import unicodedata
+from collections import Counter
+from collections.abc import Callable, Collection, Sequence
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from document_assistant.records import CompanyScope
+
+__all__ = [
+    "DOC_TYPES",
+    "EMBED_DIM",
+    "MAX_K",
+    "SCHEMA_VERSION",
+    "STOPWORDS",
+    "STOPWORDS_EN",
+    "STOPWORDS_FR",
+    "STOPWORDS_LEGAL",
+    "Chunk",
+    "ScopeUnreadable",
+    "ScopedStores",
+    "StoreUnreadable",
+    "StoreWriter",
+    "Stores",
+    "check_store",
+    "chunk_embedding_text",
+    "cosine",
+    "decode_vector",
+    "embed",
+    "encode_vector",
+    "lexical_score",
+    "tokenise",
+]
+
+SCHEMA_VERSION: int = 1
+EMBED_DIM: int = 1024
+MAX_K: int = 50
+DOC_TYPES: tuple[str, ...] = (
+    "contract",
+    "invoice",
+    "receipt",
+    "workbook",
+    "other",
+    "unclassified",
+)
+
+_VECTOR_BYTES = EMBED_DIM * 2
+_COUNT_CAP = 65535
+_MARKER_KEY = "ingest_complete"
+
+STOPWORDS_EN: frozenset[str] = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "between",
+        "by",
+        "contract",
+        "did",
+        "do",
+        "does",
+        "each",
+        "for",
+        "from",
+        "if",
+        "in",
+        "is",
+        "it",
+        "its",
+        "may",
+        "no",
+        "not",
+        "of",
+        "on",
+        "or",
+        "per",
+        "say",
+        "says",
+        "shall",
+        "such",
+        "that",
+        "the",
+        "their",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "to",
+        "under",
+        "was",
+        "were",
+        "what",
+        "which",
+        "who",
+        "whom",
+        "will",
+        "with",
+        "about",
+    ]
+)
+STOPWORDS_FR: frozenset[str] = frozenset(
+    [
+        "a",
+        "au",
+        "aux",
+        "avec",
+        "ce",
+        "ces",
+        "cette",
+        "contrat",
+        "d",
+        "de",
+        "des",
+        "du",
+        "elle",
+        "en",
+        "est",
+        "et",
+        "il",
+        "l",
+        "la",
+        "le",
+        "les",
+        "ne",
+        "n",
+        "ou",
+        "par",
+        "pas",
+        "pour",
+        "prévoit",
+        "qu",
+        "que",
+        "qui",
+        "quoi",
+        "s",
+        "sa",
+        "se",
+        "ses",
+        "son",
+        "sont",
+        "sujet",
+        "sur",
+        "un",
+        "une",
+        "dans",
+        "à",
+        "être",
+    ]
+)
+STOPWORDS_LEGAL: frozenset[str] = frozenset(
+    ["ltd", "gmbh", "sas", "sarl", "sa", "srl", "bv", "ab", "ag", "sl"]
+)
+STOPWORDS: frozenset[str] = STOPWORDS_EN | STOPWORDS_FR | STOPWORDS_LEGAL
+
+SCHEMA = """
+CREATE TABLE documents (
+  company TEXT NOT NULL CHECK (length(trim(company)) > 0),
+  doc_id TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN
+    ('contract','invoice','receipt','workbook','other','unclassified')),
+  path TEXT NOT NULL,
+  raw_text TEXT NOT NULL,
+  counterparty TEXT,
+  unclassified_reason TEXT CHECK (unclassified_reason IS NULL OR unclassified_reason IN
+    ('live_calls_not_approved','budget_unreadable','reply_unusable')),
+  PRIMARY KEY (company, doc_id),
+  CHECK ((type = 'contract') = (counterparty IS NOT NULL)),
+  CHECK ((type = 'unclassified') = (unclassified_reason IS NOT NULL))
+);
+CREATE TABLE chunks (
+  company TEXT NOT NULL CHECK (length(trim(company)) > 0),
+  clause_id TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK (ordinal >= 1),
+  counterparty TEXT NOT NULL,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  vector BLOB NOT NULL CHECK (length(vector) = 2048),
+  PRIMARY KEY (company, clause_id),
+  UNIQUE (company, doc_id, ordinal),
+  FOREIGN KEY (company, doc_id) REFERENCES documents (company, doc_id)
+);
+CREATE TABLE meta (
+  key TEXT NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE INDEX idx_documents_company_type ON documents (company, type, doc_id);
+PRAGMA user_version = 1;
+"""
+
+_INSERT_DOCUMENT = (
+    "INSERT INTO documents (company, doc_id, type, path, raw_text, counterparty, "
+    "unclassified_reason) VALUES (?, ?, ?, ?, ?, ?, ?)"
+)
+_INSERT_CHUNK = (
+    "INSERT INTO chunks (company, clause_id, doc_id, ordinal, counterparty, title, text, vector) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+)
+_INSERT_MARKER = "INSERT INTO meta (key, value) VALUES ('ingest_complete', '1')"
+_SELECT_DOC_TYPE = "SELECT type FROM documents WHERE company = ? AND doc_id = ?"
+
+# The only SQL a read handle can run. Every statement that reads a company table filters by it.
+_STATEMENTS: dict[str, str] = {
+    "count_documents": "SELECT COUNT(*) FROM documents WHERE company = ?",
+    "count_chunks": "SELECT COUNT(*) FROM chunks WHERE company = ?",
+    "list_contracts": (
+        "SELECT doc_id FROM documents WHERE company = ? AND type = 'contract' ORDER BY doc_id"
+    ),
+    "counterparties": (
+        "SELECT DISTINCT counterparty FROM documents WHERE company = ? AND type = 'contract'"
+    ),
+    "contract_chunks": (
+        "SELECT clause_id, doc_id, company, counterparty, title, text, ordinal "
+        "FROM chunks WHERE company = ? AND doc_id = ? ORDER BY ordinal"
+    ),
+    "all_chunks": (
+        "SELECT clause_id, doc_id, company, counterparty, title, text, ordinal, vector "
+        "FROM chunks WHERE company = ? ORDER BY clause_id"
+    ),
+}
+
+
+class StoreUnreadable(Exception):  # noqa: N818 — reads as the state, like the gateway errors
+    """The db is missing, not SQLite, the wrong version, short a table, or has no marker."""
+
+
+class ScopeUnreadable(Exception):  # noqa: N818 — reads as the state, like the gateway errors
+    """The scope is missing, not a `CompanyScope`, or its company is blank."""
+
+
+class Chunk(BaseModel):
+    """One clause of one contract, as stored."""
+
+    model_config = ConfigDict(frozen=True)
+
+    clause_id: str
+    contract_id: str
+    company: str
+    counterparty: str
+    title: str
+    text: str
+    ordinal: int
+
+
+# --- text, embedding, similarity -------------------------------------------------------------
+
+
+def tokenise(text: str) -> list[str]:
+    """Letters and digit runs, NFC then casefolded; accents kept, order and repeats kept."""
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text).casefold())
+
+
+def embed(text: str) -> list[int]:
+    """Hashed token counts over `EMBED_DIM` buckets; each cell capped at 65535."""
+    counts: Counter[int] = Counter()
+    for token in tokenise(text):
+        digest = hashlib.sha256(token.encode("utf-8")).digest()
+        counts[int.from_bytes(digest[:8], "big") % EMBED_DIM] += 1
+    vector = [0] * EMBED_DIM
+    for index, count in counts.items():
+        vector[index] = min(count, _COUNT_CAP)
+    return vector
+
+
+def cosine(a: Sequence[int], b: Sequence[int]) -> float:
+    """Dot product over the two Euclidean norms; 0.0 when either norm is 0."""
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return sum(x * y for x, y in zip(a, b, strict=True)) / (norm_a * norm_b)
+
+
+def encode_vector(vector: Sequence[int]) -> bytes:
+    """Fixed width, little endian, unsigned 16-bit: 2048 bytes for 1024 cells."""
+    return struct.pack(f"<{EMBED_DIM}H", *vector)
+
+
+def decode_vector(blob: bytes) -> list[int]:
+    if len(blob) != _VECTOR_BYTES:
+        raise ValueError(f"a vector blob is {_VECTOR_BYTES} bytes, not {len(blob)}")
+    return list(struct.unpack(f"<{EMBED_DIM}H", blob))
+
+
+def chunk_embedding_text(counterparty: str, title: str, text: str) -> str:
+    """What a chunk is embedded and matched as. The contract id is not part of it."""
+    return f"{counterparty}\n{title}\n{text}"
+
+
+def lexical_score(query_tokens: Sequence[str], chunk_tokens: Collection[str]) -> int:
+    """Distinct non-stopword query tokens matched exactly, or as a prefix (5+ characters)."""
+    score = 0
+    for token in set(query_tokens) - STOPWORDS:
+        if token in chunk_tokens or (
+            len(token) >= 5 and any(c.startswith(token) for c in chunk_tokens)
+        ):
+            score += 1
+    return score
+
+
+# --- store checks ----------------------------------------------------------------------------
+
+
+def check_store(db_path: Path) -> None:
+    """Raise `StoreUnreadable` unless `db_path` is a complete version-1 store. Read-only."""
+    path = Path(db_path)
+    try:
+        with contextlib.closing(
+            sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version != SCHEMA_VERSION:
+                raise StoreUnreadable(f"{path}: schema version {version}, expected 1")
+            tables = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            missing = {"documents", "chunks", "meta"} - tables
+            if missing:
+                raise StoreUnreadable(f"{path}: missing table(s) {sorted(missing)}")
+            marker = conn.execute("SELECT value FROM meta WHERE key = ?", (_MARKER_KEY,)).fetchone()
+            if marker != ("1",):
+                raise StoreUnreadable(f"{path}: no completion marker; the ingest did not finish")
+    except sqlite3.Error as exc:
+        raise StoreUnreadable(f"{path}: not a readable store ({exc})") from exc
+
+
+# --- the writer ------------------------------------------------------------------------------
+
+
+class StoreWriter:
+    """The only writer; used by `ingest` only. One transaction, a marker row on a clean exit."""
+
+    def __init__(self, db_path: Path) -> None:
+        path = Path(db_path)
+        path.touch(exist_ok=False)  # FileExistsError if anything is already there
+        try:
+            self._conn = sqlite3.connect(str(path))
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._conn.executescript(SCHEMA)
+        except BaseException:
+            with contextlib.suppress(Exception):
+                self._conn.close()
+            path.unlink(missing_ok=True)
+            raise
+
+    def add_document(
+        self,
+        *,
+        company: str,
+        doc_id: str,
+        doc_type: str,
+        path: str,
+        raw_text: str,
+        counterparty: str | None = None,
+        unclassified_reason: str | None = None,
+    ) -> None:
+        self._conn.execute(
+            _INSERT_DOCUMENT,
+            (company, doc_id, doc_type, path, raw_text, counterparty, unclassified_reason),
+        )
+
+    def add_chunk(
+        self,
+        *,
+        company: str,
+        doc_id: str,
+        clause_id: str,
+        ordinal: int,
+        counterparty: str,
+        title: str,
+        text: str,
+    ) -> None:
+        row = self._conn.execute(_SELECT_DOC_TYPE, (company, doc_id)).fetchone()
+        if row is None or row[0] != "contract":
+            raise ValueError(f"{doc_id!r} is not a contract of company {company!r}")
+        vector = encode_vector(embed(chunk_embedding_text(counterparty, title, text)))
+        self._conn.execute(
+            _INSERT_CHUNK,
+            (company, clause_id, doc_id, ordinal, counterparty, title, text, vector),
+        )
+
+    def __enter__(self) -> StoreWriter:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        try:
+            if exc_type is None:
+                self._conn.execute(_INSERT_MARKER)
+                self._conn.commit()
+            else:
+                self._conn.rollback()
+        finally:
+            self._conn.close()
+
+
+# --- the read handle -------------------------------------------------------------------------
+
+
+def _require_scope(scope: Any) -> str:
+    if not isinstance(scope, CompanyScope):
+        raise ScopeUnreadable("scope is missing or not a CompanyScope")
+    company = scope.company
+    if not isinstance(company, str) or not company or company != company.strip():
+        raise ScopeUnreadable("scope has a blank or padded company")
+    return company
+
+
+def _make_runner(db_path: Path, company: str) -> Callable[..., list[tuple[Any, ...]]]:
+    """Close over the path and company; run only the fixed statements, read-only."""
+    path = Path(db_path).resolve()
+
+    def _run(name: str, params: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
+        sql = _STATEMENTS[name]
+        with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute(sql, (company, *params)).fetchall()
+
+    return _run
+
+
+class ScopedStores:
+    """A type name for annotations. Built only by `_scoped_stores`; exactly six public methods."""
+
+    def _require_built(self) -> Callable[..., list[tuple[Any, ...]]]:
+        run = getattr(self, "_run", None)
+        if not callable(run):
+            raise ScopeUnreadable("this handle was not built from a scope")
+        return run
+
+    def search_chunks(self, query: str, k: int) -> list[Chunk]:
+        run = self._require_built()
+        if not isinstance(query, str):
+            raise ValueError("query must be a string")
+        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= MAX_K:
+            raise ValueError(f"k must be an int from 1 to {MAX_K}")
+        query_tokens = tokenise(query)
+        if not query_tokens:
+            return []
+        query_vector = embed(query)
+        ranked: list[tuple[int, float, str, Chunk]] = []
+        for row in run("all_chunks"):
+            clause_id, doc_id, company, counterparty, title, text, ordinal, blob = row
+            chunk_tokens = set(tokenise(chunk_embedding_text(counterparty, title, text)))
+            score = lexical_score(query_tokens, chunk_tokens)
+            if score < 1:
+                continue
+            similarity = round(cosine(query_vector, decode_vector(blob)), 9)
+            chunk = Chunk(
+                clause_id=clause_id,
+                contract_id=doc_id,
+                company=company,
+                counterparty=counterparty,
+                title=title,
+                text=text,
+                ordinal=ordinal,
+            )
+            ranked.append((-score, -similarity, clause_id, chunk))
+        ranked.sort(key=lambda item: item[:3])
+        return [item[3] for item in ranked[:k]]
+
+    def get_contract_chunks(self, contract_id: str) -> list[Chunk]:
+        run = self._require_built()
+        if not isinstance(contract_id, str) or not contract_id:
+            raise ValueError("contract_id must be a non-empty string")
+        return [
+            Chunk(
+                clause_id=clause_id,
+                contract_id=doc_id,
+                company=company,
+                counterparty=counterparty,
+                title=title,
+                text=text,
+                ordinal=ordinal,
+            )
+            for clause_id, doc_id, company, counterparty, title, text, ordinal in run(
+                "contract_chunks", (contract_id,)
+            )
+        ]
+
+    def list_contracts(self) -> list[str]:
+        run = self._require_built()
+        return [row[0] for row in run("list_contracts")]
+
+    def counterparties(self) -> list[str]:
+        run = self._require_built()
+        return sorted({row[0] for row in run("counterparties")})
+
+    def count_documents(self) -> int:
+        run = self._require_built()
+        return int(run("count_documents")[0][0])
+
+    def count_chunks(self) -> int:
+        run = self._require_built()
+        return int(run("count_chunks")[0][0])
+
+
+def _scoped_stores(db_path: Path, scope: CompanyScope) -> ScopedStores:
+    """Session-internal builder: scope first, then the store check, then the handle."""
+    company = _require_scope(scope)
+    check_store(db_path)
+    handle = object.__new__(ScopedStores)
+    handle._run = _make_runner(db_path, company)  # type: ignore[attr-defined]
+    return handle
+
+
+class Stores:
+    """The session's factory for a handle. It is not the handle and has no public builder."""
+
+    def __init__(self, db_path: Path) -> None:
+        check_store(db_path)
+        self._db_path = Path(db_path)
+
+    def _for_scope(self, scope: CompanyScope) -> ScopedStores:
+        return _scoped_stores(self._db_path, scope)

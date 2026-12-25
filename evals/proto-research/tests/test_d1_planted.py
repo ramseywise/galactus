@@ -87,4 +87,11 @@ def test_a_reply_with_no_verdict_is_a_grader_error_not_a_pass(roots: tuple[Path,
 def test_claim_ids_make_distinct_prompt_ids(roots: tuple[Path, Path]) -> None:
     a = claim_prompts(TRUE_OUT, roots)[0].prompt_id
     b = claim_prompts(PLANTED_OUT, roots)[0].prompt_id
-    assert a != b and a.endswith(a.rsplit("--", 1)[-1]) and claim_prompt_id("x", "y") != a
+    assert a != b and claim_prompt_id("x", "y") != a
+
+
+def test_the_claim_prompt_carries_the_cited_sentence_inlined(roots: tuple[Path, Path]) -> None:
+    """Plumbing: the prompt carries the cited text; it does not test a real judge."""
+    text = claim_prompts(PLANTED_OUT, roots)[0].text
+    assert "Recall was 0.81 on the support corpus." in text
+    assert 'status="inlined"' in text

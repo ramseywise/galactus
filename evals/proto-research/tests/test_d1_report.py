@@ -159,14 +159,18 @@ def test_a_mixed_arm_exits_2(setup: dict, capsys: pytest.CaptureFixture[str]) ->
     put(setup["outputs"], "c1", SHORT, arm="baseline")
     put(setup["outputs"], "c2", SHORT, arm="no-grounding")
     code, err = score(setup, capsys)
-    assert code == 2 and "arm" in err
+    assert code == 2
+    assert "mixed arm in one directory" in err
+    assert "baseline -> c1" in err and "no-grounding -> c2" in err
 
 
 def test_a_mixed_run_exits_2(setup: dict, capsys: pytest.CaptureFixture[str]) -> None:
     put(setup["outputs"], "c1", SHORT, arm="baseline", run_id="r1")
     put(setup["outputs"], "c2", SHORT, arm="baseline", run_id="r2")
     code, err = score(setup, capsys)
-    assert code == 2 and "run" in err
+    assert code == 2
+    assert "mixed run_id in one directory" in err
+    assert "r1 -> c1" in err and "r2 -> c2" in err
 
 
 def test_an_edited_output_exits_2(setup: dict, capsys: pytest.CaptureFixture[str]) -> None:
@@ -238,3 +242,28 @@ def test_the_dry_run_is_complete_with_no_gate_failures(capsys: pytest.CaptureFix
     assert code == 0 and report["complete"] is True
     assert report["gate_failed_cases"] == {}
     assert report["gates"]["run"] is True and report["gates"]["query_lines_checked"] > 0
+
+
+def test_ungraded_text_report_names_neither_number(
+    setup: dict, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fill(setup)
+    setup["args"].remove("--json")
+    code = run.main(setup["args"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Extras + deferred:   extras and deferred not graded" in out
+    assert " extra (justified or not)" not in out and "combined" not in out
+
+
+def test_a_case_with_an_unmatched_query_line_fails_the_run(
+    setup: dict, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The output claims a retrieval the log has no row for (gate 2)."""
+    put(setup["outputs"], "c1", GROUNDED.format(q="ghost", n=2), rows=[good_row("other", 2)])
+    put(setup["outputs"], "c2", GROUNDED.format(q="q", n=2), rows=[good_row("q", 2)])
+    code, report = score(setup, capsys)
+    assert code == 1 and report["complete"] is False
+    assert list(report["gate_failed_cases"]) == ["c1"]
+    reasons = report["gate_failed_cases"]["c1"]
+    assert any("query line without a retrieval-log row" in r for r in reasons)

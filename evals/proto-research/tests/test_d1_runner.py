@@ -372,6 +372,7 @@ def test_cap_that_fits_two_reservations_makes_two_calls(tmp_path: Path) -> None:
     summary = go(tmp_path, cap=2.0, call=call)
     assert len(call.requests) == 2
     assert summary.stopped == "cap" and summary.cases_not_run == ["case-3"]
+    assert summary.spent_usd <= 2.0
     assert exit_ok(summary)
     last = ledger_lines(tmp_path / "root")[-1]
     assert last["kind"] == "stop" and last["stop"] == "cap"
@@ -391,10 +392,13 @@ def test_one_cap_across_arms_and_a_stop_blocks_the_rerun(tmp_path: Path) -> None
     assert second.stopped == "cap"
     with pytest.raises(er.RunnerRefused, match="ledger ends with a stop"):
         go(tmp_path, arm="no-grounding", cap=2.0, call=boom, root=root)
-    resumed = go(
-        tmp_path, arm="no-grounding", cap=2.0, call=FakeCall(costly), root=root, resume=True
-    )
-    assert resumed.spent_usd >= 1.44  # started from the ledger total, not from zero
+    third = FakeCall(costly)
+    resumed = go(tmp_path, arm="no-grounding", cap=2.0, call=third, root=root, resume=True)
+    # Started from the ledger total (1.44), not from zero: one more reservation would pass the
+    # cap, so the third arm makes no call at all.
+    assert third.requests == [] and resumed.stopped == "cap"
+    assert resumed.spent_usd == pytest.approx(1.44)
+    assert resumed.spent_usd <= 2.0
 
 
 @pytest.mark.parametrize("reason", ["reservation_exceeded", "cap_exceeded", "cap"])
@@ -527,7 +531,7 @@ def test_a_log_read_failure_after_a_paid_call_is_recorded_not_lost(
     # the rerun: zero calls for that case, reported refused, ledger total unchanged
     again = go(tmp_path, call=boom, read_log=good_log)
     assert again.cases_refused == ["case-1"] and again.stopped == "refused"
-    assert again.cases_not_run == ["case-1", "case-2", "case-3"][1:] or again.cases_not_run
+    assert again.cases_not_run == ["case-2", "case-3"]
     assert er.Ledger.open(root).total_usd() == total
     assert er.exit_code(again) == 1
 
@@ -548,12 +552,15 @@ def test_a_cost_failure_is_recorded_at_the_reservation_and_never_raises(
 ) -> None:
     resp = bad_responses()[index]
 
+    log_reads: list[datetime] = []
+
     def log(start: datetime, end: datetime) -> list[dict]:
-        raise AssertionError("log must not be read after a cost failure")
+        log_reads.append(start)  # the runner would swallow a raise here, so count instead
+        return []
 
     summary = go(tmp_path, call=FakeCall(lambda r: resp), read_log=log)
     root = tmp_path / "root"
-    assert summary.stopped == "refused"
+    assert summary.stopped == "refused" and log_reads == []
     settle = next(x for x in ledger_lines(root) if x["kind"] == "settle")
     assert settle["estimated"] is True and settle["usd"] == pytest.approx(0.72)
     assert (root / "grounded" / "case-1.md").read_text() == "output text"
@@ -609,6 +616,21 @@ def test_a_naive_window_end_after_a_paid_call_writes_a_refused_sidecar(tmp_path:
     assert len(call.requests) == 1 and summary.stopped == "refused"
     sc = es.load_sidecar(root / "grounded" / "case-1.sidecar.json")
     assert sc.reason == "clock returned a naive datetime"
+    assert sc.window_end == sc.window_start
+    assert any(x["kind"] == "settle" for x in ledger_lines(root))
+
+
+def test_a_clock_step_backwards_after_a_paid_call_writes_a_refused_sidecar(tmp_path: Path) -> None:
+    def never(start: datetime, end: datetime) -> list[dict]:
+        raise AssertionError("log read")
+
+    call = FakeCall()
+    now = scripted_clock(T0, T0 - timedelta(seconds=5))
+    summary = go(tmp_path, call=call, now=now, read_log=never)
+    root = tmp_path / "root"
+    assert len(call.requests) == 1 and summary.stopped == "refused"
+    sc = es.load_sidecar(root / "grounded" / "case-1.sidecar.json")
+    assert sc.reason == "clock went backwards during the call"
     assert sc.window_end == sc.window_start
     assert any(x["kind"] == "settle" for x in ledger_lines(root))
 
@@ -734,15 +756,13 @@ def test_reader_fails_closed_on_other_malformed_lines(tmp_path: Path) -> None:
         er.make_log_reader(not_object)(*WINDOW)
 
 
-def test_reader_filters_to_the_window_and_drops_untimed_rows(tmp_path: Path) -> None:
-    rows = [
-        ROW,
-        ROW | {"ts": "2026-01-01T01:00:00+00:00"},
-        ROW | {"ts": "2026-01-01T00:00:05"},
-        {"x": 1},
-    ]
+def test_reader_filters_to_the_window_and_keeps_untimed_rows(tmp_path: Path) -> None:
+    naive = ROW | {"ts": "2026-01-01T00:00:05"}
+    no_ts = {"x": 1}
+    rows = [ROW, ROW | {"ts": "2026-01-01T01:00:00+00:00"}, naive, no_ts]
     path = log_file(tmp_path, "".join(json.dumps(r) + "\n" for r in rows))
-    assert er.make_log_reader(path)(*WINDOW) == [ROW]
+    # Untimed rows come back so gate 8 can fail the case; the out-of-window row does not.
+    assert er.make_log_reader(path)(*WINDOW) == [ROW, naive, no_ts]
 
 
 def test_reader_none_and_missing_path(tmp_path: Path) -> None:

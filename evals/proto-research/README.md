@@ -34,7 +34,7 @@ so `--approve-spend` exits 2. Everything below is exercised against fakes.
 per arm (`ROOT/<arm>/`), each with `<case>.md`, `<case>.transcript.txt` and
 `<case>.sidecar.json`. A non-empty root with no ledger is refused.
 
-**Flags** (all need `--arm`; `--arm` cannot be combined with `--dry-run`, `--emit-prompts` or
+**Flags** (all need `--arm` except `--sidecars`, which also works when scoring; `--arm` cannot be combined with `--dry-run`, `--emit-prompts` or
 `--judgments`):
 
 | Flag | Meaning |

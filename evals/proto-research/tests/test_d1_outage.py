@@ -49,7 +49,7 @@ LINE = "- query: `q` (domain=course) → 3 hits"
 GOOD = output(LINE, "  - used: course/a/notes/01-x")
 
 
-def fails(out: str, sc: es.Sidecar, transcript: str | None = "") -> list[str]:
+def fails(out: str, sc: es.Sidecar, transcript: str | None = "tool call log") -> list[str]:
     return es.gate_failures("c1", out, transcript, sc)
 
 
@@ -241,6 +241,9 @@ def test_naive_untimed_or_foreign_rows_fail() -> None:
 
 def test_grounded_without_a_transcript_cannot_be_checked() -> None:
     assert "no transcript to check" in fails(GOOD, sidecar(rows=[row()]), transcript=None)
+    for empty in ("", " \n"):
+        assert "no transcript to check" in fails(GOOD, sidecar(rows=[row()]), transcript=empty)
+    assert "no transcript to check" not in fails(GOOD, sidecar(arm="baseline"), transcript="")
     assert fails("plain\n", sidecar(arm="baseline"), transcript=None) == []
 
 

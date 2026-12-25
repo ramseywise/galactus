@@ -492,7 +492,8 @@ def gate_failures(case_id: str, output: str, transcript: str | None, sc: Sidecar
         failures.append("grounded case without retrieval")
     if not sc.retrieval_ran and (lines or malformed or in_window):  # gate 6
         failures.append("retrieval evidence in an arm that cannot retrieve")
-    if sc.retrieval_ran and transcript is None:  # gate 7
+    # gate 7: an empty transcript is no transcript; gate 4's banner check would pass unrun
+    if sc.retrieval_ran and (transcript is None or not transcript.strip()):
         failures.append("no transcript to check")
     caller = f"proto-eval-{sc.run_id}"
     if untimed or any("caller" in row and row["caller"] != caller for row in in_window):  # gate 8

@@ -146,13 +146,18 @@ def score_case(
         course_unresolved=unresolved,
         practice=practice_paths(output),
     )
-    if replies is not None:
+    # A claim cited to a course path that does not resolve is decided in code, with or without
+    # judge replies, so it shows in deterministic-only mode too.
+    unresolved_claims = {c.claim_id for c in claims if classify_claim_sources(c, course_root)}
+    if replies is None:
+        score.claim_verdicts = Counter(UNRESOLVED_COURSE for _ in unresolved_claims)
+    else:
         score.scope_fit = _verdict(scope_prompt_id(case.case_id), replies)
         score.extra_components = _count(components_prompt_id(case.case_id), replies)
         score.deferred_components = _count(deferred_prompt_id(case.case_id), replies)
         score.claim_verdicts = Counter(
             UNRESOLVED_COURSE
-            if classify_claim_sources(c, course_root)
+            if c.claim_id in unresolved_claims
             else _verdict(claim_prompt_id(case.case_id, c.claim_id), replies)
             for c in claims
         )

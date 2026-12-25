@@ -254,8 +254,9 @@ def cost_usd(price: Price, resp: ModelResponse) -> float:
 def make_log_reader(path: Path | None) -> LogReader:
     """A reader over the Librarian's live `retrieval.jsonl`.
 
-    Rows with a missing, naive or unparseable `ts` cannot be placed in a window and are not
-    returned. Exactly one trailing line with no newline (a partial write in flight) is ignored;
+    Rows with a missing, naive or unparseable `ts` cannot be placed in a window, so they are
+    returned with every read: gate 8 then fails the case ("foreign or untimed log row"). Dropping
+    them here would let a degraded or foreign row pass the gates unseen. Exactly one trailing line with no newline (a partial write in flight) is ignored;
     any other line that is not a JSON object raises. The rotated `.1` file is not read.
     """
     if path is None:
@@ -280,7 +281,7 @@ def make_log_reader(path: Path | None) -> LogReader:
             if not isinstance(row, dict):
                 raise RunnerRefused(f"retrieval log line {number} is not a JSON object")
             ts = parse_aware(row.get("ts"))
-            if ts is not None and start <= ts <= end:
+            if ts is None or start <= ts <= end:
                 rows.append(row)
         return rows
 
@@ -690,12 +691,20 @@ def run_arm(
         text = text if isinstance(text, str) else ""
         transcript = getattr(resp, "transcript", "")
         transcript = transcript if isinstance(transcript, str) else ""
-        (arm_dir / f"{case.case_id}.md").write_bytes(text.encode())
-        (arm_dir / f"{case.case_id}{TRANSCRIPT_SUFFIX}").write_bytes(transcript.encode())
-
         refused_reason: str | None = None
+        try:
+            (arm_dir / f"{case.case_id}.md").write_bytes(text.encode())
+            (arm_dir / f"{case.case_id}{TRANSCRIPT_SUFFIX}").write_bytes(transcript.encode())
+        except OSError as exc:  # the call is paid: record it as refused, never leave it unmarked
+            refused_reason = f"output not written: {exc}"
+
         if parse_aware(_iso(window_end)) is None:
-            refused_reason = "clock returned a naive datetime"
+            refused_reason = refused_reason or "clock returned a naive datetime"
+            window = (window_start, window_start)
+        elif window_end < window_start:
+            # A clock step backwards during a paid call. A reversed window fails sidecar
+            # validation, and a case with no sidecar would be paid again on a rerun.
+            refused_reason = refused_reason or "clock went backwards during the call"
             window = (window_start, window_start)
         else:
             window = (window_start, window_end)
