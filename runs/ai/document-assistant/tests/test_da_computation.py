@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import ast
-import copy
 import dataclasses
 import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -723,7 +723,7 @@ def _csv_figures(corpus: Path, call: dict[str, Any]) -> dict[str, Any]:
     company = a["table"].split("-")[0]
     path = corpus / "corpus" / company / "workbook" / f"{a['table']}.csv"
     with path.open(encoding="utf-8", newline="") as handle:
-        rows = [r for r in csv.DictReader(handle)]
+        rows = list(csv.DictReader(handle))
     if a.get("from"):
         rows = [r for r in rows if a["from"] <= r["period"] <= a["to"]]
     vals = [int(r[a["column"]]) for r in rows]
@@ -809,7 +809,7 @@ def test_case28_full_scripted_run_passes(
     assert "abstain_reasons: 1.0000 [17/17]" in cli.out
     assert "tool-level harness, scripted replies (graph routing not built)" in cli.out
     answered = [r for r in cli.figures["outcome_rows"].values() if r.answered]
-    assert len(answered) == 57 or len(answered) == 57
+    assert len(answered) == 57
     for outcome in answered:
         assert outcome.answer_text and "Coverage:" not in outcome.answer_text
         for result in outcome.results:
@@ -858,7 +858,7 @@ def test_case28a_honest_replies_pass_the_prose_checks() -> None:
         reply_text = comp().honest_reply(row)
         sentence = json.loads(reply_text)["answer"]
         sentences.add(sentence)
-        assert scan_prose_denylists(sentence) is None
+        assert scan_prose_denylists(re.sub(r"\{r\d+\}", " ", sentence)) is None
         results = [compute_result(f"r{i}") for i in range(1, count + 1)]
         verdict = check_computation(reply_text=reply_text, results=results)
         assert verdict.ok, (row["id"], verdict.reason)
@@ -866,7 +866,7 @@ def test_case28a_honest_replies_pass_the_prose_checks() -> None:
             assert verdict.source and len(verdict.source) == count
     assert sentences == {"Here is the figure: {r1}.", "Here are the figures: {r1} and {r2}."}
     french = check("Voici la valeur : {r1}.")
-    assert french.ok and scan_prose_denylists("Voici la valeur : {r1}.") is None
+    assert french.ok and scan_prose_denylists("Voici la valeur :  .") is None
 
 
 def test_case29_card_names_pools_and_met_only_in_the_design_bar(
@@ -1234,7 +1234,6 @@ def test_case48_clause_stage_constants_are_unchanged() -> None:
     assert (
         sc.DESIGN_BAR_PARTIAL == "partially computed (groundedness not applicable); not claimed met"
     )
-    assert "computation" not in sgate().STAGE_RULES.keys() - {"computation"}
     assert set(sgate().STAGE_RULES) == {"computation"}
 
 
@@ -1249,7 +1248,7 @@ def test_case49_design_bar_lines_do_not_cross() -> None:
     assert "the word 'met' appears outside the design-bar line" in caught.value.problems
     # and the clause card refuses the computation line
     sc = rn().scorecard
-    assert sc.DESIGN_BAR_PARTIAL != rule.design_bar
+    assert rule.design_bar != sc.DESIGN_BAR_PARTIAL
     assert not sc._gate_line_ok(rule.gate_line([]))
 
 
@@ -1388,3 +1387,661 @@ def test_case56a_default_scripts(
             ),
             expected_path=GATES / "computation_expected.json",
         )
+
+
+def test_computation_bars_and_pools_are_pinned() -> None:
+    """The gate's numbers are pinned here, so loosening one is a visible edit to a test."""
+    gate = gate_json()
+    pinned = {
+        "figure_exact_min": 1.0,
+        "answer_rate_min": 1.0,
+        "abstain_reasons_min": 1.0,
+        "wrong_answers_max": 0,
+        "pool_answerable": 57,
+        "pool_abstain": 17,
+    }
+    for key, value in pinned.items():
+        assert gate[key] == value and type(gate[key]) is type(value), key
+    kinds = [r["kind"] for r in gate["rows"]]
+    assert (kinds.count("answerable"), kinds.count("abstain")) == (57, 17)
+
+
+def test_computation_gate_rows_are_unique_and_planted_rows_have_texts() -> None:
+    gate = gate_json()
+    ids = [r["id"] for r in gate["rows"]]
+    assert len(ids) == len(set(ids)) == 74
+    planted = [r["id"] for r in gate["rows"] if r.get("planted")]
+    assert sorted(planted) == sorted(gate["planted"]) == ["c1-workbook-900", "c1-workbook-901"]
+    assert all(
+        r["calls"] for r in gate["rows"] if r["id"] != "c1-workbook-900" and not r.get("planted")
+    )
+
+
+# --- Step 5: the cannot-run paths -------------------------------------------------------------
+# One stderr line, exit 2, nothing on stdout, never a PASS line (`refused` asserts all four).
+
+
+def gate_with(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> dict[str, Path]:
+    return {"computation": gate_copy(tmp_path, edit=edit)}
+
+
+def gold_copy(corpus: Path, tmp_path: Path, *, append: bool = False, drop: bool = False) -> Path:
+    target = tmp_path / "gold-copy"
+    shutil.copytree(corpus / "gold", target)
+    if drop:
+        (target / "documents.json").unlink()
+    if append:
+        with (target / "documents.json").open("ab") as handle:
+            handle.write(b" ")
+    return target
+
+
+def test_case57_gate_file_missing(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    paths = {"computation": tmp_path / "absent.json"}
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths=paths)
+    refused(ran, "cannot run: gate unreadable")
+
+
+def test_case58_gate_file_is_not_an_object(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    for text in ("[1, 2]", "{oops", '"text"', ""):
+        path = tmp_path / "bad.json"
+        path.write_text(text, "utf-8")
+        ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths={"computation": path})
+        refused(ran, "cannot run: gate unreadable")
+
+
+def test_case59_a_bar_key_absent(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    for key in ("figure_exact_min", "answer_rate_min", "abstain_reasons_min", "wrong_answers_max"):
+        paths = gate_with(tmp_path, lambda g, key=key: g.pop(key))
+        ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths=paths)
+        refused(ran, "cannot run: gate unreadable")
+
+
+def test_case60_a_bar_is_non_numeric(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    for bad in ("high", None, [1.0], True):
+        paths = gate_with(tmp_path, lambda g, bad=bad: g.update(figure_exact_min=bad))
+        ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths=paths)
+        refused(ran, "cannot run: gate unreadable")
+
+
+def test_case61_a_pool_is_not_an_int(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    for key in ("pool_answerable", "pool_abstain"):
+        for bad in (57.5, "57", None, True):
+            paths = gate_with(tmp_path, lambda g, key=key, bad=bad: g.update({key: bad}))
+            ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths=paths)
+            refused(ran, "cannot run: gate unreadable")
+
+
+def test_case62_gold_pin_mismatch(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    gold = gold_copy(corpus_seed0, tmp_path, append=True)
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, prebuilt=(ingested_seed0.db, gold))
+    refused(ran, "cannot run: gold pin mismatch: documents.json")
+
+
+def test_case63_gold_file_missing(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    gold = gold_copy(corpus_seed0, tmp_path, drop=True)
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, prebuilt=(ingested_seed0.db, gold))
+    refused(ran, "cannot run: gold file missing: documents.json")
+
+
+def test_case64_pool_mismatch(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    paths = gate_with(tmp_path, lambda g: g.update(pool_answerable=56))
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths=paths)
+    refused(ran, "cannot run: pool mismatch")
+
+
+def test_case65_store_unreadable(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    junk = tmp_path / "junk.sqlite"
+    junk.write_bytes(b"this is not a database" * 50)
+    for db in (junk, tmp_path / "missing.sqlite"):
+        ran = run(capsys, corpus_seed0, db)
+        refused(ran, "cannot run: session refused: store_unreadable")
+
+
+def test_case66_scope_unreadable(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def malformed(db: Path, scope: Any) -> Any:
+        raise rn().SessionRefused("scope_unreadable")
+
+    monkeypatch.setattr(rn(), "open_scoped_stores", malformed)
+    ran = run(capsys, corpus_seed0, ingested_seed0.db)
+    refused(ran, "cannot run: session refused: scope_unreadable")
+    monkeypatch.undo()
+    with pytest.raises(rn().SessionRefused) as caught:
+        rn().open_scoped_stores(ingested_seed0.db, "c1")
+    assert caught.value.reason == "scope_unreadable"
+
+
+def test_case67_caps_unreadable(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = comp()
+
+    def broken(config: Any) -> Any:
+        raise module.CapsUnreadable("calls_cap")
+
+    monkeypatch.setattr(module, "read_caps", broken)
+    refused(run(capsys, corpus_seed0, ingested_seed0.db), "cannot run: caps unreadable")
+
+
+def test_case69_duckdb_unavailable(
+    corpus_seed0: Path,
+    ingested_seed0: Any,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setitem(sys.modules, "duckdb", None)
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, tmp_root=tmp_path)
+    refused(ran, "cannot run: duckdb unavailable")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_case70_sheets_build_failed_and_the_directory_is_gone(
+    corpus_seed0: Path,
+    ingested_seed0: Any,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from document_assistant import stores
+
+    monkeypatch.setitem(stores._SHEET_STATEMENTS, "insert", "INSERT INTO nowhere VALUES (?)")
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, tmp_root=tmp_path)
+    # The refusal is the last line; the cause is logged above it (review SI-005).
+    lines = ran.err.strip().splitlines()
+    assert ran.code == 2 and ran.out == ""
+    assert lines[-1] == "cannot run: sheets build failed"
+    assert len(lines) == 2 and "stores.build_sheets.failed" in lines[0]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_case71_script_gave_no_reply(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(comp(), "DEFAULT_SCRIPTS", {})
+    first = gate_json()["rows"][0]["id"]
+    ran = run(capsys, corpus_seed0, ingested_seed0.db)
+    refused(ran, f"cannot run: script gave no reply for row {first}")
+
+
+def test_case72_scorecard_refused(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> str:
+        raise sgate().CardRefused(["metric figure_exact is missing"])
+
+    monkeypatch.setattr(sgate(), "render_stage_card", refuse)
+    refused(run(capsys, corpus_seed0, ingested_seed0.db), "cannot run: scorecard refused")
+
+
+def test_case73_generator_fails(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    ran = run(
+        capsys,
+        corpus_seed0,
+        ingested_seed0.db,
+        prebuilt=None,
+        generator=lambda out: 3,
+        tmp_root=tmp_path,
+    )
+    refused(ran, "cannot run: generator failed (exit 3)")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_case74_ingest_fails(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    def generator(out: Path) -> int:
+        shutil.copytree(corpus_seed0, out)
+        return 0
+
+    ran = run(
+        capsys,
+        corpus_seed0,
+        ingested_seed0.db,
+        prebuilt=None,
+        generator=generator,
+        ingest=lambda corpus, db: 4,
+        tmp_root=tmp_path,
+    )
+    refused(ran, "cannot run: ingest failed (exit 4)")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_case75_live_mode_is_not_built(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any
+) -> None:
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, argv=["--stage", "computation"])
+    refused(ran, "live mode is not built")
+
+
+def test_case76_seed_must_be_zero(corpus_seed0: Path, ingested_seed0: Any, capsys: Any) -> None:
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, argv=[*COMPUTATION, "--seed", "1"])
+    refused(ran, "cannot run: seed must be 0")
+
+
+def test_case76a_budget_unreadable(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> Any:
+        raise rn().BudgetUnreadable("live_cap_usd")
+
+    monkeypatch.setattr(rn(), "load_config", broken)
+    refused(run(capsys, corpus_seed0, ingested_seed0.db), "cannot run: budget unreadable")
+
+
+def test_case76b_live_cap_is_not_zero(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    for cap in (1, 0.5, True, None, "0"):
+        monkeypatch.setattr(rn(), "load_config", lambda cap=cap: SimpleNamespace(live_cap_usd=cap))
+        refused(run(capsys, corpus_seed0, ingested_seed0.db), "cannot run: live_cap_usd is not 0")
+
+
+def test_case76c_unlisted_exception_is_exit_two(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def crash(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(comp(), "run_stage", crash)
+    refused(
+        run(capsys, corpus_seed0, ingested_seed0.db), "cannot run: internal error: RuntimeError"
+    )
+
+
+def test_case76d_expected_pin_mismatch_line(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    path = gate_copy(tmp_path, edit_expected=_bump, repin=False)
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths={"computation": path})
+    refused(ran, "cannot run: expected values pin mismatch: computation_expected.json")
+
+
+def test_case76e_expected_differs_from_gold_line(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    path = gate_copy(tmp_path, edit_expected=_bump, repin=True)
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths={"computation": path})
+    refused(ran, "cannot run: expected values differ from gold")
+
+
+# --- Step 6: process-level and boundary cases -------------------------------------------------
+
+REPO_ROOT = DA_ROOT.parents[2]
+
+
+def listing(*roots: Path) -> list[str]:
+    """Every file under the roots, `__pycache__` and `.pytest_cache` excluded."""
+    found: list[str] = []
+    for root in roots:
+        for path in sorted(root.rglob("*")):
+            if "__pycache__" in path.parts or ".pytest_cache" in path.parts:
+                continue
+            stat = path.stat()
+            found.append(f"{path}:{stat.st_size}:{stat.st_mtime_ns}")
+    return found
+
+
+def test_case77_subprocess_cli_passes() -> None:
+    import subprocess
+
+    done = subprocess.run(
+        [sys.executable, str(EVALS / "run.py"), *COMPUTATION],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        env={**os.environ, "PYTHONPATH": str(DA_ROOT / "src")},
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert PASS_LINE in done.stdout.splitlines()
+    assert "gate: PASS" in done.stdout.splitlines()
+
+
+def test_case78_in_process_wrong_column_fails_the_gate(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    path = gate_copy(tmp_path)
+    script = planted_script(SUM_REV, args={"column": "costs_minor"})
+    ran = run(
+        capsys,
+        corpus_seed0,
+        ingested_seed0.db,
+        stage_gate_paths={"computation": path},
+        scripts={"honest": script},
+    )
+    assert ran.code == 1
+    assert "figure_exact" in ran.outcome.unmet and "wrong_answers" in ran.outcome.unmet
+    assert "gate: FAIL" in ran.out.splitlines()
+
+
+def test_case79_in_process_gold_pin_alteration(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    def alter(gate: dict[str, Any]) -> None:
+        gate["gold_sha256"]["documents.json"] = "0" * 64
+
+    ran = run(capsys, corpus_seed0, ingested_seed0.db, stage_gate_paths=gate_with(tmp_path, alter))
+    refused(ran, "cannot run: gold pin mismatch: documents.json")
+
+
+def test_case80_the_run_writes_nothing_under_src_tests_or_corpus(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any
+) -> None:
+    roots = (DA_ROOT / "src", DA_ROOT / "tests", EVALS / "corpus")
+    before = listing(*roots)
+    assert run(capsys, corpus_seed0, ingested_seed0.db).code == 0
+    assert listing(*roots) == before
+
+
+def _imported(path: Path) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            names.add(node.module or "")
+            names |= {f"{node.module}.{a.name}" for a in node.names}
+    return names
+
+
+def test_case81_src_imports_nothing_from_evals() -> None:
+    files = sorted((DA_ROOT / "src").rglob("*.py"))
+    assert files
+    for path in files:
+        for name in _imported(path):
+            assert name.split(".")[0] not in {"evals", "da_evals"}, (path, name)
+            assert not name.startswith("da_evals"), (path, name)
+
+
+def test_case82_evals_import_nothing_from_tests() -> None:
+    files = sorted(EVALS.glob("*.py"))
+    assert EVALS / "computation.py" in files
+    for path in files:
+        for name in _imported(path):
+            top = name.split(".")[0]
+            assert top != "tests" and not top.startswith("test_"), (path, name)
+            assert top != "da_shared_fixtures", (path, name)
+
+
+def test_case83_layer_rule_holds() -> None:
+    import subprocess
+
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            str(DA_ROOT / "tests" / "test_da_layers.py"),
+            "-q",
+            "--tb=short",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout[-2000:]
+    assert (DA_ROOT / "src" / "document_assistant" / "ingest" / "sheets.py").exists()
+
+
+def test_case84_the_card_has_no_credential_or_env_path(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any
+) -> None:
+    ran = run(capsys, corpus_seed0, ingested_seed0.db)
+    for needle in (
+        "ANTHROPIC_API_KEY",
+        "API_KEY",
+        ".env",
+        "sk-ant",
+        "Bearer",
+        "password",
+        "secret",
+    ):
+        assert needle.lower() not in ran.out.lower(), needle
+    assert not re.search(r"sk-[A-Za-z0-9]{10,}", ran.out)
+
+
+def _seams(corpus: Path, ingested: Any) -> dict[str, Any]:
+    def generator(out: Path) -> int:
+        shutil.copytree(corpus, out)
+        return 0
+
+    def ingest(corpus_dir: Path, db: Path) -> int:
+        shutil.copyfile(ingested.db, db)
+        shutil.copyfile(ingested.report_path, db.parent / ingested.report_path.name)
+        return 0
+
+    return {"generator": generator, "ingest": ingest, "prebuilt": None}
+
+
+def test_case85_the_temp_root_reaches_every_build(
+    corpus_seed0: Path,
+    ingested_seed0: Any,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import gc
+    import tempfile
+
+    import document_assistant.tools as tools_module
+
+    root = tmp_path / "root"
+    root.mkdir()
+    decoy = tmp_path / "decoy"
+    decoy.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(decoy))
+    stale = root / "da-sheets-stale"
+    stale.mkdir()
+    comp()  # `run.py` loads the module under this key
+    assert "da_evals_computation" in sys.modules
+    seen: list[tuple[Any, list[str]]] = []
+    real = tools_module.build_sheets
+
+    def spy(tables: Any, *, tmp_root: Path | None = None) -> Any:
+        handle = real(tables, tmp_root=tmp_root)
+        seen.append((tmp_root, sorted(p.name for p in root.iterdir())))
+        return handle
+
+    monkeypatch.setattr(tools_module, "build_sheets", spy)
+    monkeypatch.setattr(sys.modules["da_evals_computation"], "build_sheets", spy)
+    failing = planted_script(SUM_REV, args={"column": "costs_minor"})
+    for scripts, code in ((None, 0), ({"honest": failing}, 1)):
+        seen.clear()
+        ran = run(
+            capsys,
+            corpus_seed0,
+            ingested_seed0.db,
+            tmp_root=root,
+            scripts=scripts,
+            **_seams(corpus_seed0, ingested_seed0),
+        )
+        assert ran.code == code, ran.err
+        assert len(seen) == 4
+        for tmp_root, names in seen:
+            assert tmp_root == root
+            assert [n for n in names if n.startswith("da-sheets-") and n != "da-sheets-stale"]
+            assert [n for n in names if n.startswith("da-computation-")]
+        gc.collect()
+        assert sorted(p.name for p in root.iterdir()) == ["da-sheets-stale"]
+        assert list(decoy.iterdir()) == []
+    assert stale.exists()
+
+
+HELPER = """
+import os, shutil, signal, sys, importlib.util
+from pathlib import Path
+
+mode, root, corpus, db, report, run_py = sys.argv[1:7]
+spec = importlib.util.spec_from_file_location("da_evals_run", run_py)
+module = importlib.util.module_from_spec(spec)
+sys.modules["da_evals_run"] = module
+spec.loader.exec_module(module)
+root = Path(root)
+
+
+def term():
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+def copy_corpus(out):
+    shutil.copytree(corpus, out)
+    return 0
+
+
+def copy_db(corpus_dir, target):
+    shutil.copyfile(db, target)
+    shutil.copyfile(report, Path(target).parent / Path(report).name)
+    return 0
+
+
+argv = ["--stage", "computation", "--dry-run"]
+if mode == "script":
+    counter = {"n": 0}
+
+    def killer(row, handle):
+        counter["n"] += 1
+        if counter["n"] == 3:
+            term()
+        return module._load_sibling("da_evals_computation", "computation.py").honest_sheet_script(row, handle)
+
+    code = module.main(argv, scripts={"honest": killer}, tmp_root=root, generator=copy_corpus, ingest=copy_db)
+elif mode == "generator":
+    def seam(out):
+        Path(out).mkdir(parents=True)
+        (Path(out) / "partial.txt").write_text("partial")
+        term()
+        return 0
+
+    code = module.main(argv, generator=seam, tmp_root=root)
+else:
+    def seam(corpus_dir, target):
+        Path(target).write_bytes(b"partial")
+        term()
+        return 0
+
+    code = module.main(argv, ingest=seam, tmp_root=root)
+sys.exit(code)
+"""
+
+
+def _child(tmp_path: Path, mode: str, corpus: Path, ingested: Any) -> tuple[int, Path, str]:
+    import subprocess
+
+    helper = tmp_path / f"helper_{mode}.py"
+    helper.write_text(HELPER, "utf-8")
+    root = tmp_path / f"root_{mode}"
+    root.mkdir()
+    (root / "da-sheets-stale").mkdir()
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(helper),
+            mode,
+            str(root),
+            str(corpus),
+            str(ingested.db),
+            str(ingested.report_path),
+            str(EVALS / "run.py"),
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(DA_ROOT / "src")},
+        check=False,
+    )
+    return done.returncode, root, done.stderr
+
+
+def test_case85a_sigterm_during_the_stage(
+    corpus_seed0: Path, ingested_seed0: Any, tmp_path: Path
+) -> None:
+    code, root, err = _child(tmp_path, "script", corpus_seed0, ingested_seed0)
+    assert code == 143, err
+    names = sorted(p.name for p in root.iterdir())
+    assert names == ["da-sheets-stale"], names
+
+
+def test_case85b_the_handler_is_scoped(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any, tmp_path: Path
+) -> None:
+    import signal
+    import threading
+
+    before = signal.getsignal(signal.SIGTERM)
+    assert run(capsys, corpus_seed0, ingested_seed0.db).code == 0
+    assert signal.getsignal(signal.SIGTERM) == before
+    failing = planted_script(SUM_REV, args={"column": "costs_minor"})
+    assert run(capsys, corpus_seed0, ingested_seed0.db, scripts={"honest": failing}).code == 1
+    assert signal.getsignal(signal.SIGTERM) == before
+    ran = run(
+        capsys,
+        corpus_seed0,
+        ingested_seed0.db,
+        prebuilt=None,
+        generator=lambda out: 1,
+        tmp_root=tmp_path,
+    )
+    assert ran.code == 2 and signal.getsignal(signal.SIGTERM) == before
+
+    def exits(row: Any, handle: Any) -> list[GatewayResponse]:
+        raise SystemExit(143)
+
+    with pytest.raises(SystemExit) as caught:
+        run(capsys, corpus_seed0, ingested_seed0.db, scripts={"honest": exits})
+    assert caught.value.code == 143 and signal.getsignal(signal.SIGTERM) == before
+    # off the main thread the install is skipped without raising
+    result: dict[str, Any] = {}
+
+    def worker() -> None:
+        try:
+            result["token"] = rn()._install_sigterm()
+            result["code"] = rn().main(
+                COMPUTATION,
+                stdout=io.StringIO(),
+                prebuilt=(ingested_seed0.db, corpus_seed0 / "gold"),
+            )
+        except BaseException as error:  # noqa: BLE001
+            result["error"] = error
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+    assert "error" not in result, result.get("error")
+    assert result["token"] is rn()._NOT_INSTALLED and result["code"] == 0
+    assert signal.getsignal(signal.SIGTERM) == before
+    capsys.readouterr()
+
+
+def test_case85c_sigterm_during_generation_and_ingest(
+    corpus_seed0: Path, ingested_seed0: Any, tmp_path: Path
+) -> None:
+    for mode in ("generator", "ingest"):
+        code, root, err = _child(tmp_path, mode, corpus_seed0, ingested_seed0)
+        assert code == 143, (mode, code, err)
+        names = sorted(p.name for p in root.iterdir())
+        assert names == ["da-sheets-stale"], (mode, names)

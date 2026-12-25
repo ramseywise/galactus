@@ -419,8 +419,7 @@ def run_stage(
                 unread = unread_sheets(report_text, company)
             handles[company] = open_sheets(stores, refused=refused, unread=unread, tmp_root=root)
         except SheetsUnreadable as refusal:
-            handles[company] = refusal
-            unreadable.append(str(refusal))
+            raise StageCannotRun("cannot run: sheets unreadable") from refusal
         except ReportUnreadable as refusal:
             raise StageCannotRun("cannot run: ingest report unreadable") from refusal
         except SheetsRefused as refusal:

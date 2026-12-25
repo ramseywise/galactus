@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+import structlog
 from pydantic import BaseModel, ConfigDict, Field
 
 from document_assistant.ingest.sheets import parse_workbook
@@ -679,7 +680,13 @@ def run_sheet_tool(name: str, arguments: Mapping[str, Any], sheets: ScopedSheets
         raise SheetToolRefused("unknown_tool", "no such tool")
     except SheetToolRefused as exc:
         return _sheet_error(name if isinstance(name, str) else "", meta, exc)
-    except Exception:  # noqa: BLE001 — a hostile input must never escape as an exception
+    except Exception as exc:  # noqa: BLE001 — a hostile input must never escape as an exception
+        # The model still gets a refusal; the cause is logged, not dropped (review SI-001).
+        structlog.get_logger(__name__).warning(
+            "tools.sheet_tool.fault",
+            tool=name if isinstance(name, str) else "",
+            error=type(exc).__name__,
+        )
         return _sheet_error(
             name if isinstance(name, str) else "",
             meta,

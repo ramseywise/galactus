@@ -718,6 +718,17 @@ def test_case37_duckdb_not_used_in_src() -> None:
     files = {p: p.read_text("utf-8") for p in PKG.rglob("*.py")}
     # Only `stores.py` may name duckdb (inside `build_sheets`); every other file still fails.
     assert {p.name for p in _duckdb_importers(files)} <= {"stores.py"}
+    # ...and there only inside a function, never at module level (review TE-005).
+    stores_tree = ast.parse(next(t for p, t in files.items() if p.name == "stores.py"))
+    assert not _duckdb_importers(
+        {
+            Path("top"): "\n".join(
+                ast.unparse(n)
+                for n in stores_tree.body
+                if isinstance(n, ast.Import | ast.ImportFrom)
+            )
+        }
+    )
 
 
 def test_case37b_planted_duckdb_import_in_tools_fails_the_scan() -> None:

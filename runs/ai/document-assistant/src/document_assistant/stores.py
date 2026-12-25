@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import structlog
 from pydantic import BaseModel, ConfigDict
 
 from document_assistant.records import CompanyScope
@@ -853,6 +854,10 @@ def build_sheets(tables: Sequence[SheetTable], *, tmp_root: Path | None = None) 
         if directory is not None:
             _drop_sheets(holder, directory)
         if isinstance(exc, Exception):
+            # The stage prints only the refusal; the cause goes to the log (review SI-005).
+            structlog.get_logger(__name__).warning(
+                "stores.build_sheets.failed", error=type(exc).__name__
+            )
             raise SheetsRefused("build_failed") from exc
         raise
 

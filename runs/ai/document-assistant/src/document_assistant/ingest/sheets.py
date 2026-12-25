@@ -80,7 +80,11 @@ def parse_workbook(doc_id: str, company: str, raw_text: str) -> SheetTable:
         seen.add(cells[0])
         if not all(_AMOUNT.fullmatch(c) for c in cells[1:]):
             raise SheetsUnreadable(doc_id, "non_integer")
-        revenue, costs, result = (int(c) for c in cells[1:])
+        try:
+            revenue, costs, result = (int(c) for c in cells[1:])
+        except ValueError as exc:
+            # Python refuses to convert a digit string past its length limit (review CR-001).
+            raise SheetsUnreadable(doc_id, "out_of_range") from exc
         if not all(_INT64_MIN <= v <= _INT64_MAX for v in (revenue, costs, result)):
             raise SheetsUnreadable(doc_id, "out_of_range")
         if result != revenue - costs:

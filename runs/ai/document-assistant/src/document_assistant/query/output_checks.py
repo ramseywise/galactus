@@ -14,6 +14,8 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+import structlog
+
 from document_assistant.query.input_checks import name_tokens
 from document_assistant.stores import STOPWORDS, Chunk, FieldRow, lexical_score, tokenise
 from document_assistant.tools import (
@@ -595,5 +597,9 @@ def check_computation(*, reply_text: str, results: Sequence[SheetResult]) -> Com
     """The first failing rule names the reason; code renders every figure. Never raises."""
     try:
         return _check_computation(reply_text, results)
-    except Exception:  # noqa: BLE001 — hostile input returns a verdict, never an exception
+    except Exception as exc:  # noqa: BLE001 — hostile input returns a verdict, never an exception
+        # A fault in the check itself is logged so it is not read as the model's (review SI-002).
+        structlog.get_logger(__name__).warning(
+            "query.check_computation.fault", error=type(exc).__name__
+        )
         return _computation_fail("bad_reply", "the reply or results could not be read")

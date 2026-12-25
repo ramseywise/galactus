@@ -108,6 +108,14 @@ def test_case06_header_only() -> None:
     assert why_of(HEADER + "\n") == "no_rows"
 
 
+def test_review_cr001_overlong_digit_string_is_refused_not_raised() -> None:
+    # Python refuses int() on more than 4300 digits; that must be a refusal, not a ValueError.
+    huge = "9" * 5000
+    assert why_of(wb(f"2024-01,{huge},0,{huge}")) == "out_of_range"
+    with pytest.raises(ParseError):
+        check_workbook(wb(f"2024-01,{huge},0,{huge}"))
+
+
 def test_case07_int64_range(tmp_path: Path) -> None:
     assert why_of(wb(f"2024-01,{2**63},0,{2**63}")) == "out_of_range"
     assert why_of(wb(f"2024-01,-{2**63 + 1},0,-{2**63 + 1}")) == "out_of_range"
@@ -1427,6 +1435,8 @@ def test_case71b_every_unstored_spreadsheet_counts(corpus_seed0: Path, tmp_path:
     assert set(unread.values()) <= {"unreadable", "unsupported", "reply_unusable"} and (
         "unclassified" not in unread.values()
     )
+    # The renamed-header CSV is the one the scripted gateway answers `other` for (review TE-003).
+    assert unread["c1/c1-renamed.csv"] == "reply_unusable"
     handle = open_for(db, text, "c1", tmp_path)
     schema = call(handle, "query_table", {"op": "schema"})
     paths = tuple(sorted(unread))
@@ -1623,3 +1633,68 @@ def test_case73_rows_results_carry_no_ref(c1_handle: Any) -> None:
     assert (
         check_computation(reply_text=reply, results=[schema, rows, first]).reason == "unknown_ref"
     )
+
+
+# --- Review fixes: a fault is logged, not dropped --------------------------------------------
+
+
+def test_review_si001_sheet_tool_fault_is_logged(
+    c1_handle: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from structlog.testing import capture_logs
+
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("storage fault")
+
+    monkeypatch.setattr(tools, "_run_query", broken)
+    with capture_logs() as logs:
+        result = tools.run_sheet_tool("query_table", {"op": "list_tables"}, c1_handle)
+    assert result.status == "error"  # the model still gets a refusal, never an exception
+    assert [(e["event"], e["tool"], e["error"]) for e in logs] == [
+        ("tools.sheet_tool.fault", "query_table", "RuntimeError")
+    ]
+
+
+def test_review_si002_check_fault_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    from document_assistant.query import output_checks
+    from structlog.testing import capture_logs
+
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise KeyError("harness defect")
+
+    monkeypatch.setattr(output_checks, "_check_computation", broken)
+    with capture_logs() as logs:
+        verdict = output_checks.check_computation(reply_text="{}", results=[])
+    assert verdict.ok is False and verdict.reason == "bad_reply"
+    assert [(e["event"], e["error"]) for e in logs] == [
+        ("query.check_computation.fault", "KeyError")
+    ]
+
+
+def test_review_si005_failed_build_logs_its_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from structlog.testing import capture_logs
+
+    monkeypatch.setitem(stores._SHEET_STATEMENTS, "insert", "INSERT INTO nowhere VALUES (?)")
+    with capture_logs() as logs, pytest.raises(SheetsRefused):
+        build_sheets([table()], tmp_root=tmp_path)
+    assert [e["event"] for e in logs] == ["stores.build_sheets.failed"]
+    assert logs[0]["error"].endswith("Exception") or logs[0]["error"].endswith("Error")
+
+
+def test_review_te004_a_sheet_handle_holds_only_its_own_company(db0: Path, tmp_path: Path) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    c1 = tools.open_sheets(scoped(db0, "c1"), tmp_root=tmp_path / "a")
+    c2 = tools.open_sheets(scoped(db0, "c2"), tmp_root=tmp_path / "b")
+    c1_ids = {row[0] for row in c1.list_tables()}
+    c2_ids = {row[0] for row in c2.list_tables()}
+    assert c1_ids and all(i.startswith("c1-") for i in c1_ids)
+    assert c2_ids and all(i.startswith("c2-") for i in c2_ids)
+    theirs = sorted(c2_ids)[0]
+    # Another company's table, named through c1's handle, is refused and returns no rows.
+    refused = compute(c1, op="sum", table=theirs, column="revenue_minor")
+    assert refused.status == "error" and refused.source is None
+    assert compute(c2, op="sum", table=theirs, column="revenue_minor").status == "ok"
+    assert c1.rows(theirs, "0000-00", "9999-99") == []
