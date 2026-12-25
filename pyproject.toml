@@ -154,6 +154,7 @@ testpaths = [
     "runs/ml/lending/tests",
     "runs/ml/credit/tests",
     "runs/ml/experiment-readout/tests",
+    "runs/ml/columnar-transforms/tests",
     "template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
     "template/_scaffold/{{ py_project_root }}/tests/unit/ml",
     "runs/_shared/tests",
@@ -168,6 +169,7 @@ testpaths = [
     "runs/ai/document-assistant/tests",
     "template/_scaffold/{{ py_project_root }}/tests/unit/retrieval",
     "template/_scaffold/{{ py_project_root }}/tests/unit/jobs",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/migrations",
 ]
 asyncio_mode = "auto"
 markers = [

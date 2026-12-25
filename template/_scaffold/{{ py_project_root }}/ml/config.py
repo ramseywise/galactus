@@ -127,4 +127,62 @@ class ServeSettings(BaseSettings):
         return value
 
 
+class IngestSettings(BaseSettings):
+    """Settings for `ml.ingest` readers, read when a reader is called, not at import.
+
+    Prefix `ML_INGEST_`. As with `ServeSettings`, an unknown `ML_INGEST_*` key stops
+    startup (a misspelled `ML_INGEST_DSN` must not fall back to "no database"), and the
+    error names keys, never values. Nothing defaults to a path or a DSN: an unset or
+    blank database DSN or watermark directory refuses (`IngestRefused`), because a check
+    that cannot run must not widen access (contracts 3 and 6).
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="ML_INGEST_",
+        extra="ignore",
+        protected_namespaces=(),
+    )
+
+    def __init__(self, **values: Any) -> None:
+        known = {f"ML_INGEST_{name}".upper() for name in type(self).model_fields}
+        present = {**dotenv_values(".env"), **os.environ}
+        unknown = sorted(
+            k for k in present if k.upper().startswith("ML_INGEST_") and k.upper() not in known
+        )
+        if unknown:
+            raise ValueError(f"unknown ingest setting(s): {unknown}; known: {sorted(known)}")
+        super().__init__(**values)
+
+    max_bytes: int = 50_000_000
+    """Cap on a file read, checked from `stat` before parsing."""
+    watermark_dir: Path | None = None
+    database_dsn: SecretStr | None = None
+    """Database DSN. Empty or whitespace counts as unset."""
+
+    @field_validator("max_bytes")
+    @classmethod
+    def _positive(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("max_bytes must be positive")
+        return value
+
+    def require_dsn(self) -> str:
+        """The DSN, or `IngestRefused` when unset or blank. Never echoes the value."""
+        from ml.ingest.readers import IngestRefused
+
+        dsn = self.database_dsn.get_secret_value().strip() if self.database_dsn else ""
+        if not dsn:
+            raise IngestRefused("database DSN is not configured (ML_INGEST_DATABASE_DSN)")
+        return dsn
+
+    def require_watermark_dir(self) -> Path:
+        """The watermark directory, or `IngestRefused` when unset."""
+        from ml.ingest.readers import IngestRefused
+
+        if self.watermark_dir is None or not str(self.watermark_dir).strip():
+            raise IngestRefused("watermark directory is not configured (ML_INGEST_WATERMARK_DIR)")
+        return self.watermark_dir
+
+
 settings = MLSettings()

@@ -1290,6 +1290,16 @@ def test_case52_one_stage_list_in_run_py() -> None:
     assert set(r._STAGE_SPECS) == set(r.STAGE_GATES)
     action = next(a for a in r.build_parser()._actions if a.dest == "stage")
     assert set(action.choices) == choices
+    # One literal names the stages: `STAGE_ORDER`. Any other list of them is derived from it.
+    names = {"clause_quote", *r.STAGE_GATES}
+    tree = ast.parse(Path(r.__file__).read_text("utf-8"))
+    literals = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set))
+        and len({e.value for e in node.elts if isinstance(e, ast.Constant)} & names) >= 4
+    ]
+    assert len(literals) == 1
 
 
 def test_case53_gate_path_comes_from_stage_gate_paths(

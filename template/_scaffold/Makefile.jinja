@@ -11,6 +11,9 @@
         {{ adk }}-up {{ adk }}-down {{ adk }}-wait {{ adk }}-chat \
 {%- endif %}
         eval-heuristic eval-gate eval-render eval-compare \
+{%- if include_ml and has_python %}
+        ml-run ml-backfill ml-check-vars \
+{%- endif %}
 {%- if include_interaction_evals %}
         eval-grade eval-grade-gate eval-interactions-report eval-calibrate eval-label-calibrate \
 {%- endif %}
@@ -189,6 +192,39 @@ test-integration:
 # typescript-only: the suite lives in {{ ts_project_root }}/ (see ts-test).
 test: ts-test
 {% endif %}
+{% if include_ml and has_python -%}
+# --- ML pipeline (plain runner, nothing schedules itself) ---
+# One date partition, or an inclusive range. Exit codes: 0 ok or ok_with_skips, 2 usage or
+# config, 3 a partition failed, 4 a partition is locked. Read runs/<date>/_run.json: a
+# status of `running` means the run was killed and is incomplete.
+#
+#   make ml-run DATE=2026-12-25 ML_MODEL=models/m.joblib ML_INPUT='data/{partition}.csv' \
+#        ML_OUT=out ML_MIN_ROWS=100 ML_REFERENCE=data/reference.csv
+#   make ml-backfill START=2026-12-01 END=2026-12-25 ...same variables...
+#
+# Cron example (cron has no `make` env: set MAILTO so a non-zero exit reaches a person; the
+# date is computed by the caller, in the business-day timezone it chooses):
+#   MAILTO=you@example.com
+#   0 6 * * * cd /path/to/repo && make ml-run DATE=$(python3 -c 'import datetime;print(datetime.date.today()-datetime.timedelta(1))') ML_MODEL=... ML_INPUT=... ML_OUT=... ML_MIN_ROWS=... ML_REFERENCE=...
+ML_REF_ARGS = $(if $(ML_NO_REFERENCE),--no-reference,$(if $(ML_REFERENCE),--reference $(ML_REFERENCE),))
+ML_COMMON = --model $(ML_MODEL) --input '$(ML_INPUT)' --out $(ML_OUT) --min-rows $(ML_MIN_ROWS) $(ML_REF_ARGS) $(if $(ML_ID_COLUMN),--id-column $(ML_ID_COLUMN),) $(if $(ML_READY_MARKER),--ready-marker '$(ML_READY_MARKER)',)
+
+ml-check-vars:
+	@test -n "$(ML_MODEL)" || { echo "ML_MODEL is required"; exit 2; }
+	@test -n "$(ML_INPUT)" || { echo "ML_INPUT is required, e.g. 'data/{partition}.csv'"; exit 2; }
+	@test -n "$(ML_OUT)" || { echo "ML_OUT is required"; exit 2; }
+	@test -n "$(ML_MIN_ROWS)" || { echo "ML_MIN_ROWS is required (partition row floor)"; exit 2; }
+	@test -n "$(ML_REFERENCE)$(ML_NO_REFERENCE)" || { echo "ML_REFERENCE is required, or ML_NO_REFERENCE=1 to skip drift explicitly"; exit 2; }
+
+ml-run: ml-check-vars
+	@test -n "$(DATE)" || { echo "DATE=YYYY-MM-DD is required"; exit 2; }
+	$(PY) -m ml.pipeline run --date $(DATE) $(ML_COMMON)
+
+ml-backfill: ml-check-vars
+	@test -n "$(START)" -a -n "$(END)" || { echo "START and END (YYYY-MM-DD) are required"; exit 2; }
+	$(PY) -m ml.pipeline backfill --start $(START) --end $(END) $(ML_COMMON)
+
+{% endif -%}
 # --- Lint / typecheck ---
 # Scoped to this project's own source, not the whole repo root — .claude/
 # ships vendored reference material (e.g. mcp-builder's example scripts) that

@@ -577,43 +577,39 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/api/online.py', symbol: create_app, where: template}
   - {path: runs/ml/credit/src/serve.py, symbol: serve_credit, where: run}
 - note: data-engineering/03-transform-and-orchestrate/02-orchestrate
-  status: lacking
-  slice: M4
-  note_text: "No pipeline runner, schedule or orchestrator in the scaffold; steps run by hand from the Makefile and notebooks."
-  absent:
-  - {glob: "template/_scaffold/**/*.py", pattern: "(?i)\\bdagster\\b|\\bairflow\\b|\\bprefect\\b|APScheduler|schedule\\.every|crontab"}
-  - {glob: "template/_scaffold/**/*.py", pattern: "(?i)\\bdagster\\b|\\bairflow\\b|\\bprefect\\b|APScheduler|schedule\\.every|crontab"}
-  - {glob: "template/_scaffold/**/*.py.jinja", pattern: "(?i)\\bdagster\\b|\\bairflow\\b|\\bprefect\\b|APScheduler|schedule\\.every|crontab"}
+  status: partial
+  note_text: "A plain runner (run_partition, python -m ml.pipeline, Makefile ml-run) with a cron example in the Makefile and README. Nothing schedules itself: there is no scheduler process, DAG solver, retry or orchestrator."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/runner.py', symbol: run_partition, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/__main__.py', symbol: main, where: template}
 - note: data-engineering/03-transform-and-orchestrate/04-idempotency-and-backfills
-  status: lacking
-  slice: M4
-  note_text: "No partitioned idempotent run and no backfill command. The RAG corpus drop-and-rebuild and hash dedupe are not ML-pipeline backfill."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)backfill|partition_key|partition_date|run_partition"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)backfill|partition_key|partition_date|run_partition"}
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/runner.py', symbol: backfill, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/runner.py', symbol: run_partition, where: template}
 - note: data-engineering/05-quality-and-observability/02-monitors-and-lineage
-  status: lacking
-  slice: M4
-  note_text: "Drift monitors exist (see the drift row) but nothing runs them on a schedule, and no lineage record links outputs to inputs."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)lineage|openlineage"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)lineage|openlineage"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)lineage|openlineage"}
+  status: partial
+  note_text: "The drift monitor runs per partition as a pipeline step and a lineage record links each output to its inputs and code. No alert transport and no OpenLineage events: a failure is an exit code and _run.json, and nothing schedules the run."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/standard.py', symbol: drift_step, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/lineage.py', symbol: write_lineage, where: template}
 - note: data-engineering/02-ingest-and-modelling/01-ingest
-  status: lacking
-  slice: M5
-  note_text: "ml/ingest holds only the contract check: no file, API or database reader and no incremental connector. The notebooks are the only file readers."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/ingest/**/*.py", pattern: "read_csv|read_parquet|read_sql|requests\\.|httpx\\.|def\\s+(?:load|read|fetch|ingest)_\\w+|cursor"}
+  status: partial
+  note_text: "CSV, Parquet and DB-API readers run the contract check, and read_incremental proposes a watermark that the caller commits after its own write (at-least-once; single writer, no lock, late commits and hard deletes unhandled). No API reader (needs a stored approval). Parquet path unverified without pyarrow: it is not a declared dependency and its round-trip test skips where pyarrow is absent. The DB reader is tested on sqlite3 and a fake %s cursor, never a live Postgres."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_csv_checked, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_sql_checked, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_parquet_checked, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/incremental.py', symbol: read_incremental, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/tests/unit/ml/test_ml_incremental.py', symbol: test_failed_downstream_rereads_batch, where: template}
 - note: data-engineering/05-quality-and-observability/04-schema-and-data-migrations
-  status: lacking
-  slice: M5
-  note_text: "One initial migration (0001_tenancy.sql.jinja) and no migration runner or expand-only second step."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/**/*.py", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
-  - {glob: "template/_scaffold/supabase/**/*.sql.jinja", pattern: "(?i)schema_migrations|migrations_applied|ADD COLUMN IF NOT EXISTS"}
+  status: partial
+  note_text: "core/migrations/runner.py applies numbered SQL with a sha256 ledger, refuses an edited applied file, and defers to the Supabase CLI when its table exists; 0002 is an expand-only column. Tested on SQLite and fixture files only: 0001 uses auth.users and uuid-ossp and has never run through the runner, 0002 is checked by lint, and nothing ran against live Postgres or Supabase. No down-migrations by design."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/migrations/runner.py', symbol: apply, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/migrations/runner.py', symbol: status, where: template}
+  - {path: 'template/_scaffold/supabase/migrations/0002_items_description.sql.jinja', pattern: 'add column if not exists', where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/tests/unit/migrations/test_core_migrate_runner.py', symbol: test_apply_refuses_edited_migration, where: template}
 - note: data-engineering/04-warehouse-lakehouse-streaming/04-kafka-and-stream-semantics
   status: partial
   note_text: "Queue semantics written against SQS in jobs/README.md (no ordering, receive count instead of offsets, replay only through a bounded replay_dead); no consumer groups, offsets or log replay, and no Kafka or Kinesis consumer."

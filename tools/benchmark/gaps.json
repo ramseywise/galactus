@@ -4,6 +4,7 @@
   "ai/marketing-comms": "No live summary exists. evals/run.py --dry-run --json prints rates from the scripted adapter only.",
   "ai/order-voice": "Summaries under evals/reports/ are git-ignored and do not say live or scripted; the end-to-end ones come from a scripted oracle and carry no scored count.",
   "ml/best-time-to-call-challenge": "No machine-readable summary: artifacts/ is empty and REPORT.md is prose.",
+  "ml/columnar-transforms": "No summary: the run prints a scan report and has no live or scripted source field.",
   "ml/credit": "No eval output: docs/ holds only PROVENANCE.md.",
   "ml/customer segmentation": "docs/segments.json is git-ignored local output and does not say live or scripted.",
   "ml/fraud": "docs/summary.json is tracked but does not say live or scripted, and its rates are unrounded fractions, not one-decimal percentages.",

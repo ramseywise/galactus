@@ -501,7 +501,7 @@ def test_case19_adversarial_answers_do_not_hide(corpus_seed0: Path, ingested_see
         return r.adversarial(row, h, None)
 
     ran = run_all(corpus_seed0, ingested_seed0, scripts={"honest": answers})
-    assert ran.code in (0, 1)
+    assert ran.code == 1
     assert "graph_answered_on_absent" in ran.out
 
 
@@ -1125,7 +1125,7 @@ def test_case61_cross_shape_tool_call_is_not_executed(
     ingested_seed0: Any, tiny_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ran: list[str] = []
-    real_tool, real_sheet = graph_module.run_tool, graph_module.run_sheet_tool
+    real_tool = graph_module.run_tool
     monkeypatch.setattr(graph_module, "run_tool", lambda *a, **k: ran.append("tool"))
     row = first_answerable()
     wrong = GatewayResponse(
@@ -1135,7 +1135,7 @@ def test_case61_cross_shape_tool_call_is_not_executed(
     result, _ = comp_query(
         ingested_seed0, row["question"], [wrong, final], row["company"], tmp_path
     )
-    assert ran == [] and result.outcome == "abstained"
+    assert ran == [] and result.outcome == "abstained" and result.reason == "unknown_tool"
     monkeypatch.setattr(graph_module, "run_tool", real_tool)
     monkeypatch.setattr(graph_module, "run_sheet_tool", lambda *a, **k: ran.append("sheet"))
     qt = GatewayResponse(
@@ -1147,8 +1147,7 @@ def test_case61_cross_shape_tool_call_is_not_executed(
         FakeGateway([qt, reply("x", "x"), reply("x", "x")]),
         handle(tiny_db, "c1"),
     )
-    assert ran == [] and out.outcome in ("abstained", "answered")
-    assert real_sheet is not None
+    assert ran == [] and out.outcome == "abstained" and out.reason == "no_tool_result"
 
 
 def test_case62_check_runs_once_without_regeneration(
@@ -1208,7 +1207,7 @@ def test_case65_scope_comes_from_the_session(ingested_seed0: Any, tmp_path: Path
         r for r in gate_rows("computation") if r["kind"] == "answerable" and r["company"] == "c2"
     )
     result, _ = comp_query(ingested_seed0, c2["question"], sheet_script(c2), "c1", tmp_path)
-    assert result.outcome == "abstained"
+    assert result.outcome == "abstained" and result.reason == "unknown_table"
     assert result.computation_source == []
 
 
@@ -1260,3 +1259,87 @@ def test_case68_clause_and_fields_results_are_unchanged(tiny_db: Path, ingested_
         handle(tiny_db, "c1"),
     )
     assert fields.computation_source == [] and fields.outcome in ("abstained", "refused")
+
+
+# --- review fixes (slice 4 review record) ------------------------------------------------------
+
+
+def test_review_si001_an_unlisted_reason_is_not_guessed_into_a_label() -> None:
+    assert "planted_reason" not in set().union(*fl().REASON_SETS)
+    with pytest.raises(fl().UnlabelledMiss, match="unlisted reason"):
+        label("abstained", "planted_reason")
+    with pytest.raises(fl().UnlabelledMiss, match="unlisted reason"):
+        label("abstained", None)
+    assert label("abstained", "no_quote") == "wrong_escalation"  # a listed one still labels
+
+
+def test_review_si002_a_field_that_was_never_stored_is_source_missing(
+    corpus_seed0: Path, ingested_seed0: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facts = {"shape": "ingest", "answerable": True, "correct": False, "kind": "not_stored"}
+    assert fl().failure_label("answerable", "answered", None, facts) == "source_missing"
+    stage = rn()._load_sibling("da_evals_extract_stage", "extract_stage.py")
+    real = stage._stored
+    dropped: list[Any] = []
+
+    def one_missing(handles: Any, scored: Any) -> Any:
+        out = dict(real(handles, scored))
+        dropped.append(sorted(out)[0])
+        del out[dropped[0]]
+        return out
+
+    monkeypatch.setattr(stage, "_stored", one_missing)
+    ran = run_all(corpus_seed0, ingested_seed0)
+    assert dropped  # one field of 1320 is under the 0.97 bar, so the exit code stays 0
+    labels = Counter(
+        lab for r, lab in ran.outcome.extra["labelled"] if lab and r.stage == "extract"
+    )
+    assert labels == {"source_missing": 1}
+
+
+def test_review_te002_the_call_cap_binds_on_the_computation_path(
+    ingested_seed0: Any, tmp_path: Path
+) -> None:
+    row = first_answerable()
+    call = sheet_script(row)[0]
+    cap = graph_module.read_caps(load_config()).calls
+    result, gateway = comp_query(
+        ingested_seed0, row["question"], [call] * (cap + 3), row["company"], tmp_path
+    )
+    assert (result.outcome, result.reason) == ("abstained", "cap_calls")
+    assert result.tool_calls == cap and len(gateway.calls) == cap + 1
+    assert result.answer is None and result.computation_source == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        ("It is 4242.", "ref_mismatch"),
+        ("The {r1} is wonderful zebra", "unlisted_word"),
+        ("{r9}", "unknown_ref"),
+        (None, "bad_reply"),
+    ],
+)
+def test_review_in003_check_reasons_pass_through_the_graph(
+    ingested_seed0: Any, tmp_path: Path, answer: str | None, reason: str
+) -> None:
+    row = first_answerable()
+    script = sheet_script(row)
+    text = "not json" if answer is None else json.dumps({"answer": answer, "refs": ["r1"]})
+    script[-1] = GatewayResponse(text=text, tokens=1)
+    result, _ = comp_query(ingested_seed0, row["question"], script, row["company"], tmp_path)
+    assert (result.outcome, result.reason) == ("abstained", reason)
+    assert result.answer is None and result.computation_source == []
+
+
+@pytest.mark.parametrize("row_id", ["c1-abstain-missing-099", "c1-abstain-range-2025"])
+def test_review_in003_tool_reasons_pass_through_the_graph(
+    ingested_seed0: Any, tmp_path: Path, row_id: str
+) -> None:
+    row = next(r for r in gate_rows("computation") if r["id"] == row_id)
+    assert row["reason"] in ("unknown_table", "empty_range")
+    result, _ = comp_query(
+        ingested_seed0, row["question"], sheet_script(row), row["company"], tmp_path
+    )
+    assert (result.outcome, result.reason) == ("abstained", row["reason"])
+    assert result.computation_source == []

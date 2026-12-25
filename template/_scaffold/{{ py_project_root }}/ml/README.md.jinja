@@ -28,6 +28,52 @@ Each module is self-contained — import only what you need
 (`from ml.model_comparison.compare import compare_classifiers`). None of
 these modules import from each other or from `{{ py_project_root }}/{{ ai_source_root }}/agents/`.
 
+## Pipeline runner (`ml/pipeline/`)
+
+A plain per-date runner around batch scoring and the drift monitor. Nothing schedules itself:
+`python -m ml.pipeline run|backfill` (or `make ml-run`, `make ml-backfill`) is what cron calls.
+
+```
+python -m ml.pipeline run --date 2026-12-25 --model m.joblib --input 'data/{partition}.csv' \
+    --out out --min-rows 100 --reference data/reference.csv     # or --no-reference
+python -m ml.pipeline backfill --start 2026-12-01 --end 2026-12-25 ...same flags...
+python -m ml.pipeline backfill --dates-file out/runs/_backfill/2026-12-01_2026-12-25.failed ...
+```
+
+Output tree under `--out`: `scores/<date>/` (batch scoring), `monitors/<date>/drift.json`,
+`lineage/<date>/<step>.json`, `runs/<date>/_run.json`, `history/<date>/<run_id>/`.
+
+- **Reads and decisions you must make.** `--min-rows` (a partition below it fails before scoring)
+  and either `--reference` or `--no-reference` are required. A requested reference that is
+  missing fails the step; only `--no-reference` gives a `skipped` drift step (run status
+  `ok_with_skips`, and the CLI prints the skipped count). The reference must not contain the
+  partition under test: shared `--id-column` values or an identical sample fail the step.
+  Drift below `--min-drift-rows` (default 200) still computes but is `low_power` and
+  `retrain_recommended` is `null`. CSV only; ids are read as text.
+- **Exit codes.** 0 ok or ok_with_skips; 2 usage or config (model load, bad date, missing
+  `{partition}` in `--input`); 3 one or more partitions failed; 4 a partition is locked. 137 or
+  -9 means the process was killed: read `runs/<date>/_run.json`. `running` means incomplete,
+  whatever outputs are present. Set `MAILTO` in the crontab so a non-zero exit reaches someone.
+- **Which day.** The CLI never reads the clock; the caller passes the date and chooses the
+  business-day timezone. `--ready-marker 'data/{partition}._SUCCESS'` fails a partition whose
+  input is not marked complete. Cron example (no GNU `date -d`):
+  `0 6 * * * cd /path/to/repo && make ml-run DATE=$(python3 -c 'import datetime;print(datetime.date.today()-datetime.timedelta(1))') ML_MODEL=... ML_INPUT=... ML_OUT=... ML_MIN_ROWS=... ML_REFERENCE=...`
+- **Lineage.** Each step output has a record with a `deterministic` block (input fingerprints,
+  output sha256, model version, `code_version`: git sha, dirty flag and a hash of the `ml/`
+  source) that a rerun on the same inputs reproduces, and a `run` block (`run_id`,
+  `started_at`). A failed step rewrites its record as `failed`; later steps are marked
+  `stale_since_run_id`.
+- **Reruns and rollback.** A rerun replaces outputs atomically. Every `ok` run is also copied to
+  `history/<date>/<run_id>/` and never deleted by the runner. To roll back, copy
+  `history/<date>/<run_id>/scores.csv` over `scores/<date>/scores.csv` (write to a temp file
+  beside it, then `mv`). Prune `history/` yourself, e.g.
+  `find out/history -mindepth 2 -maxdepth 2 -mtime +90 -exec rm -r {} +`.
+- **Locks.** One run per partition: `runs/<date>/.lock` is taken with create-exclusive and
+  removed afterwards. A second run exits 4 at once, with no retry. After a hard kill the lock
+  stays; if no run is active, delete that file.
+- **Not built.** No scheduler process, DAG solver, retries, alert transport or OpenLineage
+  events.
+
 ## Discovery-to-delivery workflow
 
 A typical path through these modules, in the order most projects actually use
