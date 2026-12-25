@@ -143,11 +143,17 @@ def run_classification(
     results: list[ModelResult] = []
     skipped: dict[str, str] = {}
 
-    tuning_cfg = TuningConfig(
-        n_trials=tune_trials,
-        inner_splits=tune_inner_splits,
-        scoring=search_scoring(is_binary=is_binary),
-        n_jobs=tune_jobs,
+    # Built only when tuning: its __post_init__ validates, and an untuned run must
+    # not fail on arguments it never uses.
+    tuning_cfg = (
+        TuningConfig(
+            n_trials=tune_trials,
+            inner_splits=tune_inner_splits,
+            scoring=search_scoring(is_binary=is_binary),
+            n_jobs=tune_jobs,
+        )
+        if tune
+        else None
     )
 
     for name, estimator in specs.items():
@@ -178,7 +184,7 @@ def run_classification(
             continue
         results.append(result)
 
-        if tune and get_search_space(name) is not None:
+        if tuning_cfg is not None and get_search_space(name) is not None:
             try:
                 results.append(_fit_one(**fit_kwargs, tuning=tuning_cfg))  # f"{name}_tuned"
             except Exception as exc:

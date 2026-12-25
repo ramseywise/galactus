@@ -1179,12 +1179,14 @@ observability_provider:
 # never reaches the tracing backend (CLAUDE.md.jinja, DESIGN.md.jinja).
 include_security_guards:
   type: bool
-  # Narrower than is_agent_shaped: guards.py's only importers are the lg_agent
-  # nodes (guardrail/generate/retrieve). An agent-shaped project with
-  # primary_chat_agent=none — project_type=rag is the live case — renders no
-  # such nodes, so is_agent_shaped alone shipped the whole security/ layer with
-  # nothing able to call it. Caught by scripts/check_imports.py (AIT-51).
-  default: "{{ is_agent_shaped and primary_chat_agent in ['lg_agent', 'both'] }}"
+  # Narrower than is_agent_shaped: guards.py's importers are the lg_agent nodes
+  # (guardrail/generate/retrieve) and rag_agent's retrieve node, which filters
+  # retrieved text with filter_content. An agent-shaped project with neither
+  # renders nothing able to call the layer, so is_agent_shaped alone shipped it
+  # dead. Caught by scripts/check_imports.py (AIT-51). `or include_rag_agent`
+  # stands outside is_agent_shaped on purpose: the ML shape can opt into
+  # rag_agent, and its retrieve node imports guardrails wherever it renders.
+  default: "{{ (is_agent_shaped and primary_chat_agent in ['lg_agent', 'both']) or include_rag_agent }}"
   # A3 invariant: derived, never asked — drive it with
   # -d include_security_guards=false.
   when: false
@@ -1427,7 +1429,8 @@ _tasks:
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/metrics/retrieval.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/nodes/retrieve.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_retrieve.py '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_retrieval_metrics.py' }}
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_retrieval_metrics.py '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py' }}
   # terraform/ is an AWS-only IaC skeleton (ECS Fargate + ALB, provider "aws") —
   # sending it to a GCP project would ship the wrong cloud's IaC, which is worse
   # than shipping none. containers/ still ships regardless (Dockerfiles/compose
@@ -1490,7 +1493,7 @@ _tasks:
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
-  - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py' }}"
+  - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_guard.py' }}"
   # observability/ (step 3′) is agentic-only — an ml-only or non-agent project
   # has no LLM calls to trace. Removed from staging (not the final path), same
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root

@@ -43,6 +43,14 @@ def _dot(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True))
 
 
+def _stale(stored_ids: list[str], keep_ids: set[str]) -> list[str]:
+    """The stored ids a ``prune(keep_ids)`` removes. An empty ``keep_ids`` removes
+    nothing: a corpus that read as empty must not be able to empty the store."""
+    if not keep_ids:
+        return []
+    return [rid for rid in stored_ids if rid not in keep_ids]
+
+
 class DuckDBVectorIndex:
     def __init__(self, database_path: str) -> None:
         path = Path(database_path)
@@ -75,6 +83,15 @@ class DuckDBVectorIndex:
                 "VALUES (?, ?, ?, ?)",
                 [rid, text, title, vec],
             )
+
+    def prune(self, keep_ids: set[str]) -> int:
+        """Delete every row whose id is not in ``keep_ids``; returns how many went.
+        An empty ``keep_ids`` deletes nothing (see :func:`_stale`)."""
+        rows = self._con.execute("SELECT id FROM rag_chunks").fetchall()
+        stale = _stale([rid for (rid,) in rows], keep_ids)
+        for rid in stale:
+            self._con.execute("DELETE FROM rag_chunks WHERE id = ?", [rid])
+        return len(stale)
 
     def similarity_search(self, query: str, k: int = 5) -> list[tuple[str, str, str, float]]:
         """Returns (id, title, text, score) tuples, best match first."""
@@ -130,6 +147,16 @@ class MemoryVectorIndex:
         for (rid, title, text), vec in zip(records, vectors, strict=True):
             self._records[rid] = (title, text, vec)
         self._save_snapshot()
+
+    def prune(self, keep_ids: set[str]) -> int:
+        """Delete every record whose id is not in ``keep_ids``; returns how many went.
+        An empty ``keep_ids`` deletes nothing (see :func:`_stale`)."""
+        stale = _stale(list(self._records), keep_ids)
+        for rid in stale:
+            del self._records[rid]
+        if stale:
+            self._save_snapshot()
+        return len(stale)
 
     def similarity_search(self, query: str, k: int = 5) -> list[tuple[str, str, str, float]]:
         """Returns (id, title, text, score) tuples, best match first."""
@@ -236,6 +263,30 @@ class OpenSearchVectorIndex:
         ]
         bulk(self._client, actions, refresh="wait_for")
 
+    def prune(self, keep_ids: set[str]) -> int:
+        """Delete every document whose id is not in ``keep_ids``; returns how many went.
+        An empty ``keep_ids`` deletes nothing (see :func:`_stale`)."""
+        if not keep_ids or not self._client.indices.exists(index=self._index):
+            return 0
+        from opensearchpy.helpers import bulk, scan
+
+        stored = [
+            str(hit["_id"])
+            for hit in scan(
+                self._client,
+                index=self._index,
+                query={"query": {"match_all": {}}, "_source": False},
+            )
+        ]
+        stale = _stale(stored, keep_ids)
+        if stale:
+            bulk(
+                self._client,
+                [{"_op_type": "delete", "_index": self._index, "_id": rid} for rid in stale],
+                refresh="wait_for",
+            )
+        return len(stale)
+
     def similarity_search(self, query: str, k: int = 5) -> list[tuple[str, str, str, float]]:
         """Returns (id, title, text, score) tuples, best match first."""
         if self.doc_count() == 0:
@@ -327,6 +378,22 @@ class PostgresVectorIndex:
                     for (rid, title, text), vec in zip(records, vectors, strict=True)
                 ],
             )
+
+    def prune(self, keep_ids: set[str]) -> int:
+        """Delete every row whose id is not in ``keep_ids``; returns how many went.
+        An empty ``keep_ids`` deletes nothing (see :func:`_stale`). Call it after
+        ``upsert``, which is what creates the table."""
+        if not keep_ids:
+            return 0
+        from psycopg import sql
+
+        cur = self._conn.execute(
+            sql.SQL("DELETE FROM {table} WHERE NOT (id = ANY(%s))").format(
+                table=sql.Identifier(self._table)
+            ),
+            (sorted(keep_ids),),
+        )
+        return int(cur.rowcount)
 
     def similarity_search(self, query: str, k: int = 5) -> list[tuple[str, str, str, float]]:
         """Returns (id, title, text, score) tuples, best match first."""

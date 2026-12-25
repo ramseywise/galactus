@@ -1,0 +1,123 @@
+{
+  "code": {
+    "dirty": true,
+    "git_sha": "bf6b067314a177a7136f65a452fc3e6339f7cf1d",
+    "versions": {
+      "numpy": "2.5.2",
+      "pandas": "3.0.5",
+      "python": "3.12.14",
+      "scikit-learn": "1.9.0"
+    }
+  },
+  "data": {
+    "columns": [
+      "LIMIT_BAL",
+      "SEX",
+      "EDUCATION",
+      "MARRIAGE",
+      "AGE",
+      "PAY_0",
+      "PAY_2",
+      "PAY_3",
+      "PAY_4",
+      "PAY_5",
+      "PAY_6",
+      "BILL_AMT1",
+      "BILL_AMT2",
+      "BILL_AMT3",
+      "BILL_AMT4",
+      "BILL_AMT5",
+      "BILL_AMT6",
+      "PAY_AMT1",
+      "PAY_AMT2",
+      "PAY_AMT3",
+      "PAY_AMT4",
+      "PAY_AMT5",
+      "PAY_AMT6",
+      "default"
+    ],
+    "frame_hash": "41e78c9d3b7345376220523e73f8b1f97844f8aab91d81f7154265e3b67d47d1",
+    "n_cols": 24,
+    "n_rows": 29965,
+    "source_hash": {
+      "not_applicable": {
+        "reason": "source-file hash was not supplied; frame_hash is the record of record"
+      }
+    }
+  },
+  "execution": {
+    "folds": "kind=stratified n_splits=5 reason=no group or time structure declared \u2014 rows treated as exchangeable, class balance preserved per fold.",
+    "resolved_config": {
+      "calibrate": true,
+      "considered_and_kept": [
+        "BILL_AMT1",
+        "PAY_AMT1",
+        "PAY_0"
+      ],
+      "costs": "withheld: gate 1a has a direction (FN > FP) but no ratio",
+      "data": {
+        "citation": "Yeh, I-C. (2009). Default of Credit Card Clients. UCI Machine Learning Repository.",
+        "doi": "10.24432/C55S3H",
+        "horizon": "one month",
+        "horizon_source": "UCI variables table, column Y ('default payment next month')",
+        "license": "CC BY 4.0",
+        "name": "uci",
+        "source_url": "https://archive.ics.uci.edu/static/public/350/data.csv"
+      },
+      "dry_run": false,
+      "identifier_columns": [
+        "ID"
+      ],
+      "leakage_columns": [],
+      "models_run": [
+        "catboost_tuned",
+        "random_forest_tuned",
+        "catboost",
+        "random_forest",
+        "logistic",
+        "logistic_tuned"
+      ],
+      "n_splits": 5,
+      "nominal_columns": [
+        "SEX",
+        "EDUCATION",
+        "MARRIAGE"
+      ],
+      "output": "binary",
+      "sampling": "class_weight",
+      "target": "default",
+      "toolkit": {
+        "dirty": true,
+        "git_sha": "bf6b067314a177a7136f65a452fc3e6339f7cf1d",
+        "root": "template/_scaffold/{{ py_project_root }}/ml"
+      },
+      "tune": true,
+      "tune_trials": 20
+    },
+    "seed": 42
+  },
+  "headline_metric": "logistic_pr_auc",
+  "metrics": {
+    "catboost_brier": 0.13518855403294977,
+    "catboost_pr_auc": 0.5517425296663737,
+    "catboost_roc_auc": 0.7773271915613009,
+    "catboost_tuned_brier": 0.13378951454220936,
+    "catboost_tuned_pr_auc": 0.5589477720918546,
+    "catboost_tuned_roc_auc": 0.7824929602636658,
+    "logistic_brier": 0.1448515895807432,
+    "logistic_pr_auc": 0.504259877392945,
+    "logistic_roc_auc": 0.7235603371575592,
+    "logistic_tuned_brier": 0.14487261788237438,
+    "logistic_tuned_pr_auc": 0.5042142026231158,
+    "logistic_tuned_roc_auc": 0.7234091779481815,
+    "prevalence_floor": 0.22125813449023862,
+    "random_forest_brier": 0.1381225642109939,
+    "random_forest_pr_auc": 0.5360143504824563,
+    "random_forest_roc_auc": 0.7651377648849257,
+    "random_forest_tuned_brier": 0.13444906816088703,
+    "random_forest_tuned_pr_auc": 0.555527716718342,
+    "random_forest_tuned_roc_auc": 0.7781375312235292
+  },
+  "run_kind": "classification",
+  "schema_version": 1
+}

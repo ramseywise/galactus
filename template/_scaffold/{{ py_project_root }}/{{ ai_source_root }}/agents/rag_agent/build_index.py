@@ -38,7 +38,13 @@ def read_rows(jsonl_path: Path) -> list[dict]:
 
 def build_index(jsonl_path: Path) -> int:
     """Embed the corpus. With ``settings.chunk_size > 0`` each article is split first, with the
-    same ``chunk_rows`` the lexical index uses, so both indexes hold the same ids."""
+    same ``chunk_rows`` the lexical index uses, so both indexes hold the same ids.
+
+    The store ends up holding this corpus and nothing else: after the upsert, ids that are
+    not in it are deleted, as the lexical build (a full rebuild) already does. Without that
+    a change of ``chunk_size`` leaves the old ids beside the new ones, and an article
+    removed from the corpus stays retrievable. New rows are written before old ones go, so
+    a failed embed leaves the previous index whole; an empty corpus deletes nothing."""
     rows = read_rows(jsonl_path)
     if settings.chunk_size > 0:
         from core.retrieval.chunk import chunk_rows
@@ -46,4 +52,7 @@ def build_index(jsonl_path: Path) -> int:
         rows = chunk_rows(rows, settings.chunk_size, 0)
     index = get_vector_index()
     index.upsert([(row["id"], row["title"], row["text"]) for row in rows])
+    removed = index.prune({row["id"] for row in rows})
+    if removed:
+        log.info("removed %d id(s) no longer in %s", removed, jsonl_path)
     return len(rows)

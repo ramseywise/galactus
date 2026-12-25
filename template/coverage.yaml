@@ -29,7 +29,7 @@ rows:
   - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/guardrails/guards.ts.jinja', symbol: filterContent, where: template}
 - note: ai-engineering/03-harness-engineering/04-execution-boundaries
   status: partial
-  note_text: guard_turn is defined and never called (reference shape only, README says so), in Python and in TypeScript (guardTurn). Guards are wired per node on the LangGraph path and, in TypeScript, as checkInput, the tool filter and guardTextStream in handler.ts; rag_agent and ADK paths are unguarded. No tool allow-list, per-call timeout or cwd jail.
+  note_text: guard_turn is defined and never called (reference shape only, README says so), in Python and in TypeScript (guardTurn). Guards are wired per node on the LangGraph path and, in TypeScript, as checkInput, the tool filter and guardTextStream in handler.ts; rag_agent filters retrieved text with filter_content and has no input or output guard; the ADK path is unguarded. No tool allow-list, per-call timeout or cwd jail.
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/guardrails/guards.py.jinja', symbol: guard_turn, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/guardrails/guards.py.jinja', symbol: check_output, where: template}
@@ -128,7 +128,7 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: PostgresVectorIndex, where: template}
 - note: generative-ai/02-rag-retrieval/03-keyword-semantic-and-hybrid-search
   status: partial
-  note_text: "Dense search (DuckDBVectorIndex.similarity_search) and BM25 (corpus index.search) are fused by reciprocal_rank_fusion or weighted_blend, but only in rag_agent and only behind retrieval_mode=hybrid, which defaults to dense. The comparison picked the blend default on synthetic data against a weak hashed dense arm, so the choice is measured there, not on real documents."
+  note_text: "Dense search (DuckDBVectorIndex.similarity_search) and BM25 (corpus index.search) are fused by reciprocal_rank_fusion or weighted_blend, but only in rag_agent and only behind retrieval_mode=hybrid, which defaults to dense. The fusion default is the blend because it beat RRF on the document-assistant's synthetic hard set (nDCG@10 0.752 against 0.652, seed 0); that is the only comparison the choice rests on. On the same set the blend did not beat lexical-only search (0.773), so nothing here shows hybrid beating BM25, and the dense arm was hashed token counts, not an embedder."
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: similarity_search, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/index.py', symbol: search, where: template}
@@ -447,7 +447,7 @@ rows:
 - note: ai-engineering/07-inference-engineering/08b-serving-encoders-and-vision-models
   status: lacking
   slice: A1
-  note_text: "The scaffold loads a sentence-embedding model but serves no reranker or fine-tuned encoder and times neither, so no latency table exists for either (the A1 and D2 latency rows)."
+  note_text: "The scaffold loads a sentence-embedding model but serves no reranker or fine-tuned encoder and times neither, so no latency table exists for either (the A1 and D2 latency rows). A1 shipped the reranker seam with a no-op reranker only, by decision, so this row is still owed: by a model-based reranker behind that seam, or by D2's encoder."
   absent:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "CrossEncoder|onnxruntime|InferenceSession"}

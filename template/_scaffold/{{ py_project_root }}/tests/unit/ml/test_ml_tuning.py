@@ -354,6 +354,40 @@ def test_tune_off_adds_no_rows_and_no_search(monkeypatch):
     assert all(m.tuning is None for m in result.models)
 
 
+def test_tune_off_ignores_invalid_tuning_arguments():
+    """Untuned runs never use the tuning arguments, so they must not validate them."""
+    df = _df()
+    result = run_classification(
+        df,
+        target="target",
+        models=["logistic"],
+        calibrate=False,
+        seed=7,
+        tune=False,
+        tune_trials=0,
+        tune_inner_splits=1,
+    )
+    assert [m.name for m in result.models] == ["logistic"]
+
+
+def test_failed_tuned_row_is_skipped_not_fatal(monkeypatch):
+    """A search that raises costs only its `_tuned` row; the untuned row survives
+    and the failure is recorded. Catches the except branch being removed or
+    narrowed, which would abort the whole run."""
+    df = _df()
+
+    def boom(**_kw):
+        raise RuntimeError("search exploded")
+
+    monkeypatch.setattr(classification, "tuned_out_of_fold", boom)
+    result = _run(df, models=["logistic"])
+    names = [m.name for m in result.models]
+    assert "logistic" in names
+    assert "logistic_tuned" not in names
+    assert result.skipped["logistic_tuned"] == "RuntimeError: search exploded"
+    assert "logistic" not in result.skipped
+
+
 @pytest.mark.parametrize(
     ("kw", "output", "expected"),
     [

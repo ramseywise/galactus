@@ -145,11 +145,14 @@ if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject
       # package with no template variables of its own: for a file in `<pkg>/` or in
       # `tests/unit/<pkg>/`, run `tests/unit/<pkg>` when it exists (this is how the
       # template's `ml` and `experiments` tests run). Otherwise keep walking up.
+      # `evals` is excluded by name: its tests sit in `tests/unit/evals`, but the code
+      # they import lives under `{{ eval_root }}/` and exists only after rendering, so
+      # the directory fails at collection here whatever the change was.
       if [ -d "$d/tests" ] && [[ "$d" == *'{{'* ]]; then
         rest=${f#"$d"/}
         rest=${rest#tests/unit/}
         pkg=${rest%%/*}
-        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ -d "$d/tests/unit/$pkg" ]; then
+        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ "$pkg" != "evals" ] && [ -d "$d/tests/unit/$pkg" ]; then
           test_dirs="${test_dirs}${d}/tests/unit/${pkg}"$'\n'
           break
         fi

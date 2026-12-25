@@ -285,6 +285,14 @@ run
 eq "$RC" 0 "exit"; has "$CALLS" "{{ py_root }}/tests/unit/ml" "package tests run"; hasnt "$CALLS" "tests/unit/agents" "other template tests not run"; hasnt "$CALLS" "{{ py_root }}/tests " "whole template tree not run"
 end_case
 
+begin "the template's evals tests are not run in place: their code exists only after rendering"
+new_repo "template/_scaffold/{{ py_root }}/tests/unit/evals/test_m.py" "template/_scaffold/{{ py_root }}/tests/unit/ml/test_a.py" tests/unit/test_b.py
+touch_file "template/_scaffold/{{ py_root }}/tests/unit/evals/test_m.py"
+UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; hasnt "$CALLS" "uv run pytest template" "template evals tests not run"; has "$CALLS" "uv run pytest tests/unit " "root tests run"
+end_case
+
 begin "an untracked new .py file is linted and its tests run"
 new_repo src/a.py tests/test_a.py
 printf 'x = 3\n' > "$REPO/src/new_mod.py"

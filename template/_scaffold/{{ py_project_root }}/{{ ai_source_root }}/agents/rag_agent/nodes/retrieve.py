@@ -9,6 +9,7 @@ from agents.rag_agent.schema import Source
 from agents.rag_agent.settings import settings
 from agents.rag_agent.state import State
 from agents.rag_agent.vectorstore import get_vector_index
+from guardrails.guards import filter_content
 
 log = logging.getLogger(__name__)
 
@@ -16,9 +17,17 @@ log = logging.getLogger(__name__)
 def _hybrid(message: str, dense: list[tuple[str, str, str, float]]):
     """Fuse the dense list with the DuckDB FTS list. Imports stay here so dense mode
     never needs ``core`` or the lexical index."""
-    from core.pipelines.corpus.index import search
-    from core.retrieval.hybrid import merge_results
-    from core.retrieval.rerank import NoopReranker
+    try:
+        from core.pipelines.corpus.index import search
+        from core.retrieval.hybrid import merge_results
+        from core.retrieval.rerank import NoopReranker
+    except ImportError as exc:
+        # A project rendered without the corpus pipeline has rag_agent but not these.
+        raise RuntimeError(
+            f"retrieval_mode=hybrid needs {exc.name}, which this project does not have. "
+            "Hybrid retrieval is only available in a project rendered with the corpus "
+            "pipeline (core/pipelines/corpus and core/retrieval); set retrieval_mode=dense."
+        ) from exc
 
     lexical_path = settings.rag_lexical_db_path
     if not Path(lexical_path).is_file():
@@ -54,7 +63,13 @@ def retrieve_node(state: State) -> dict:
     retrieve_ms = (time.perf_counter() - start) * 1000.0
 
     sources = [Source(id=rid, title=title, score=score) for rid, title, _, score in results]
-    context_snippets = [f"# {title}\n{text}" for _, title, text, _ in results]
+    # Retrieved text is untrusted: a document can carry instructions. Filtered here, where
+    # it first becomes prompt material, so every consumer of context_snippets gets the
+    # neutralized text (dense and hybrid alike).
+    context_snippets = [
+        filter_content(f"# {title}\n{text}", source="retrieval").text
+        for _, title, text, _ in results
+    ]
 
     # Confidence stays the best dense cosine score: fused scores are not on that scale.
     top_score = dense[0][3] if dense else None

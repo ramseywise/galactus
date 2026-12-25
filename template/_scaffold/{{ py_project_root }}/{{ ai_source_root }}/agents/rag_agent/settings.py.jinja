@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,14 +39,18 @@ class Settings(BaseSettings):
 
     # retrieval_mode "dense" is the original behaviour. "hybrid" also queries the DuckDB FTS
     # index (built by `make rag-ingest` when retrieval_mode=hybrid) and fuses the two lists.
-    retrieval_mode: str = "dense"  # dense | hybrid
+    # A Literal, so a misspelt value ("Hybrid", "hybird") fails at startup instead of
+    # running dense without saying so.
+    retrieval_mode: Literal["dense", "hybrid"] = "dense"
     rag_lexical_db_path: str = "data/stores/rag_lexical.duckdb"
-    # Chosen by runs/ai/document-assistant/evals/retrieval.py on synthetic data; a test pins
-    # this default to evals/retrieval_decision.json.
+    # "blend" because it beat "rrf" in runs/ai/document-assistant/evals/retrieval.py; a test
+    # pins this default to evals/retrieval_decision.json. That is all the run settles: it
+    # was synthetic data with a hashed stand-in for the embedder, and neither fused list
+    # beat lexical-only search there. Measure hybrid on your own corpus before turning it on.
     fusion_method: str = "blend"
     retrieval_pool_k: int = 20
-    # 0 indexes whole articles. Delete the store file before changing chunk_size: the old
-    # ids stay in it and a re-ingest does not remove them.
+    # 0 indexes whole articles. Re-run `make rag-ingest` after changing it: the ingest
+    # replaces the old ids in both indexes.
     chunk_size: int = 0
     # No generation_temperature: thinking-by-default models (Opus 5, Fable 5,
     # Opus 4.8/4.7, Sonnet 5) reject temperature/top_p/top_k with a 400, and the

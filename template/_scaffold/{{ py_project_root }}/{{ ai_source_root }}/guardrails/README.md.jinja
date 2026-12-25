@@ -22,20 +22,33 @@ user turn, so `check_input` never sees it.
 
 ## Where each layer is already wired
 
+{% if primary_chat_agent in ["lg_agent", "both"] -%}
 The graph calls all three — this is not a library waiting to be adopted. Call
 sites, so you know what to change rather than what to add:
+{%- else -%}
+Only `filter_content` has a call site in this project: `rag_agent` retrieves
+and returns passages, and there is no chat graph here to run `check_input` or
+`check_output` around. Wire those two when you add an agent that takes a user
+turn or returns model text.
+{%- endif %}
 
 | Layer | Call site | What it guards |
 |---|---|---|
+{%- if primary_chat_agent in ["lg_agent", "both"] %}
 | `check_input` | `agents/{{ lg_agent_dir }}/nodes/guardrail.py` | the user turn, before any model call — a blocked turn costs no tokens |
 | `filter_content` | `agents/{{ lg_agent_dir }}/nodes/retrieve.py` | retrieved title + body, as the snippet is built |
 | `filter_content` | `agents/{{ lg_agent_dir }}/nodes/generate.py` | MCP tool results, before they re-enter the prompt |
 | `check_output` | `agents/{{ lg_agent_dir }}/nodes/generate.py` | the answer, before it leaves the graph |
-{% if has_corpus_pipeline %}
+{%- endif %}
+{%- if include_rag_agent %}
+| `filter_content` | `agents/rag_agent/nodes/retrieve.py` | retrieved title + body, dense and hybrid, as the snippet is built |
+{%- endif %}
+{% if has_corpus_pipeline or include_rag_agent %}
 Retrieval is filtered at `retrieve_node` rather than at `generate_node` so that
 any future consumer of `context_snippets` inherits the filtering — the guard
 sits where untrusted text first becomes prompt material.
 {% endif %}
+{%- if primary_chat_agent in ["lg_agent", "both"] %}
 `guardrail_node` owns the graph-shaped decision (verdict → `blocked` /
 `block_reason` state); the guard itself only returns a verdict. `guard_turn()`
 is the reference ordering for a new agent, not a function these nodes call —
@@ -45,6 +58,15 @@ they need to branch between layers, which `guard_turn` does not allow.
 distinct from behavioural guard tests: each docstring names the exact edit that
 makes it fail, so deleting a call site turns the suite red rather than leaving
 a passing suite around dead code. Add a case there whenever you add a call site.
+{%- else %}
+`guard_turn()` is the reference ordering for a new agent; nothing here calls it.
+{%- endif %}
+{%- if include_rag_agent %}
+
+The `rag_agent` call site has its wiring test in
+`tests/unit/retrieval/test_retrieve_guard.py`: it fails if the `filter_content`
+call is taken out of `retrieve_node`.
+{%- endif %}
 
 ### Adding a fourth call site
 
