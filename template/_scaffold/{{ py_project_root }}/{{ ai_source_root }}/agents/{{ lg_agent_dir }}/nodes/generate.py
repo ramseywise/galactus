@@ -13,30 +13,118 @@ for MCP tool output, before either re-enters the prompt.
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from langchain_core.tools import BaseTool
 
-from context_budget.context_budget import compact_history, should_compact, track_usage
+from context_budget.context_budget import (
+    cache_breakpoint,
+    cache_stats,
+    compact_history,
+    should_compact,
+    track_usage,
+)
 from guardrails.guards import check_output, filter_content
-from observability.spans import chat_span, execute_tool_span, record_finish_reason
+from observability.spans import (
+    chat_span,
+    execute_tool_span,
+    record_finish_reason,
+    record_latency_split,
+)
 
-from ..model.gateway import agenerate, get_client
+from ..model.cascade import escalation_reason, strong_model
+from ..model.gateway import agenerate, get_client, last_timing
 from ..model.mcp import get_mcp_tools
 from ..settings import settings
 from ..stall_detector import StallDetectedError, StallDetector
 from ..state import State
 
-_SYSTEM_PROMPT = """You are a support assistant answering questions using the provided \
-context articles and any tools available to you. If neither the context nor a tool \
-call can answer the question, say so plainly instead of guessing. Be concise.
+log = logging.getLogger(__name__)
 
-Context:
+# The static instructions carry the prompt-cache mark; the retrieved context follows
+# as an unmarked block, because the cache is keyed on the prefix up to the breakpoint
+# and per-turn content before it would make every retrieval a miss.
+# The instructions are about 40 tokens, far below the default model's
+# (claude-haiku-5-5) minimum cacheable prefix, so the marked prefix is below the
+# minimum cacheable length and real calls read a cache-hit rate of 0.0 until a
+# project's stable prefix grows past it. No real call has confirmed a non-zero read.
+_SYSTEM_INSTRUCTIONS = """You are a support assistant answering questions using the provided \
+context articles and any tools available to you. If neither the context nor a tool \
+call can answer the question, say so plainly instead of guessing. Be concise."""
+
+_CONTEXT_BLOCK = """Context:
 {context}
 """
 
 # Safety valve against a tool-call loop that never converges — not a quality target.
 _MAX_TOOL_TURNS = 4
+
+
+def _record_chat_span(_span: Any, response: Any) -> None:
+    """Token, cache, latency and finish-reason attributes for one chat span.
+
+    Called inside the with-block so the span is still open (set_attribute on an
+    ended span is a no-op in the OTel Python SDK). ``_span`` is None when OTel is
+    unavailable; ``record_finish_reason`` must still run then.
+    """
+    if _span is not None:
+        _span.set_attribute("gen_ai.usage.input_tokens", response.usage.input_tokens)
+        _span.set_attribute("gen_ai.usage.output_tokens", response.usage.output_tokens)
+        stats = cache_stats(response.usage)
+        _span.set_attribute("gen_ai.usage.cache_read_input_tokens", stats.cache_read)
+        _span.set_attribute("gen_ai.usage.cache_creation_input_tokens", stats.cache_creation)
+    record_latency_split(_span, *last_timing())
+    # Not span.set_attribute — record_finish_reason also arms chat_span's
+    # truncation warning, and it must run even when _span is None.
+    record_finish_reason(_span, response.stop_reason)
+
+
+def _response_text(response: Any) -> str:
+    return "".join(block.text for block in response.content if block.type == "text")
+
+
+async def _escalate(
+    reason: str,
+    strong: str,
+    system_prompt: list[dict],
+    messages: list[dict[str, Any]],
+    anthropic_tools: list[dict],
+    guard_reasons: tuple[str, ...],
+) -> str | None:
+    """Re-ask the strong model once. Returns its raw text, or None on any failure.
+
+    The cheap answer was never appended to ``messages`` and no tool ran on this
+    turn, so the re-call replays nothing. Failure is logged as ``cascade.failed``
+    and the caller falls back to the cheap answer; escalation never returns "".
+    """
+    log.info(
+        "cascade.escalated",
+        extra={
+            "reason": reason,
+            "from_model": settings.lg_model,
+            "to_model": strong,
+            "guard_reasons": list(guard_reasons),
+        },
+    )
+    try:
+        with chat_span(model=strong) as _span:
+            strong_response = await agenerate(
+                system_prompt, messages, tools=anthropic_tools, model=strong
+            )
+            _record_chat_span(_span, strong_response)
+    except Exception:
+        log.warning("cascade.failed", extra={"reason": "raised", "to_model": strong}, exc_info=True)
+        return None
+    track_usage(strong_response)
+    if strong_response.stop_reason == "tool_use":
+        log.warning("cascade.failed", extra={"reason": "tool_use", "to_model": strong})
+        return None
+    strong_text = _response_text(strong_response)
+    if not strong_text.strip():
+        log.warning("cascade.failed", extra={"reason": "empty", "to_model": strong})
+        return None
+    return strong_text
 
 
 def _to_anthropic_tool(tool: BaseTool) -> dict:
@@ -56,7 +144,10 @@ async def generate_node(state: State) -> dict:
 
     context_snippets = state.get("context_snippets", [])
     context = "\n\n---\n\n".join(context_snippets) or "(no matching articles found)"
-    system_prompt = _SYSTEM_PROMPT.format(context=context)
+    system_prompt = [
+        cache_breakpoint(_SYSTEM_INSTRUCTIONS),
+        {"type": "text", "text": _CONTEXT_BLOCK.format(context=context)},
+    ]
 
     mcp_tools = await get_mcp_tools()
     tools_by_name = {tool.name: tool for tool in mcp_tools}
@@ -68,16 +159,10 @@ async def generate_node(state: State) -> dict:
     for _ in range(_MAX_TOOL_TURNS):
         with chat_span(model=settings.lg_model) as _span:
             response = await agenerate(system_prompt, messages, tools=anthropic_tools)
-            # Set real token counts inside the with-block so the span is still
-            # open. Dedenting past the with exits start_as_current_span, which
-            # ends the span — set_attribute on an ended span is a no-op in the
-            # OTel Python SDK. _span is None when OTel is unavailable.
-            if _span is not None:
-                _span.set_attribute("gen_ai.usage.input_tokens", response.usage.input_tokens)
-                _span.set_attribute("gen_ai.usage.output_tokens", response.usage.output_tokens)
-            # Not span.set_attribute — record_finish_reason also arms chat_span's
-            # truncation warning, and it must run even when _span is None.
-            record_finish_reason(_span, response.stop_reason)
+            # Set real counts inside the with-block so the span is still open.
+            # Dedenting past the with exits start_as_current_span, which ends the
+            # span — set_attribute on an ended span is a no-op in the OTel Python SDK.
+            _record_chat_span(_span, response)
 
         track_usage(response)
         if should_compact(response):
@@ -89,16 +174,40 @@ async def generate_node(state: State) -> dict:
 
         # Record the assistant's text on every turn so repeated identical outputs
         # across turns accumulate toward the stall threshold.
-        text = "".join(block.text for block in response.content if block.type == "text")
+        text = _response_text(response)
+        # Held, not handled here: whether a stall may escalate depends on stop_reason.
+        stall_error: StallDetectedError | None = None
         try:
             stall.record_output(text)
         except StallDetectedError as exc:
-            return {"answer": f"Stall detected in LLM output: {exc}"}
+            stall_error = exc
+        stall_answer = f"Stall detected in LLM output: {stall_error}" if stall_error else None
 
-        if response.stop_reason != "tool_use":
+        if response.stop_reason == "tool_use":
+            # A stall on a tool turn is never escalated (that would replay tools).
+            if stall_answer is not None:
+                return {"answer": stall_answer}
+        else:
             # Guard layer 3 -- scrub before the answer leaves the graph. .text is
-            # the safe value either way, so the verdict needs no branch here.
-            return {"answer": check_output(text).text}
+            # the safe value either way. Only ``blocked`` counts as a failed check
+            # for the cascade: a scrub (reasons without blocked) is delivered as is.
+            verdict = check_output(text)
+            reason = escalation_reason(
+                text=text,
+                stop_reason=response.stop_reason,
+                guard_clean=not verdict.blocked,
+                stalled=stall_error is not None,
+            )
+            strong = strong_model()
+            if reason is not None and strong is not None:
+                # At most once per generate_node call: this branch returns.
+                strong_text = await _escalate(
+                    reason, strong, system_prompt, messages, anthropic_tools, verdict.reasons
+                )
+                if strong_text is not None:
+                    return {"answer": check_output(strong_text).text}
+            # Cascade off, no trigger, or escalation failed: the cheap answer stands.
+            return {"answer": stall_answer if stall_answer is not None else verdict.text}
 
         messages.append({"role": "assistant", "content": response.content})
         tool_results = []

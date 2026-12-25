@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import contextvars
 import logging
+import time
 from functools import lru_cache
+from typing import Any
 
 import anthropic
+
+from context_budget.context_budget import cache_stats
+from observability.spans import latency_split
 
 from ..settings import settings
 
@@ -11,6 +17,27 @@ log = logging.getLogger(__name__)
 
 # The agent package name ("agents.<name>.model" -> "<name>") — survives renames.
 _AGENT_NAME = __name__.split(".")[1]
+
+# Module-level alias so tests can inject a fake clock without patching the global
+# ``time.monotonic`` (the asyncio event loop reads that one).
+_now = time.monotonic
+
+# (ttft_ms, output_tokens_per_second) of the most recent agenerate() call in this
+# context. A ContextVar so concurrent calls in separate tasks do not see each
+# other's value. Reset to (None, None) at the start of every call, so a call that
+# fails or streams no text never leaves the previous call's timing behind.
+_last_timing: contextvars.ContextVar[tuple[int | None, float | None]] = contextvars.ContextVar(
+    "lg_last_timing", default=(None, None)
+)
+
+
+def last_timing() -> tuple[int | None, float | None]:
+    """(ttft_ms, output_tokens_per_second) of the last agenerate() in this context.
+
+    ``(None, None)`` when nothing was published: a fake agenerate, a call that
+    failed, or a tool-only turn with no text delta.
+    """
+    return _last_timing.get()
 
 
 @lru_cache(maxsize=1)
@@ -55,6 +82,7 @@ def generate(system_prompt: str, user_message: str) -> str:
         messages=[{"role": "user", "content": user_message}],
     )
     usage = response.usage
+    stats = cache_stats(usage)
     log.info(
         "llm.usage",
         extra={
@@ -62,6 +90,9 @@ def generate(system_prompt: str, user_message: str) -> str:
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "stop_reason": response.stop_reason,
+            "cache_read": stats.cache_read,
+            "cache_creation": stats.cache_creation,
+            "cache_hit_rate": stats.hit_rate,
         },
     )
     for block in response.content:
@@ -82,28 +113,55 @@ def generate(system_prompt: str, user_message: str) -> str:
 
 
 async def agenerate(
-    system_prompt: str,
+    system_prompt: str | list[dict],
     messages: list[dict],
     tools: list[dict] | None = None,
+    model: str | None = None,
 ) -> anthropic.types.Message:
-    """One turn of an async, tool-capable generation.
+    """One turn of an async, tool-capable generation, streamed so the first
+    text delta can be timed.
 
-    Returns the raw Message so the caller can inspect `.stop_reason` and handle
-    `tool_use` blocks — loop policy (max turns, what counts as "done") is
-    agent-specific and belongs in the node, not this factory.
+    Returns the raw Message (``get_final_message()``) so the caller can inspect
+    `.stop_reason` and handle `tool_use` blocks — loop policy (max turns, what
+    counts as "done") is agent-specific and belongs in the node, not this
+    factory. ``model`` defaults to ``settings.lg_model``; the model cascade passes
+    the stronger one.
+
+    Timing: the clock starts immediately before ``messages.stream(...)`` is
+    entered, so it includes connection setup. Time to first token and output
+    tokens per second are published through :func:`last_timing`. A tool-only turn
+    emits no text delta, so its ``ttft_ms`` is None by design.
+
+    Streaming and the SDK timeout: under streaming the read timeout applies per
+    chunk, so the wall-clock bound ``timeout * (max_retries + 1)`` from
+    :func:`get_client` no longer holds here. An error after the first delta is
+    raised from this function and not retried (the SDK retries only before the
+    stream opens).
 
     No ``temperature`` here either — see :func:`generate`.
     """
+    _last_timing.set((None, None))
     client = get_async_client()
     # See generate() — no sampling params, thinking-by-default models 400 on them.
-    response = await client.messages.create(
-        model=settings.lg_model,
-        max_tokens=settings.llm_max_tokens,
-        system=system_prompt,
-        messages=messages,
-        tools=tools or [],
-    )
+    request: dict[str, Any] = {
+        "model": model or settings.lg_model,
+        "max_tokens": settings.llm_max_tokens,
+        "system": system_prompt,
+        "messages": messages,
+        "tools": tools or [],
+    }
+    first: float | None = None
+    start = _now()
+    async with client.messages.stream(**request) as stream:
+        async for _ in stream.text_stream:
+            if first is None:
+                first = _now()
+        response = await stream.get_final_message()
+    end = _now()
     usage = response.usage
+    ttft_ms, tokens_per_second = latency_split(start, first, end, usage.output_tokens)
+    _last_timing.set((ttft_ms, tokens_per_second))
+    stats = cache_stats(usage)
     log.info(
         "llm.usage",
         extra={
@@ -111,6 +169,11 @@ async def agenerate(
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "stop_reason": response.stop_reason,
+            "cache_read": stats.cache_read,
+            "cache_creation": stats.cache_creation,
+            "cache_hit_rate": stats.hit_rate,
+            "ttft_ms": ttft_ms,
+            "tokens_per_second": tokens_per_second,
         },
     )
     return response

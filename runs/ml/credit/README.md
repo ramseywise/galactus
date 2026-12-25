@@ -120,6 +120,23 @@ for s in get_specs('classification', 'binary'):
 
 `lightgbm` is registered but not installed. `uv add --group ml lightgbm` enables it.
 
+## Serving
+
+`run.py` saves the best pipeline to `models/<utc time>/model.joblib` (git-ignored; a
+temp directory under `--dry-run`; nothing under `--frame standin`) with a sidecar that
+stores the training contract and a hash of the model file. `src/serve.py` scores a
+frame as one batch partition and sends one row to the online endpoint, both through
+the same skew guard (`ml/api/guard.py`).
+
+- The served model is a **full-data refit**, not a cross-validation fold model
+  (`classification.py`, the last fit in `_fit_one`).
+- The served probability is **not calibrated**: `calibrate=True` only produces an
+  out-of-fold assessment; it does not wrap the estimator. Every reply says
+  `calibrated: false`.
+- There is **no threshold** (gate 1a, no cost ratio), so every decision is `"none"`.
+  `"none"` means no decision was made; it does not mean "not flagged".
+- Tested for logistic only; catboost and mlp parity is not checked.
+
 ## Prior art
 
 `~/workspace/lebanese-blonde` is the end-to-end precedent: EDA + model-development

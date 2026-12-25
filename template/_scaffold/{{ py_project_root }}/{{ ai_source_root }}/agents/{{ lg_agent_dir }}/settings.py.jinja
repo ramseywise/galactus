@@ -8,6 +8,10 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str = ""
     lg_model: str = "claude-haiku-5-5"
+    # The stronger model the final answer is re-asked of when a code-computed check
+    # fails (blocked output, empty text, max_tokens, stall). Empty means the model
+    # cascade is off, and a blank or unreadable value never escalates.
+    lg_strong_model: str = ""
     lg_port: int = 8010
 
     # Set explicitly rather than inheriting SDK defaults — the LLM call is the

@@ -15,10 +15,11 @@ that should refuse to score it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import platform
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,8 @@ from typing import Any
 import joblib
 import pandas as pd
 from sklearn.pipeline import Pipeline
+
+from ml.ingest.contract import infer_contract
 
 METADATA_SUFFIX = ".metadata.json"
 SCHEMA_VERSION = 1
@@ -57,6 +60,18 @@ class ModelMetadata:
     versions: dict[str, str] = field(default_factory=dict)
     schema_version: int = SCHEMA_VERSION
     notes: str = ""
+    contract: dict | None = None
+    """`DataContract.model_dump()` of the feature columns at training time. `None` for a
+    sidecar written before serving existed; the serving guard refuses such a model."""
+    model_sha256: str | None = None
+    """Hash of the joblib file, written by `save_model` and checked by `load_model`, so a
+    model file swapped under its sidecar is refused rather than served."""
+
+    @property
+    def version(self) -> str:
+        """Serving version, derived from the artifact itself and never from settings."""
+        sha = (self.model_sha256 or "unhashed")[:8]
+        return f"{self.model_name}-{self.trained_at}-{sha}"
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=True, default=str)
@@ -85,12 +100,16 @@ def build_metadata(
     result: Any,
     model: Any = None,
     *,
+    frame: pd.DataFrame | None = None,
     notes: str = "",
 ) -> ModelMetadata:
     """Derive metadata from a `RunResult` — the ordinary path, so nobody hand-writes it.
 
     Defaults to the best model. Feature names come from the column plan, which is
     the frame's contract, not from the fitted transformer's expanded output.
+
+    Pass `frame` (the training frame) to store the dtype and null contract of the
+    feature columns; the serving guard needs it and refuses a model without one.
     """
     model = model or result.best
     if model is None:
@@ -102,8 +121,12 @@ def build_metadata(
         if isinstance(value, (int, float)):
             metrics[key] = float(value)
 
+    features = list(result.column_plan.features)
+    contract = (
+        infer_contract(frame[features]).model_dump(mode="json") if frame is not None else None
+    )
     return ModelMetadata(
-        feature_names=list(result.column_plan.features),
+        feature_names=features,
         target=result.target,
         family=result.family,
         output=result.output,
@@ -115,6 +138,7 @@ def build_metadata(
         trained_at=datetime.now(UTC).isoformat(timespec="seconds"),
         versions=current_versions(),
         notes=notes,
+        contract=contract,
     )
 
 
@@ -146,8 +170,17 @@ def save_model(pipeline: Pipeline, path: Path | str, *, metadata: ModelMetadata)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, path)
+    metadata = replace(metadata, model_sha256=_sha256_file(path))
     metadata_path(path).write_text(metadata.to_json(), encoding="utf-8")
     return path
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_model(path: Path | str) -> tuple[Pipeline, ModelMetadata]:
@@ -164,8 +197,14 @@ def load_model(path: Path | str) -> tuple[Pipeline, ModelMetadata]:
             "model cannot be loaded safely."
         )
 
-    pipeline = joblib.load(path)
     metadata = ModelMetadata.from_json(sidecar.read_text(encoding="utf-8"))
+    # Checked before joblib.load: loading a pickle runs code, so the hash is the gate.
+    if metadata.model_sha256 is not None and _sha256_file(path) != metadata.model_sha256:
+        raise SchemaMismatchError(
+            f"model file {path} does not match the hash in its sidecar; the pair was "
+            "separated or the file changed after it was saved."
+        )
+    pipeline = joblib.load(path)
     return pipeline, metadata
 
 

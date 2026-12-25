@@ -96,6 +96,10 @@ def track_usage(
     TokenUsage
         Populated usage object (also logged at INFO when
         ``settings.log_token_categories`` is True).
+
+    Cached tokens are excluded from ``input_tokens`` (the API reports cache reads
+    and creations in their own fields), so the two counts do not overlap; see
+    :func:`cache_stats` for the cache side.
     """
     usage_attr = getattr(response, "usage", None)
     input_tokens: int = getattr(usage_attr, "input_tokens", 0)
@@ -132,6 +136,37 @@ def track_usage(
         )
 
     return usage
+
+
+@dataclass(frozen=True)
+class CacheStats:
+    """Prompt-cache accounting for one response (see :func:`cache_stats`)."""
+
+    cache_read: int
+    cache_creation: int
+    uncached_input: int
+    hit_rate: float
+
+
+def cache_stats(usage: Any) -> CacheStats:
+    """Cache read/creation tokens and the cache-hit rate of one response's usage.
+
+    ``hit_rate = cache_read / (cache_read + cache_creation + uncached_input)``,
+    where ``uncached_input`` is ``usage.input_tokens`` (the API excludes cached
+    tokens from it). The rate is 0.0 when the denominator is 0.
+
+    A prompt whose marked prefix is shorter than the model's minimum cacheable
+    length is never cached, so the rate reads 0.0 on real calls: that is the
+    measurement, not a bug.
+
+    Fields are read with ``getattr(..., None) or 0``: fakes and older responses
+    lack the cache attributes, and the SDK can return ``None`` for them.
+    """
+    read = getattr(usage, "cache_read_input_tokens", None) or 0
+    created = getattr(usage, "cache_creation_input_tokens", None) or 0
+    fresh = getattr(usage, "input_tokens", None) or 0
+    total = read + created + fresh
+    return CacheStats(read, created, fresh, read / total if total else 0.0)
 
 
 def should_compact(response: Any) -> bool:

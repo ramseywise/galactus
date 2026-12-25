@@ -352,8 +352,36 @@ def has_fields_trigger(question: str) -> bool:
     )
 
 
+_WORKBOOK_WORDS = frozenset(
+    {"workbook", "workbooks", "spreadsheet", "spreadsheets", "sheet", "sheets", "tableur",
+     "tableurs", "classeur", "classeurs"}
+)  # fmt: skip
+_WORKBOOK_ID = re.compile(r"-workbook-\d+")
+_OPERATION_WORDS = frozenset(
+    {"sum", "total", "average", "mean", "lowest", "highest", "minimum", "maximum", "difference",
+     "somme", "moyenne"}
+)  # fmt: skip
+_COLUMN_NOUNS = frozenset(
+    {"revenue", "costs", "result", "recettes", "coûts", "résultat", "couts", "resultat"}
+)  # fmt: skip
+
+
+def has_computation_trigger(question: str) -> bool:
+    """Whether the question names a workbook, or an operation beside a column noun."""
+    folded = _norm(question)
+    words = set(_WORD.findall(folded))
+    return bool(
+        words & _WORKBOOK_WORDS
+        or _WORKBOOK_ID.search(folded)
+        or (words & _OPERATION_WORDS and words & _COLUMN_NOUNS)
+    )
+
+
 def detect_shape(question: str) -> str:
-    """`fields` when any trigger holds, otherwise `clause`."""
+    """`computation` when a workbook trigger holds, else `fields` when any fields trigger
+    holds, otherwise `clause`. The computation check comes first."""
+    if has_computation_trigger(question):
+        return "computation"
     return "fields" if has_fields_trigger(question) else "clause"
 
 

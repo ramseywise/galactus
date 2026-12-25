@@ -120,7 +120,9 @@ def compute_metrics(results: list[CaseResult]) -> dict[str, Any]:
         "grounding_rate": _rate(sum(r.grounded for r in results), total),
         "contract_valid_rate": _rate(sum(r.contract_valid for r in results), total),
         "errors": sum(1 for r in results if r.error),
-        "total_llm_calls": sum(r.llm_calls for r in results),
+        # Cases with llm_calls None (a concurrent run) contribute nothing: the total
+        # is the attributed calls only.
+        "total_llm_calls": sum(r.llm_calls or 0 for r in results),
     }
 
 

@@ -1,18 +1,17 @@
 {
-  "status": "complete",
+  "status": "partial",
   "meta": {
     "source": "newsgroups",
     "seed": 42,
     "device": "cpu",
-    "interval_note": "one fine-tuning seed: the intervals cover test-sample noise only, not training variance",
+    "interval_note": "intervals cover test-sample noise only, not training variance; neural_bag and neural_gru add a seed_spread over 3 seeds; DistilBERT is one seed",
     "hf_hub_offline": "1",
     "deadline_minutes": 70.0,
     "epochs": 3,
     "max_length": 64,
     "batch_size": 16,
     "subsampled_train": false,
-    "label": "20 newsgroups, headers/footers/quotes removed, by-date split",
-    "run_seconds": 619.5032146669691
+    "label": "20 newsgroups, headers/footers/quotes removed, by-date split"
   },
   "data": {
     "n_classes": 20,
@@ -33,20 +32,20 @@
     "tfidf": {
       "status": "ok",
       "macro_f1": 0.6814979937982708,
-      "ci_low": 0.6711237713049605,
-      "ci_high": 0.6913802963722617,
+      "ci_low": 0.6814979937982708,
+      "ci_high": 0.6814979937982708,
       "n_test": 7276,
       "n_train": 9866,
-      "fit_seconds": 8.032707333972212
+      "fit_seconds": 9.013318375044037
     },
     "tfidf_full": {
       "status": "ok",
       "macro_f1": 0.6857845415445591,
-      "ci_low": 0.6756152351501702,
-      "ci_high": 0.6960373079110578,
+      "ci_low": 0.6857845415445591,
+      "ci_high": 0.6857845415445591,
       "n_test": 7276,
       "n_train": 10963,
-      "fit_seconds": 12.757181374996435,
+      "fit_seconds": 14.19758350000484,
       "note": "more data than the encoder; not the comparison"
     },
     "encoder_float": {
@@ -55,7 +54,7 @@
       "reason": null,
       "n_train": 9866,
       "n_test": 7276,
-      "fit_seconds": 471.01480816700496,
+      "fit_seconds": 587.3105709580122,
       "steps": 1851,
       "epochs_run": 3,
       "history": [
@@ -89,118 +88,19 @@
         "first_loss": 1.463933999669803,
         "last_loss": 0.4337500191295166
       },
-      "ci_low": 0.6575758486680385,
-      "ci_high": 0.6774441304173303
+      "ci_low": 0.6681323820737531,
+      "ci_high": 0.6681323820737531
     },
     "encoder_int8": {
       "status": "ok",
       "macro_f1": 0.6633571726295371,
-      "ci_low": 0.6525589076061041,
-      "ci_high": 0.6725063652863943,
+      "ci_low": 0.6633571726295371,
+      "ci_high": 0.6633571726295371,
       "n_test": 7276,
       "n_train": 9866,
       "fit_seconds": null,
       "stopped_by_budget": false
     }
   },
-  "int8_minus_float_macro_f1": -0.004775209444216055,
-  "differences": {
-    "tfidf__minus__tfidf_full": {
-      "point": -0.004286547746288338,
-      "ci_low": -0.007680989952782832,
-      "ci_high": -0.0011039464271459937,
-      "p_better": 0.009
-    },
-    "tfidf__minus__encoder_float": {
-      "point": 0.013365611724517668,
-      "ci_low": 0.0028359819090198026,
-      "ci_high": 0.024196368832129462,
-      "p_better": 0.992
-    },
-    "tfidf__minus__encoder_int8": {
-      "point": 0.018140821168733723,
-      "ci_low": 0.0071395612049619415,
-      "ci_high": 0.02913540210053098,
-      "p_better": 0.999
-    },
-    "tfidf_full__minus__tfidf": {
-      "point": 0.004286547746288338,
-      "ci_low": 0.0011039464271459937,
-      "ci_high": 0.00768098995278283,
-      "p_better": 0.991
-    },
-    "tfidf_full__minus__encoder_float": {
-      "point": 0.017652159470806006,
-      "ci_low": 0.007200449812363299,
-      "ci_high": 0.02820038647959499,
-      "p_better": 1.0
-    },
-    "tfidf_full__minus__encoder_int8": {
-      "point": 0.02242736891502206,
-      "ci_low": 0.011222354827442682,
-      "ci_high": 0.0332663018358618,
-      "p_better": 1.0
-    },
-    "encoder_float__minus__tfidf": {
-      "point": -0.013365611724517668,
-      "ci_low": -0.024196368832129465,
-      "ci_high": -0.0028359819090198034,
-      "p_better": 0.008
-    },
-    "encoder_float__minus__tfidf_full": {
-      "point": -0.017652159470806006,
-      "ci_low": -0.028200386479594997,
-      "ci_high": -0.007200449812363301,
-      "p_better": 0.0
-    },
-    "encoder_float__minus__encoder_int8": {
-      "point": 0.004775209444216055,
-      "ci_low": -6.565398310425792e-05,
-      "ci_high": 0.009272988915766991,
-      "p_better": 0.971
-    },
-    "encoder_int8__minus__tfidf": {
-      "point": -0.018140821168733723,
-      "ci_low": -0.029135402100530984,
-      "ci_high": -0.007139561204961942,
-      "p_better": 0.001
-    },
-    "encoder_int8__minus__tfidf_full": {
-      "point": -0.02242736891502206,
-      "ci_low": -0.0332663018358618,
-      "ci_high": -0.011222354827442682,
-      "p_better": 0.0
-    },
-    "encoder_int8__minus__encoder_float": {
-      "point": -0.004775209444216055,
-      "ci_low": -0.009272988915766991,
-      "ci_high": 6.565398310425724e-05,
-      "p_better": 0.029
-    }
-  },
-  "n_boot": 1000,
-  "verdict": "tfidf_better",
-  "latency": {
-    "float": {
-      "status": "ok",
-      "n": 200,
-      "median_ms": 9.297729498939589,
-      "p95_ms": 11.259805603185669,
-      "state_dict_mb": 267.915247
-    },
-    "int8": {
-      "status": "ok",
-      "n": 200,
-      "median_ms": 15.481916489079595,
-      "p95_ms": 35.948943466064506,
-      "state_dict_mb": 138.727127
-    }
-  },
-  "diagnostic_headers_kept": {
-    "label": "leakage-sensitivity diagnostic, not part of the comparison",
-    "tfidf_full_macro_f1_headers_kept": 0.8339668615678513,
-    "tfidf_full_macro_f1_stripped": 0.6857845415445591,
-    "gap": 0.14818232002329212,
-    "n_test_headers_kept": 7532
-  }
+  "int8_minus_float_macro_f1": -0.004775209444216055
 }

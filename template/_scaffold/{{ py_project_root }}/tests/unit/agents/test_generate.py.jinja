@@ -54,7 +54,7 @@ async def test_generate_node_non_blocked_path_uses_mocked_llm(
     captured_prompts: list[str] = []
 
     async def _fake_agenerate(system_prompt: str, messages: list[dict], tools=None):
-        captured_prompts.append(system_prompt)
+        captured_prompts.append("".join(block["text"] for block in system_prompt))
         assert messages[0]["content"] == "How often should I descale?"
         return _text_response(canned_answer)
 
@@ -84,7 +84,7 @@ async def test_generate_node_non_blocked_path_handles_no_context(
     captured_prompts: list[str] = []
 
     async def _fake_agenerate(system_prompt: str, messages: list[dict], tools=None):
-        captured_prompts.append(system_prompt)
+        captured_prompts.append("".join(block["text"] for block in system_prompt))
         return _text_response("no matches found")
 
     async def _no_tools() -> list[object]:
@@ -387,3 +387,57 @@ async def test_untruncated_response_logs_no_warning(
         "end_turn produced a truncation warning — the finish reason is leaking "
         "between calls or the comparison is wrong"
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_node_marks_static_instructions_cacheable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The system value handed to agenerate is a block list: instructions marked
+    with cache_control, retrieved context after it, unmarked."""
+    seen: list[object] = []
+
+    async def _fake_agenerate(system_prompt: object, messages: list[dict], tools=None):
+        seen.append(system_prompt)
+        return _text_response("an answer")
+
+    async def _no_tools():
+        return []
+
+    monkeypatch.setattr(generate_module, "agenerate", _fake_agenerate)
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+
+    await generate_node({"message": "hi", "blocked": False, "context_snippets": ["some context"]})
+
+    system = seen[0]
+    assert isinstance(system, list)
+    assert system[0]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in system[1]
+    assert "some context" in system[1]["text"]
+
+
+@pytest.mark.asyncio
+async def test_generate_node_without_published_timing_is_none_safe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fake agenerate publishes no timing; the span helpers must take (None, None)."""
+    recorded: list[tuple[object, object, object]] = []
+    monkeypatch.setattr(
+        generate_module,
+        "record_latency_split",
+        lambda span, ttft, tps: recorded.append((span, ttft, tps)),
+    )
+
+    async def _fake_agenerate(system_prompt: object, messages: list[dict], tools=None):
+        return _text_response("an answer")
+
+    async def _no_tools():
+        return []
+
+    monkeypatch.setattr(generate_module, "agenerate", _fake_agenerate)
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+
+    result = await generate_node({"message": "hi", "blocked": False, "context_snippets": []})
+
+    assert result == {"answer": "an answer"}
+    assert recorded and recorded[0][1:] == (None, None)

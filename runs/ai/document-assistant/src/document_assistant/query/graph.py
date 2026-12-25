@@ -7,6 +7,8 @@ or a model argument (repo contract 3); a check that cannot run refuses (repo con
 
 from __future__ import annotations
 
+import dataclasses
+import gc
 import json
 import sqlite3
 import time
@@ -44,6 +46,7 @@ from document_assistant.query.input_checks import (
 )
 from document_assistant.query.output_checks import (
     Answer,
+    check_computation,
     check_fields_output,
     check_output,
     fetched_rows,
@@ -51,7 +54,14 @@ from document_assistant.query.output_checks import (
     parse_reply,
     render_fields_answer,
 )
-from document_assistant.query.state import FieldSource, QueryResult, QueryState, Source
+from document_assistant.query.session import SessionRefused
+from document_assistant.query.state import (
+    ComputationSource,
+    FieldSource,
+    QueryResult,
+    QueryState,
+    Source,
+)
 from document_assistant.stores import (
     MAX_FIELD_DOCS,
     ScopedStores,
@@ -65,12 +75,17 @@ from document_assistant.tools import (
     FIND_DOCUMENTS_SCHEMA,
     GET_FIELDS_SCHEMA,
     SEARCH_TEXT_SCHEMA,
+    SHEET_TOOL_SCHEMAS,
     TOOL_SCHEMA_VERSION,
+    ScopedSheets,
     ToolResult,
+    new_session,
+    run_sheet_tool,
     run_tool,
 )
 
 __all__ = [
+    "COMPUTATION_SYSTEM",
     "DEFAULT_RECURSION_LIMIT",
     "FIELDS_SYSTEM",
     "INDEX_VERSION",
@@ -97,7 +112,7 @@ NODE_NAMES: tuple[str, ...] = (
 )
 DEFAULT_RECURSION_LIMIT: int = 40
 MAX_REGENERATIONS: int = 1
-PROMPT_VERSION: str = "clause-1+fields-1"
+PROMPT_VERSION: str = "clause-1+fields-1+computation-1"
 INDEX_VERSION: str = "hashed-1024-v1"
 
 SYSTEM_PROMPT: str = (
@@ -117,6 +132,15 @@ FIELDS_SYSTEM: str = (
     'Write no prose and no other key. List each document id under "to mention" exactly '
     "once, exactly as the tool returned it. Code writes the whole answer from stored values.\n"
     'If you cannot answer from the tool results, reply with {"refs": []}.'
+)
+COMPUTATION_SYSTEM: str = (
+    "You answer questions about one company's stored workbooks, using only the tools you are "
+    "given.\n"
+    "Call query_table with op=schema to see the tables, then call compute for each figure "
+    "asked for (op, table, column, optionally column_b and a from/to period).\n"
+    'Reply with JSON only: {"answer": "<one sentence>", "refs": ["r1"]}. Write each figure '
+    "as a placeholder {r1}, {r2} in order, and list the matching refs the compute results "
+    "returned. Write no figure yourself: code writes every figure from the stored values."
 )
 _NAME_FIELD = {"invoice": "supplier", "receipt": "merchant"}
 _CLAUSE_TOOLS = (SEARCH_TEXT_SCHEMA,)
@@ -142,7 +166,11 @@ def _stop(kind: str, reason: str, detail: str = "") -> dict[str, Any]:
 
 def release_answer(state: QueryState) -> dict[str, Any]:
     """Mark the run answered; refuse a state that has no source."""
-    if not (state.fields_source if state.shape == "fields" else state.source):
+    sourced = {
+        "fields": state.fields_source,
+        "computation": state.computation_source,
+    }.get(state.shape or "", state.source)
+    if not sourced:
         raise UnsourcedAnswer("an answer reached release with no source")
     return {"outcome": "answered"}
 
@@ -203,8 +231,11 @@ def build_graph(
     gateway: Gateway,
     stores: ScopedStores,
     clock: Callable[[], float] = time.monotonic,
+    sheets: ScopedSheets | None = None,
 ) -> Any:
-    """The compiled graph over one store handle (one company) and one gateway."""
+    """The compiled graph over one store handle (one company) and one gateway. `sheets` is the
+    company's workbook handle, offered to the model only for a computation question."""
+    session = new_session(sheets) if sheets is not None else None
     versions = {
         shape: tracing.TraceVersions(
             model=config.model,
@@ -213,7 +244,7 @@ def build_graph(
             index=INDEX_VERSION,
             tool_schema=TOOL_SCHEMA_VERSION,
         )
-        for shape, extractor in (("clause", "none"), ("fields", "rules-1"))
+        for shape, extractor in (("clause", "none"), ("fields", "rules-1"), ("computation", "none"))
     }
 
     def check_input(state: QueryState) -> dict[str, Any]:
@@ -233,6 +264,10 @@ def build_graph(
             "messages": [{"role": "user", "content": state.question}],
             "shape": shape,
         }
+        if shape == "computation":
+            if session is None:
+                return {**update, **_stop("refused", "scope_unreadable", "no workbook handle")}
+            return update
         periods = find_periods(state.question)
         if shape == "clause":
             # Defence in depth: a clause-shaped question that carries a period or a fields
@@ -250,7 +285,7 @@ def build_graph(
         return {**update, "period": periods[0], "doc_type": doc_type}
 
     def resolve_entities(state: QueryState) -> dict[str, Any]:
-        if state.shape == "fields" or state.stop_kind:
+        if state.shape in ("fields", "computation") or state.stop_kind:
             return {}  # a stop from understand_question passes through to abstain
         if stores.count_chunks() == 0:
             return _stop("abstained", "no_documents")
@@ -268,6 +303,9 @@ def build_graph(
         if state.shape == "fields":
             system = FIELDS_SYSTEM
             tools = [] if state.regenerations > 0 else list(_FIELDS_TOOLS)
+        elif state.shape == "computation":
+            system = COMPUTATION_SYSTEM
+            tools = list(SHEET_TOOL_SCHEMAS)
         else:
             system = SYSTEM_PROMPT
             tools = list(_CLAUSE_TOOLS)
@@ -303,6 +341,15 @@ def build_graph(
             return _stop("abstained", "cap_calls")
         call = state.pending_tool
         assert call is not None  # the router sends here only with a pending call
+        if state.shape == "computation":
+            assert session is not None  # understand_question stops a computation run without one
+            sheet_result = run_sheet_tool(call.name, call.arguments, session)
+            return {
+                "tool_calls": state.tool_calls + 1,
+                "pending_tool": None,
+                "sheet_results": [sheet_result],
+                "messages": [{"role": "user", "content": sheet_result.text}],
+            }
         fields = state.shape == "fields"
         offered = ("find_documents", "get_fields") if fields else ("search_text",)
         if call.name not in offered:
@@ -441,12 +488,30 @@ def build_graph(
             }
         return _stop("abstained", reason, verdict.detail or state.stop_detail)
 
+    def check_computation_node(state: QueryState) -> dict[str, Any]:
+        """Runs once. There is no regeneration: a failed check is the end of the run."""
+        verdict = check_computation(reply_text=state.reply_text, results=state.sheet_results)
+        if verdict.ok:
+            return {
+                "answer": Answer(answer=verdict.answer_text, quote=""),
+                "computation_source": [
+                    ComputationSource(**dataclasses.asdict(src)) for src in verdict.source
+                ],
+                "check_reason": None,
+            }
+        reason = verdict.reason or "unknown_check"
+        if reason in ("no_figure_result", "no_tool_result"):
+            reason = next((r.text for r in state.sheet_results if r.status == "error"), reason)
+        return _stop("abstained", reason, verdict.detail)
+
     def check_output_node(state: QueryState) -> dict[str, Any]:
         caps = read_caps(config)
         if clock() - (state.started or 0.0) > caps.seconds:
             return _stop("abstained", "cap_time", state.stop_detail)
         if state.shape == "fields":
             return check_fields_node(state)
+        if state.shape == "computation":
+            return check_computation_node(state)
         verdict = check_output(
             reply_text=state.reply_text,
             results=state.results,
@@ -559,9 +624,12 @@ def _from_state(final: dict[str, Any]) -> QueryResult:
             outcome="answered",
             reason=None,
             answer=answer.answer if answer else None,
-            quote=None if final.get("shape") == "fields" else (answer.quote if answer else None),
+            quote=None
+            if final.get("shape") in ("fields", "computation")
+            else (answer.quote if answer else None),
             source=list(final["source"]),
             fields_source=list(final.get("fields_source", [])),
+            computation_source=list(final.get("computation_source", [])),
             **counts,
         )
     return QueryResult(
@@ -580,8 +648,12 @@ def run_query(
     *,
     clock: Callable[[], float] = time.monotonic,
     recursion_limit: int = DEFAULT_RECURSION_LIMIT,
+    sheets: ScopedSheets | Callable[[], ScopedSheets] | None = None,
 ) -> QueryResult:
-    """Run one question to one of three outcomes; nothing here leaks a raw exception message."""
+    """Run one question to one of three outcomes; nothing here leaks a raw exception message.
+
+    `sheets` is the workbook handle, or a provider that opens it on first need. A computation
+    question with neither is refused as `scope_unreadable`: no check that cannot run answers."""
     if (
         isinstance(recursion_limit, bool)
         or not isinstance(recursion_limit, int)
@@ -592,10 +664,21 @@ def run_query(
         return QueryResult(outcome="abstained", reason="invalid_question")
     if not question.strip():
         return QueryResult(outcome="abstained", reason="empty_question")
-    graph = build_graph(config, gateway, stores, clock)
+    shape = detect_shape(question)
+    handle: ScopedSheets | None = None
+    if shape == "computation":
+        if sheets is None:
+            return _refused("scope_unreadable")
+        try:
+            handle = (
+                sheets() if callable(sheets) and not isinstance(sheets, ScopedSheets) else sheets
+            )
+        except SessionRefused as refusal:
+            return _refused(refusal.reason)
+    graph = build_graph(config, gateway, stores, clock, handle)
     try:
         final = graph.invoke(
-            QueryState(question=question, shape=detect_shape(question)),
+            QueryState(question=question, shape=shape),
             config={"recursion_limit": recursion_limit},
         )
     except GraphRecursionError:
@@ -606,4 +689,8 @@ def run_query(
         return _refused("store_unreadable")
     except UnsourcedAnswer:
         return _refused("unsourced_answer")
+    finally:
+        if callable(sheets) and handle is not None:
+            del graph, handle  # the provider's build is dropped so its temp directory goes
+            gc.collect()
     return _from_state(final)

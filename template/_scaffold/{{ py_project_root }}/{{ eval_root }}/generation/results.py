@@ -21,5 +21,7 @@ class CaseResult:
     used_fallback: bool
     grounded: bool
     contract_valid: bool
-    llm_calls: int
+    # None when the run was concurrent: a shared provider's cumulative count is
+    # not attributable to one case then (see runner.run_all).
+    llm_calls: int | None
     error: str | None = None

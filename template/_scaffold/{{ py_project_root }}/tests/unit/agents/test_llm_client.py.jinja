@@ -101,29 +101,6 @@ def test_generate_sends_no_sampling_params(monkeypatch: pytest.MonkeyPatch) -> N
         assert param not in sink, f"{param} reached the Messages API payload"
 
 
-@pytest.mark.asyncio
-async def test_agenerate_sends_no_sampling_params(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Same contract on the async tool-loop path — it is a separate call site."""
-    sink: dict = {}
-    response = _ok_response()
-
-    async def _create(**kwargs: object) -> SimpleNamespace:
-        sink.update(kwargs)
-        return response
-
-    monkeypatch.setattr(
-        llm_module,
-        "get_async_client",
-        lambda: SimpleNamespace(messages=SimpleNamespace(create=_create)),
-    )
-
-    await llm_module.agenerate("system", [{"role": "user", "content": "hello"}])
-
-    assert sink, "messages.create was never called — the capture proves nothing"
-    for param in _SAMPLING_PARAMS:
-        assert param not in sink, f"{param} reached the Messages API payload"
-
-
 def test_rag_agent_generate_sends_no_sampling_params(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -164,4 +141,188 @@ def test_text_response_logs_usage_and_no_warning(
     usage = next(r for r in caplog.records if r.getMessage() == "llm.usage")
     assert usage.input_tokens == 10
     assert usage.output_tokens == 5
+    assert usage.cache_hit_rate == 0.0, "usage without cache fields must log a 0.0 rate"
     assert "llm.no_text_block" not in caplog.text
+
+
+def _cached_response() -> SimpleNamespace:
+    return SimpleNamespace(
+        stop_reason="end_turn",
+        usage=SimpleNamespace(
+            input_tokens=200,
+            output_tokens=5,
+            cache_read_input_tokens=800,
+            cache_creation_input_tokens=0,
+        ),
+        content=[SimpleNamespace(type="text", text="an answer")],
+    )
+
+
+def test_lg_generate_logs_cache_hit_rate(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(llm_module, "get_client", lambda: _fake_client(_cached_response()))
+
+    with caplog.at_level(logging.INFO, logger=llm_module.__name__):
+        llm_module.generate("system", "hello")
+
+    usage = next(r for r in caplog.records if r.getMessage() == "llm.usage")
+    assert usage.cache_read == 800
+    assert usage.cache_creation == 0
+    assert usage.cache_hit_rate == 0.8
+
+
+def test_rag_agent_generate_logs_cache_hit_rate(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    rag_llm = pytest.importorskip(
+        "agents.rag_agent.model.gateway", reason="rag_agent not rendered in this config"
+    )
+    monkeypatch.setattr(rag_llm, "get_client", lambda: _fake_client(_cached_response()))
+
+    with caplog.at_level(logging.INFO, logger=rag_llm.__name__):
+        rag_llm.generate("system", "hello")
+
+    usage = next(r for r in caplog.records if r.getMessage() == "llm.usage")
+    assert usage.cache_read == 800
+    assert usage.cache_hit_rate == 0.8
+
+
+# --- agenerate: streamed, timed -------------------------------------------------
+
+
+class _FakeStream:
+    """Async context manager standing in for ``client.messages.stream(...)``."""
+
+    def __init__(
+        self,
+        response: SimpleNamespace,
+        deltas: tuple[str, ...] = ("a", "b"),
+        raise_after: Exception | None = None,
+        sink: dict | None = None,
+    ) -> None:
+        self._response = response
+        self._deltas = deltas
+        self._raise_after = raise_after
+        self.kwargs: dict = {} if sink is None else sink
+
+    async def __aenter__(self) -> _FakeStream:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    @property
+    def text_stream(self):
+        async def _gen():
+            for delta in self._deltas:
+                yield delta
+            if self._raise_after is not None:
+                raise self._raise_after
+
+        return _gen()
+
+    async def get_final_message(self) -> SimpleNamespace:
+        return self._response
+
+
+def _stream_client(fake: _FakeStream) -> SimpleNamespace:
+    def _stream(**kwargs: object) -> _FakeStream:
+        fake.kwargs.update(kwargs)
+        return fake
+
+    return SimpleNamespace(messages=SimpleNamespace(stream=_stream))
+
+
+@pytest.mark.asyncio
+async def test_agenerate_sends_no_sampling_params(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same contract on the async tool-loop path — it is a separate call site.
+
+    The path streams now, so the capture is on ``messages.stream`` kwargs.
+    """
+    fake = _FakeStream(_ok_response())
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
+
+    await llm_module.agenerate("system", [{"role": "user", "content": "hello"}])
+
+    assert fake.kwargs, "messages.stream was never called — the capture proves nothing"
+    for param in _SAMPLING_PARAMS:
+        assert param not in fake.kwargs, f"{param} reached the Messages API payload"
+
+
+@pytest.mark.asyncio
+async def test_agenerate_times_the_first_text_delta(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Clock reads: start=100.0, first delta=100.5, end=102.5. 10 output tokens over
+    # the 2.0 s after the first token = 5 tokens/s.
+    ticks = iter([100.0, 100.5, 102.5])
+    monkeypatch.setattr(llm_module, "_now", lambda: next(ticks))
+    response = SimpleNamespace(
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=1, output_tokens=10),
+        content=[SimpleNamespace(type="text", text="ok")],
+    )
+    fake = _FakeStream(response, deltas=("a", "b", "c"))
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
+
+    with caplog.at_level(logging.INFO, logger=llm_module.__name__):
+        result = await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+
+    assert result is response
+    assert llm_module.last_timing() == (500, 5.0)
+    usage = next(r for r in caplog.records if r.getMessage() == "llm.usage")
+    assert usage.ttft_ms == 500
+    assert usage.tokens_per_second == 5.0
+
+
+@pytest.mark.asyncio
+async def test_agenerate_tool_only_turn_has_no_ttft(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = SimpleNamespace(
+        stop_reason="tool_use",
+        usage=SimpleNamespace(input_tokens=1, output_tokens=3),
+        content=[SimpleNamespace(type="tool_use", name="t", input={}, id="x")],
+    )
+    fake = _FakeStream(response, deltas=())
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
+
+    result = await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+
+    assert result is response
+    assert llm_module.last_timing() == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_agenerate_mid_stream_error_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error after the first delta propagates; there is no silent retry."""
+    fake = _FakeStream(_ok_response(), deltas=("a",), raise_after=RuntimeError("dropped"))
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
+
+    with pytest.raises(RuntimeError, match="dropped"):
+        await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+
+
+@pytest.mark.asyncio
+async def test_timing_record_reset_per_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = iter([1.0, 1.1, 2.0])
+    monkeypatch.setattr(llm_module, "_now", lambda: next(ticks))
+    fake = _FakeStream(_ok_response())
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
+    await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+    assert llm_module.last_timing()[0] is not None
+
+    failing = _FakeStream(_ok_response(), deltas=(), raise_after=RuntimeError("boom"))
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(failing))
+    with pytest.raises(RuntimeError):
+        await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+
+    assert llm_module.last_timing() == (None, None)
+
+
+def test_latency_split_cases() -> None:
+    from observability.spans import latency_split
+
+    assert latency_split(0.0, 0.5, 2.5, 10) == (500, 5.0)
+    assert latency_split(0.0, 0.5, 2.5, 0) == (500, None), "zero output tokens: no rate"
+    assert latency_split(0.0, 0.5, 0.5, 10) == (500, None), "end == first: no rate, not inf"
+    assert latency_split(0.0, None, 2.5, 10) == (None, None)

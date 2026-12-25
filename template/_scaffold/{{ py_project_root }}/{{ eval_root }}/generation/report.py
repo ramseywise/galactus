@@ -45,7 +45,7 @@ def format_report(results: list[CaseResult], metrics: dict[str, Any]) -> str:
             "fallback": "yes" if r.used_fallback else "no",
             "grounded": "yes" if r.grounded else "no",
             "valid": "yes" if r.contract_valid else "NO",
-            "calls": r.llm_calls,
+            "calls": r.llm_calls if r.llm_calls is not None else "n/a",
         }
         for r in results
     ]

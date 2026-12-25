@@ -153,6 +153,7 @@ testpaths = [
     "runs/ml/fraud/tests",
     "runs/ml/lending/tests",
     "runs/ml/credit/tests",
+    "runs/ml/experiment-readout/tests",
     "template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
     "template/_scaffold/{{ py_project_root }}/tests/unit/ml",
     "runs/_shared/tests",

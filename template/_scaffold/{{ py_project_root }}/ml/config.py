@@ -17,9 +17,12 @@ a different value sets the env var or passes the argument explicitly.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+from dotenv import dotenv_values
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -79,6 +82,49 @@ class MLSettings(BaseSettings):
         if self.calibration_method != "auto":
             return self.calibration_method
         return "isotonic" if n_samples >= self.isotonic_min_samples else "sigmoid"
+
+
+class ServeSettings(BaseSettings):
+    """Settings for `ml.api.online`, read when the app is built, not at import.
+
+    Prefix `ML_SERVE_`, and unlike `MLSettings` an unknown `ML_SERVE_*` key stops the
+    app: a misspelled entry (`ML_SERVE_TOKN`) must not silently fall back to "no
+    token". Pydantic's own `extra="forbid"` cannot do this here, because it would also
+    reject every unrelated key in a shared `.env`; so the prefixed keys are checked
+    by hand, and the error names the keys, never their values. A missing token or model
+    path is not defaulted either; `create_app` refuses to start without a model path,
+    and the route answers 503 without a token.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="ML_SERVE_",
+        extra="ignore",
+        protected_namespaces=(),
+    )
+
+    def __init__(self, **values: Any) -> None:
+        known = {f"ML_SERVE_{name}".upper() for name in type(self).model_fields}
+        present = {**dotenv_values(".env"), **os.environ}
+        unknown = sorted(
+            k for k in present if k.upper().startswith("ML_SERVE_") and k.upper() not in known
+        )
+        if unknown:
+            raise ValueError(f"unknown serving setting(s): {unknown}; known: {sorted(known)}")
+        super().__init__(**values)
+
+    token: SecretStr | None = None
+    """Bearer token for `POST /score`. Empty or whitespace counts as unset."""
+    model_path: Path | None = None
+    max_rows: int = 100
+    max_body_bytes: int = 1_000_000
+
+    @field_validator("max_rows", "max_body_bytes")
+    @classmethod
+    def _positive(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("serving caps must be positive")
+        return value
 
 
 settings = MLSettings()

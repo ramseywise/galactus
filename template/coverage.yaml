@@ -250,7 +250,7 @@ rows:
   - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: proportion_ci, where: template}
 - note: data-analytics/02-probability-and-statistics/05-hypothesis-testing
   status: implemented
-  note_text: "mann_whitney_test and required_sample_size are mentioned only in docs (DEPLOYMENT, AB_BRIDGE), not called by code; check_stationarity is called by arima.py."
+  note_text: "mann_whitney_test and required_sample_size are called by the experiment-readout run (runs/ml/experiment-readout/src/run.py), not by template code; check_stationarity is called by arima.py."
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: mann_whitney_test, where: template}
   - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: required_sample_size, where: template}
@@ -528,30 +528,24 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)transcrib|speech_to_text|whisper|text_to_speech|audio_stream"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)transcrib|speech_to_text|whisper|text_to_speech|audio_stream"}
 - note: ai-engineering/07-inference-engineering/07-prefill-decode-kv-cache
-  status: lacking
-  slice: A9
-  note_text: "cache_breakpoint marks the prefix but nothing records the cache-hit rate per call, and no time-to-first-token or tokens-per-second is measured."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
+  status: partial
+  note_text: "Cache tokens and the hit rate are recorded per call, and the system instructions are marked cacheable, but the marked prefix is below the model's minimum cacheable length, so real calls are expected to read 0.0 (not measured) until a project's stable prefix grows past it; no real call has confirmed a non-zero read."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/context_budget/context_budget.py', symbol: cache_stats, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/spans.py.jinja', symbol: latency_split, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py', symbol: agenerate, where: template}
 - note: ai-engineering/07-inference-engineering/08-adaptive-inference
-  status: lacking
-  slice: A9
-  note_text: "No model cascade seam: one model per agent, no cheap-first escalation on low confidence or a failed check."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)model_cascade|cascade|cheap_model|fallback_model"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)model_cascade|cascade|cheap_model|fallback_model"}
+  status: partial
+  note_text: "The cascade seam exists and is off while the strong-model setting is empty; it covers the LangGraph agent's final answer turn only, and escalation triggers are code-computed checks, not a confidence score."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/cascade.py', symbol: escalation_reason, where: template}
 - note: ai-engineering/07-inference-engineering/06-serving-at-scale
-  status: lacking
-  slice: A9
-  note_text: "No concurrency limit, backpressure or batch path for offline evals."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
+  status: partial
+  note_text: "run_all takes a concurrency limit (default 1) and generation/batch.py submits and collects a batch, but no real eval run passes a limit above 1 or calls the batch path."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/runner.py', symbol: run_all, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/batch.py', symbol: submit_batch, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/batch.py', symbol: collect_batch, where: template}
 - note: data-science/01-classical-ml/09-training-and-tuning
   status: used
   used_by: runs/ml/credit/src/run.py
@@ -573,11 +567,13 @@ rows:
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/evaluation/band.py', symbol: choose_band, where: template}
 - note: data-engineering/06-ml-platform/03-batch-and-online-serving
-  status: lacking
-  slice: M3
-  note_text: "ScoringService.score is the seam; there is no batch scoring job and no online endpoint (no FastAPI route or router) wrapped around it. A schema check exists in persistence.assert_schema; the plan to route both paths through it is M3."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)score_batch|predict_batch|batch_score|def\\s+\\w*batch\\w*(?:score|predict)\\w*|APIRouter\\(|FastAPI\\("}
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/api/guard.py', symbol: check_frame, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/api/predict.py', symbol: ScoringService, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/api/batch.py', symbol: score_partition, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/api/online.py', symbol: create_app, where: template}
+  - {path: runs/ml/credit/src/serve.py, symbol: serve_credit, where: run}
 - note: data-engineering/03-transform-and-orchestrate/02-orchestrate
   status: lacking
   slice: M4
@@ -806,23 +802,29 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
 - note: data-analytics/03-experimentation-and-causality/03-experimentation-at-scale
-  status: lacking
+  status: implemented
   slice: N4
-  note_text: "ab_test.py has fixed-horizon tests and a sample-size function; no sequential check or variance reduction (CUPED)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/**/*.py", pattern: "(?i)sequential|alpha_spending|obrien|msprt|cuped"}
+  note_text: "Built: CUPED, O'Brien-Fleming group-sequential bounds, SRM check, power for means and proportions. Not built: mSPRT, ratio-metric delta method, repeated confidence intervals. OEC choice, novelty and interference effects stay conceptual."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/cuped.py", symbol: cuped_adjust, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/sequential.py", symbol: obrien_fleming_bounds, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/sequential.py", symbol: srm_check, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: required_sample_size, where: template}
 - note: data-analytics/03-experimentation-and-causality/05-matching-and-weighting
-  status: lacking
+  status: implemented
   slice: N4
-  note_text: "No causal adjustment: no propensity score, matching or inverse-probability weighting."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)def\\s+\\w*propensity\\w*|inverse_probability|\\bIPW\\b|CausalModel"}
+  note_text: "Built: treatment propensity, stabilised IPW (ATE), nearest-neighbour matching with caliper (ATT), SMD balance table, overlap and effective-n report; abstains on imbalance, overlap, weights or dropped treated. DAG choice and unmeasured confounding stay conceptual: every result names the assumption and no diagnostic checks it. Not built: CEM, entropy balancing, E-value or Rosenbaum bounds."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/causal/weighting.py", symbol: estimate_propensity, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/causal/weighting.py", symbol: ipw_ate, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/causal/weighting.py", symbol: balance_table, where: template}
 - note: data-analytics/03-experimentation-and-causality/04b-potential-outcomes-and-quasi-experiments
-  status: lacking
+  status: partial
   slice: N4
-  note_text: "No quasi-experimental estimator (difference-in-differences, regression discontinuity, synthetic control)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)diff_in_diff|difference_in_differences|synthetic_control|regression_discontinuity|instrumental_variable"}
+  note_text: "Built: two-group difference-in-differences with cluster-robust SE and an equivalence-style pre-trend gate, and a sharp regression discontinuity (local linear, bandwidth-stability and density checks). Not built: synthetic control, instrumental variables. Parallel trends and the exclusion restriction are assumptions; the pre-trend check is evidence only."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/causal/quasi.py", symbol: diff_in_diff, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/causal/quasi.py", symbol: regression_discontinuity, where: template}
 - note: ai-engineering/09-safety-and-security/05-red-teaming-tools
   status: lacking
   slice: N5
