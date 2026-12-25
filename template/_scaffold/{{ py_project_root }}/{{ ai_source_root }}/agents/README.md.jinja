@@ -15,20 +15,26 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   `compose` worker with different tool grants, up to a handoff cap, and every stop
   (blocked input, cap, bad handoff, model error, no evidence, no answer, refused tool,
   retriever failure) is decided in code and ends in an abstain, never an exception.
-  The input guardrail is the first node (the single graph's, reused). Retrieval is
-  scoped by the authenticated session: `main.py` passes the signed-in user id as
-  `tenant_id` when `middleware/` is scaffolded; with no auth middleware there is no
-  scope to read, so the retrieval tool refuses (`tool_refused`) rather than search
-  unscoped. `terminal_reason` values: `input_blocked`, `handoff_cap`, `bad_handoff`,
-  `chosen_abstain`, `model_error`, `no_evidence`, `no_answer`, `tool_refused`,
-  `tool_error`, `finished`. It is a model-driven router:
-  its parse rate has not been measured on a live model (`terminal_reason`
-  `bad_handoff` is counted apart from a chosen `abstain`, so you can count it). The
+  The input guardrail is the first node (the single graph's, reused), and the composed
+  answer passes the same output guard before it is returned (blocked: `output_blocked`).
+  Each worker has its own tool: `lookup` searches, `compose` counts characters.
+  Retrieval is scoped by the authenticated session. The scope is the authenticated
+  user id (the JWT `sub`): `main.py` passes it as `tenant_id` when `middleware/` is
+  scaffolded. The template has no organisation or tenant concept; for org-level
+  tenancy, change the `chat_scope` line in `main.py` to read the org from the
+  session. With no auth middleware there is no scope to read, so the retrieval tool
+  refuses (`tool_refused`) rather than search unscoped. `terminal_reason` values:
+  `input_blocked`, `handoff_cap`, `bad_handoff`, `chosen_abstain`, `model_error`,
+  `no_evidence`, `no_answer`, `tool_refused`, `tool_error`, `output_blocked`,
+  `finished`. At the handoff cap a turn that already holds a guarded answer ends
+  `finished` without another router call; with none it abstains `handoff_cap`. It is a
+  model-driven router: its parse rate has not been measured on a live model. Every
+  terminal abstain logs one line, `supervisor.abstain reason=<reason>`, so count
+  `bad_handoff` (apart from a chosen `abstain`) by that line. The
   shipped retriever returns no passages, so every turn abstains with `no_evidence`
   until you pass a real one to `build_graph(retriever=...)`; retrieved passages are
   not checked for whether they support the answer. Use it only when workers need
-  different tools or trust levels (`.claude/specs/agent-architecture.md` section 5);
-  a single agent with verification is the baseline. `copier update` without
+  different tools or trust levels; a single agent with verification is the baseline. `copier update` without
   `-d agent_topology=supervisor` renders `single` and removes `supervisor/` and its
   test; copier refuses a dirty project, so the removal appears as a git diff to
   review.{% endif %}

@@ -1,8 +1,10 @@
 """agent_topology renders: default equals today, supervisor adds a package and runs its tests,
 and a non-LangGraph agent with supervisor fails the render.
 
-Slow: each case is one real copier render of the working tree (about 4 s). The
-RENDER_MATRIX membership test is not slow.
+Slow: each case is one real copier render (about 4 s). `--vcs-ref HEAD` on a local
+template copies the work tree, so uncommitted and untracked changes are rendered too
+(copier's `_clone_local`), not only the last commit. The RENDER_MATRIX membership test
+is not slow.
 """
 
 from __future__ import annotations

@@ -742,9 +742,8 @@ agent_topology:
   help: >-
     single (default) is one agent. supervisor adds a router that hands each turn to one of
     two workers with different tool grants, with a handoff cap. LangGraph Python only. Choose
-    it for the reasons in .claude/specs/agent-architecture.md section 5 (different tools or
-    trust levels, context that does not fit), not by default: a single agent with
-    verification is the baseline.
+    it only when the workers need different tools or trust levels, or the context does not
+    fit one agent, not by default: a single agent with verification is the baseline.
   choices:
     single: "single"
     supervisor: "supervisor"

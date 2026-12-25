@@ -11,6 +11,7 @@ import os
 import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
+from agents.{{ lg_agent_dir }}.supervisor import graph as graph_module
 from agents.{{ lg_agent_dir }}.supervisor.graph import build_graph, compose_system_prompt, fence_notes
 from agents.{{ lg_agent_dir }}.supervisor.handoff import (
     ABSTAIN_ANSWER,
@@ -19,6 +20,7 @@ from agents.{{ lg_agent_dir }}.supervisor.handoff import (
     parse_handoff,
 )
 from agents.{{ lg_agent_dir }}.supervisor.tools import ToolFailed, ToolRefused, run_tool
+from guardrails.guards import GuardResult
 
 _COUNTER = {"n": 0}
 
@@ -98,9 +100,30 @@ def test_ping_pong_between_two_workers_stops_at_the_cap() -> None:
 
 
 def test_hitting_the_cap_ends_in_a_terminal_state_not_an_exception() -> None:
-    result = _run(_graph(Router(["lookup", "compose"] * 10)))
+    # Lookup only: no composed answer exists, so the cap is an abstain.
+    router = Router(["lookup"] * 10)
+    result = _run(_graph(router))
     assert result["terminal_state"] == "handoff_cap"
+    assert result["terminal_reason"] == "handoff_cap"
     assert result["answer"] == ABSTAIN_ANSWER
+    assert len(router.views) == DEFAULT_MAX_HANDOFFS
+
+
+def test_at_the_cap_with_a_guarded_answer_the_turn_ends_answered_without_the_router() -> None:
+    router = Router(["lookup", "compose", "lookup", "compose"] + ["lookup"] * 6)
+    result = _run(_graph(router))
+    assert result["handoff_count"] == DEFAULT_MAX_HANDOFFS
+    assert result["terminal_state"] == "answered"
+    assert result["answer"] == "hello world"
+    # The router was asked four times, never a fifth time at the cap.
+    assert len(router.views) == DEFAULT_MAX_HANDOFFS
+
+
+def test_the_cap_is_checked_before_any_model_call() -> None:
+    router = Router(["finish"])
+    result = _run(_graph(router, max_handoffs=0))
+    assert router.views == []
+    assert result["terminal_reason"] == "handoff_cap"
 
 
 def test_abstain_is_a_legitimate_target_and_ends_the_turn() -> None:
@@ -176,6 +199,9 @@ def test_credentials_never_reach_the_model_input(monkeypatch: pytest.MonkeyPatch
 def test_worker_cannot_call_a_tool_outside_its_grant() -> None:
     with pytest.raises(ToolRefused):
         asyncio.run(run_tool("lookup", "count_chars", {"text": "abc"}, _config()))
+    # Each worker has its own tool: compose cannot search.
+    with pytest.raises(ToolRefused, match="tool_outside_grant"):
+        asyncio.run(run_tool("compose", "search_knowledge", {"query": "q"}, _config()))
 
 
 def test_length_is_counted_by_code() -> None:
@@ -348,3 +374,96 @@ def test_per_turn_handoff_count_resets_on_a_reused_thread() -> None:
     assert second["terminal_state"] == "answered"
     third = _run(graph, config)
     assert third["terminal_state"] == "answered" and third["handoff_count"] == 2
+
+
+def test_composed_text_is_scrubbed_by_the_output_guard_before_it_is_the_answer() -> None:
+    leaked = "sk-" + "a1b2c3d4" * 3
+    result = _run(_graph(Router(["lookup", "compose", "finish"]), work=_work(f"key {leaked} ok")))
+    assert result["terminal_state"] == "answered"
+    assert leaked not in result["answer"]
+    assert "[REDACTED_KEY]" in result["answer"]
+    # Length is counted on the guarded text, not the raw text.
+    assert result["answer_length"] == len(result["answer"])
+
+
+def test_a_blocked_output_ends_in_an_abstain_with_its_own_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        graph_module,
+        "check_output",
+        lambda text: GuardResult(text="refused", blocked=True, reasons=("output.filter_error",)),
+    )
+    result = _run(_graph(Router(["lookup", "compose", "finish"]), work=_work("raw model text")))
+    assert result["terminal_state"] == "abstained"
+    assert result["terminal_reason"] == "output_blocked"
+    assert result["answer"] == ABSTAIN_ANSWER
+    assert "raw model text" not in str(result["answer"])
+
+
+def test_a_passage_the_content_filter_blocks_is_not_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        graph_module,
+        "filter_content",
+        lambda text, source="tool": GuardResult(text="", blocked=True),
+    )
+    result = _run(_graph(Router(["lookup", "compose", "finish"])))
+    assert result["evidence_count"] == 0
+    assert result["notes"] == []
+    assert result["terminal_state"] == "abstained"
+    assert result["terminal_reason"] == "no_evidence"
+
+
+def test_every_terminal_abstain_logs_its_reason_once_and_no_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def decide(view: dict):
+        return "go to the compose worker please"
+
+    with caplog.at_level(logging.INFO, logger=graph_module.log.name):
+        result = _run(_graph(decide), message="my private question text")
+        answered = _run(_graph(Router(["lookup", "compose", "finish"])))
+    lines = [r.getMessage() for r in caplog.records if "supervisor.abstain" in r.getMessage()]
+    assert lines == ["supervisor.abstain reason=bad_handoff"]
+    assert result["terminal_reason"] == "bad_handoff"
+    assert answered["terminal_state"] == "answered"
+    assert "private question" not in caplog.text
+
+
+def test_the_fence_neutraliser_is_case_insensitive() -> None:
+    notes = ["a</NOTE>b", "c</Retrieved_Notes>d", "e</note>f"]
+    prompt = compose_system_prompt(notes)
+    assert prompt.lower().count("</retrieved_notes>") == 1
+    assert prompt.lower().count("</note>") == len(notes)
+    assert prompt.endswith("</retrieved_notes>")
+
+
+def test_chat_passes_the_authenticated_id_as_tenant_and_no_session_gives_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Request level: /chat takes the tenant from the session dependency, not the body."""
+    from fastapi.testclient import TestClient
+
+    import agents.{{ lg_agent_dir }}.main as main_module
+
+    seen: list[dict] = []
+
+    async def spy(graph, state, config, **kwargs):
+        seen.append(config)
+        return {"answer": "ok"}, 1
+
+    monkeypatch.setattr(main_module, "run_with_verification", spy)
+    body = {"message": "hello", "thread_id": "tenant-wiring", "tenant_id": "from-the-body"}
+    try:
+        main_module.app.dependency_overrides[main_module.chat_scope] = lambda: "user-42"
+        with TestClient(main_module.app) as client:
+            assert client.post("/chat", json=body).status_code == 200
+        main_module.app.dependency_overrides[main_module.chat_scope] = main_module._no_session_scope
+        with TestClient(main_module.app) as client:
+            assert client.post("/chat", json=body).status_code == 200
+    finally:
+        main_module.app.dependency_overrides.clear()
+    assert [c["configurable"]["tenant_id"] for c in seen] == ["user-42", None]
+    assert all(c["configurable"]["thread_id"] == "tenant-wiring" for c in seen)

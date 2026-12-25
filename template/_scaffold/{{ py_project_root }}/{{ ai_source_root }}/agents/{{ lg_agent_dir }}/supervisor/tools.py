@@ -1,6 +1,6 @@
 """Worker tool grants, enforced in code.
 
-Two workers, different grants: `lookup` may only search; `compose` may search and
+Two workers, each with its own tool: `lookup` may only search; `compose` may only
 count characters. A worker asking for a tool outside its grant is refused here, not
 by a sentence in a prompt. A refusal raises `ToolRefused`; it is never an empty
 result, so "refused" and "found nothing" stay different terminal reasons.
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 WORKER_TOOLS: dict[str, set[str]] = {
     "lookup": {"search_knowledge"},
-    "compose": {"search_knowledge", "count_chars"},
+    "compose": {"count_chars"},
 }
 
 # Argument names a model may never supply (matched case-insensitively, at any depth).

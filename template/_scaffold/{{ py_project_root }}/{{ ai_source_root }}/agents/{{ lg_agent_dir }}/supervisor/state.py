@@ -8,7 +8,7 @@ from .handoff import TerminalState
 
 
 def _count(current: int | None, update: int | None) -> int:
-    """Counting reducer. `None` resets to 0 (start_turn uses it, so a reused thread
+    """Counting reducer. `None` resets to 0 (the guardrail node uses it, so a reused thread
     does not carry one turn's handoffs into the next)."""
     if update is None:
         return 0
