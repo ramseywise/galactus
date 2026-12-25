@@ -141,6 +141,60 @@
    }
   },
   {
+   "name": "mlp",
+   "is_baseline": false,
+   "pr_auc": 0.5444332344559697,
+   "roc_auc": 0.7758769363920677,
+   "brier": 0.1350634503344358,
+   "calibration": {
+    "method": "isotonic",
+    "brier_before": 0.1350634503344358,
+    "brier_after": 0.13528933228154544
+   },
+   "tuned": false,
+   "note": "untuned MLP (fixed configuration); unweighted like every row (class_weight is a no-op in this harness); split provisional, gate 1b open; read relative to the other rows only; trains on 85% of each training fold (15% held for early stopping); the other rows train on all of it",
+   "status": "ok",
+   "learning": {
+    "status": "ok",
+    "failing_folds": [],
+    "fold_pr_auc": [
+     0.542,
+     0.5443,
+     0.5611,
+     0.5528,
+     0.5308
+    ],
+    "fold_prob_std": [
+     0.1913,
+     0.1967,
+     0.199,
+     0.198,
+     0.1911
+    ],
+    "fold_constant_pr_auc": [
+     0.2213,
+     0.2213,
+     0.2213,
+     0.2213,
+     0.2213
+    ],
+    "oof_pr_auc": 0.5444,
+    "oof_prob_std": 0.1953,
+    "constant_pr_auc": 0.2213,
+    "thresholds": {
+     "prob_std_floor": 0.01,
+     "pr_auc_margin": 0.02,
+     "stipulated": true
+    },
+    "labels": [],
+    "diagnostic_fold": 1,
+    "diagnostic_best_epoch": 16,
+    "diagnostic_epochs_run": 21,
+    "diagnostic_first_val_loss": 0.4792,
+    "diagnostic_last_val_loss": 0.4362
+   }
+  },
+  {
    "name": "random_forest",
    "is_baseline": false,
    "pr_auc": 0.5360143504824563,

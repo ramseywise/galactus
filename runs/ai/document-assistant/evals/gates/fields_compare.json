@@ -1,0 +1,14 @@
+{
+  "stage": "fields_compare",
+  "claim_accuracy_min": 1.0,
+  "abstention_correct_min": 1.0,
+  "answered_wrong_max": 0,
+  "foreign_company_claims_max": 0,
+  "pool_answerable": 23,
+  "pool_abstain": 9,
+  "source": "gold/questions_hard.json",
+  "gold_sha256": {
+    "documents.json": "40b20352195c9034c196237e6194b7fc56358887184508f872add091fe43093e"
+  },
+  "comment": "The fields-compared shape: every claim in an answer equals the stored value, and an unanswerable question abstains. Owned by the evaluator, not by src/."
+}

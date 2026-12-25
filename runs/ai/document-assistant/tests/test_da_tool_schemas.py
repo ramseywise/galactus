@@ -151,7 +151,7 @@ def forbidden_names(names: list[str]) -> list[str]:
 
 
 def test_case1_schema() -> None:
-    assert [s["name"] for s in TOOL_SCHEMAS] == ["search_text"]
+    assert [s["name"] for s in TOOL_SCHEMAS] == ["search_text", "find_documents", "get_fields"]
     schema = TOOL_SCHEMAS[0]["input_schema"]
     assert schema["required"] == ["query"]
     assert schema["additionalProperties"] is False
@@ -224,8 +224,8 @@ def test_case4_k_bounds_and_default(tiny_db: Path) -> None:
 
 def test_case5_unknown_tool_and_bad_arguments(tiny_db: Path) -> None:
     h = handle(tiny_db, "c1")
-    unknown = run_tool("find_documents", {"query": "x"}, h, counterparty=POMERELLE)
-    assert unknown.status == "error" and "find_documents" in unknown.detail
+    unknown = run_tool("no_such_tool", {"query": "x"}, h, counterparty=POMERELLE)
+    assert unknown.status == "error" and "no_such_tool" in unknown.detail
     for bad in (None, []):
         result = run_tool("search_text", bad, h, counterparty=POMERELLE)  # type: ignore[arg-type]
         assert result.status == "error"

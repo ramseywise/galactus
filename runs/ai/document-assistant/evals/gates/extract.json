@@ -1,0 +1,24 @@
+{
+  "stage": "extract",
+  "field_exact_invoice_min": 0.97,
+  "field_exact_receipt_min": 0.97,
+  "guessed_wrong_max": 0,
+  "expected_low_not_low_max": 0,
+  "low_confidence_on_clean_max": 0,
+  "pool_invoices": 120,
+  "pool_receipts": 120,
+  "mutations": [
+    "total_plus_one_cent",
+    "issue_date_invalid",
+    "due_before_issue",
+    "comma_price",
+    "missing_supplier",
+    "foreign_label",
+    "currency_usd"
+  ],
+  "source": "gold/documents.json",
+  "gold_sha256": {
+    "documents.json": "40b20352195c9034c196237e6194b7fc56358887184508f872add091fe43093e"
+  },
+  "comment": "Stored fields against gold (invoice 6 x 120 and receipt 5 x 120 scored values; line_items is outside get_fields), seven in-memory mutations that must come back low, and no low field on clean text. Owned by the evaluator, not by src/."
+}

@@ -16,7 +16,7 @@ MLP_NOTE = (
     "rows train on all of it"
 )
 STD_FLOOR = 0.01
-"""A fold whose predicted probabilities have a spread below this has collapsed to a constant (stipulated)."""
+"""A fold whose probability spread is below this has collapsed to a constant (stipulated)."""
 LEARNING_MARGIN = 0.02
 """PR-AUC a fold must clear its own constant baseline (the fold prevalence) by (stipulated)."""
 

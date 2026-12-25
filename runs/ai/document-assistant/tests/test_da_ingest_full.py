@@ -202,7 +202,7 @@ def test_case14_gold_stays_out_of_reach(
     corpus_seed0: Path, ingested_seed0: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     files = [PKG / "stores.py", *sorted((PKG / "ingest").rglob("*.py"))]
-    assert len(files) == 6
+    assert len(files) == 7  # slice 2 adds ingest/extract.py
     for f in files:
         assert "gold" not in f.read_text("utf-8"), f
     lone = copy_corpus(corpus_seed0, tmp_path / "alone" / "corpus")

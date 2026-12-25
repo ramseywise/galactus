@@ -20,6 +20,12 @@ from typing import Any
 DA_ROOT = Path(__file__).resolve().parents[1]
 EVALS_DIR = Path(__file__).resolve().parent
 GATE_FILE = EVALS_DIR / "gates" / "clause_quote.json"
+GATES_DIR = GATE_FILE.parent
+STAGE_GATES: dict[str, Path] = {
+    "classify": GATES_DIR / "classify.json",
+    "extract": GATES_DIR / "extract.json",
+    "fields_compare": GATES_DIR / "fields_compare.json",
+}
 GOLD_FILES = ("questions.json", "documents.json")
 
 
@@ -48,6 +54,7 @@ def _load_sibling(name: str, filename: str) -> ModuleType:
 _ensure_src_on_path()
 scorecard = _load_sibling("da_evals_scorecard", "scorecard.py")
 baseline = _load_sibling("da_evals_baseline", "baseline.py")
+stage_gate = _load_sibling("da_evals_stage_gate", "stage_gate.py")
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -60,7 +67,7 @@ from dataclasses import dataclass, field  # noqa: E402
 
 import structlog  # noqa: E402
 from document_assistant.config import BudgetUnreadable, load_config  # noqa: E402
-from document_assistant.gateway import FakeGateway  # noqa: E402
+from document_assistant.gateway import FakeGateway, ScriptExhausted  # noqa: E402
 from document_assistant.ingest import pipeline  # noqa: E402
 from document_assistant.query.graph import run_query  # noqa: E402
 from document_assistant.query.input_checks import EntityUnresolved, resolve  # noqa: E402
@@ -705,7 +712,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--stage", choices=["clause_quote"], required=True)
+    parser.add_argument("--stage", choices=["clause_quote", "classify", "extract"], required=True)
     parser.add_argument("--dry-run", action="store_true", dest="dry_run")
     parser.add_argument("--seed", type=int, default=0)
     return parser
@@ -754,6 +761,140 @@ def _run(
     return evaluate(rows, docs, handles, gate, cfg, scripts)
 
 
+# --- the classify and extract stages ----------------------------------------------------------
+
+_STAGE_SPECS: dict[str, dict[str, Any]] = {
+    "classify": {
+        "floats": ("classification_macro_f1_min",),
+        "ints": ("misclassified_wrong_type_max", "pool_documents", "pool_stripped_title"),
+        "texts": ("stage", "source"),
+        "text_lists": (),
+    },
+    "extract": {
+        "floats": ("field_exact_invoice_min", "field_exact_receipt_min"),
+        "ints": (
+            "guessed_wrong_max",
+            "expected_low_not_low_max",
+            "low_confidence_on_clean_max",
+            "pool_invoices",
+            "pool_receipts",
+        ),
+        "texts": ("stage", "source"),
+        "text_lists": ("mutations",),
+    },
+    "fields_compare": {
+        "floats": ("claim_accuracy_min", "abstention_correct_min"),
+        "ints": (
+            "answered_wrong_max",
+            "foreign_company_claims_max",
+            "pool_answerable",
+            "pool_abstain",
+        ),
+        "texts": ("stage", "source"),
+        "text_lists": (),
+    },
+}
+
+
+def _load_stage(stage: str, path: Path) -> dict[str, Any]:
+    spec = _STAGE_SPECS[stage]
+    gate = stage_gate.load_stage_gate(
+        path, spec["floats"], spec["ints"], spec["texts"], spec["text_lists"]
+    )
+    if gate["stage"] != stage:
+        raise stage_gate.GateUnreadable("stage")
+    if stage == "extract":
+        names = _load_sibling("da_evals_extract_stage", "extract_stage.py").MUTATIONS
+        if set(gate["mutations"]) != set(names):
+            raise stage_gate.GateUnreadable("mutations")
+    return gate
+
+
+def _check_pools(stage: str, gate: Mapping[str, Any], docs: Sequence[Mapping[str, Any]]) -> None:
+    kinds = Counter(d.get("type") for d in docs)
+    if stage == "classify":
+        ok = len(docs) == gate["pool_documents"] and kinds["invoice"] == gate["pool_stripped_title"]
+    else:
+        ok = kinds["invoice"] == gate["pool_invoices"] and kinds["receipt"] == gate["pool_receipts"]
+    if not ok:
+        raise stage_gate.PoolMismatch("pool sizes differ from the gate")
+
+
+def _run_stage(
+    args: argparse.Namespace,
+    workdirs: list[Path],
+    prebuilt: tuple[Path, Path] | None,
+    generator: Callable[[Path], int],
+    ingest: Callable[[Path, Path], int],
+    gate_path: Path,
+    stage_fns: Mapping[str, Any],
+) -> RunOutcome:
+    stage = args.stage
+    if not args.dry_run:
+        raise CannotRun("live mode is not built")
+    if args.seed != 0:
+        raise CannotRun("cannot run: seed must be 0")
+    try:
+        cfg = load_config()
+    except BudgetUnreadable as error:
+        raise CannotRun("cannot run: budget unreadable") from error
+    cap = cfg.live_cap_usd
+    if isinstance(cap, bool) or not isinstance(cap, int | float) or cap != 0:
+        raise CannotRun("cannot run: live_cap_usd is not 0")
+    gate = _load_stage(stage, gate_path)
+    db: Path | None
+    if prebuilt is not None:
+        db, gold_dir = prebuilt
+    else:
+        work = Path(tempfile.mkdtemp(prefix=f"da-{stage}-"))
+        workdirs.append(work)
+        out_dir = work / "c"
+        code = generator(out_dir)
+        if code != 0:
+            raise CannotRun(f"cannot run: generator failed (exit {code})")
+        gold_dir = out_dir / "gold"
+        db = None
+        if stage == "extract":
+            db = work / "da.sqlite"
+            code = ingest(out_dir / "corpus", db)
+            if code != 0:
+                raise CannotRun(f"cannot run: ingest failed (exit {code})")
+    docs = stage_gate.load_documents(gold_dir, gate)
+    _check_pools(stage, gate, docs)
+    text_root = Path(gold_dir).parent
+    stages = _load_sibling("da_evals_extract_stage", "extract_stage.py")
+    try:
+        if stage == "classify":
+            result = stages.run_classify_stage(
+                docs,
+                text_root,
+                gate,
+                classify_fn=stage_fns.get("classify_fn"),
+                gateway=stage_fns.get("gateway"),
+            )
+        else:
+            assert db is not None
+            handles = {
+                company: open_scoped_stores(db, CompanyScope(company=company))
+                for company in sorted({d["company"] for d in docs})
+            }
+            result = stages.run_extract_stage(
+                docs, text_root, gate, handles, extract_fn=stage_fns.get("extract_fn")
+            )
+    except stages.StageCannotRun as refusal:
+        raise CannotRun(str(refusal)) from refusal
+    text = stage_gate.render_stage_card(stage, result.unmet, result.metrics, result.lines)
+    return RunOutcome(
+        exit_code=0 if not result.unmet else 1,
+        card=text,
+        unmet=result.unmet,
+        legs={},
+        recall={},
+        gate_line=stage_gate.STAGE_PLUMBING_LINE,
+        extra={"figures": result.figures},
+    )
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -763,8 +904,11 @@ def main(
     generator: Callable[[Path], int] = run_generator,
     ingest: Callable[[Path, Path], int] = run_ingest,
     gate_path: Path = GATE_FILE,
+    stage_gate_paths: Mapping[str, Path] | None = None,
+    stage_fns: Mapping[str, Any] | None = None,
 ) -> int:
-    """Run the dry-run gate. Scripts, prebuilt, the two callables and gate_path are test seams."""
+    """Run the dry-run gate. Scripts, prebuilt, the two callables, gate_path, stage_gate_paths
+    and stage_fns (`classify_fn`, `gateway`, `extract_fn`) are test seams."""
     global LAST_OUTCOME
     LAST_OUTCOME = None
     args = build_parser().parse_args(argv)
@@ -773,8 +917,13 @@ def main(
     structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
     workdirs: list[Path] = []
     try:
-        outcome = _run(args, workdirs, scripts, prebuilt, generator, ingest, gate_path)
-        scorecard.write(outcome.card, out)
+        if args.stage == "clause_quote":
+            outcome = _run(args, workdirs, scripts, prebuilt, generator, ingest, gate_path)
+            scorecard.write(outcome.card, out)
+        else:
+            path = (stage_gate_paths or {}).get(args.stage, STAGE_GATES[args.stage])
+            outcome = _run_stage(args, workdirs, prebuilt, generator, ingest, path, stage_fns or {})
+            out.write(outcome.card)
         LAST_OUTCOME = outcome
         return outcome.exit_code
     except NoReply as gap:
@@ -783,17 +932,20 @@ def main(
     except CannotRun as refusal:
         print(str(refusal), file=sys.stderr)
         return 2
-    except GateUnreadable:
+    except (GateUnreadable, stage_gate.GateUnreadable):
         print("cannot run: gate unreadable", file=sys.stderr)
         return 2
-    except GoldUnreadable as gap:
+    except (GoldUnreadable, stage_gate.GoldUnreadable) as gap:
         print(f"cannot run: gold file missing: {gap.name}", file=sys.stderr)
         return 2
-    except GoldPinMismatch as gap:
+    except (GoldPinMismatch, stage_gate.GoldPinMismatch) as gap:
         print(f"cannot run: gold pin mismatch: {gap.name}", file=sys.stderr)
         return 2
-    except PoolMismatch:
+    except (PoolMismatch, stage_gate.PoolMismatch):
         print("cannot run: pool mismatch", file=sys.stderr)
+        return 2
+    except ScriptExhausted:
+        print("cannot run: unexpected gateway call", file=sys.stderr)
         return 2
     except SessionRefused as refusal:
         print(f"cannot run: session refused: {refusal}", file=sys.stderr)

@@ -121,7 +121,15 @@ ARG_FACTORIES: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "counterparties": lambda company, entry: {},
     "count_documents": lambda company, entry: {},
     "count_chunks": lambda company, entry: {},
+    "find_documents": lambda company, entry: {
+        "doc_type": "invoice",
+        "date_from": "2024-01-01",
+        "date_to": "2024-12-31",
+    },
+    "get_fields": lambda company, entry: {"doc_ids": [], "names": []},
 }
+# Slice 2 methods have no entry in gold `tenancy.json`; `test_da_fields_scoped.py` covers them.
+GOLD_METHODS = [n for n in ARG_FACTORIES if n not in ("find_documents", "get_fields")]
 
 
 def public_methods(cls: type) -> set[str]:
@@ -138,7 +146,7 @@ def check_surface(cls: type) -> list[str]:
     return problems
 
 
-def test_case25_surface_is_exactly_six() -> None:
+def test_case25_surface_is_exactly_eight() -> None:
     assert public_methods(ScopedStores) == {
         "search_chunks",
         "get_contract_chunks",
@@ -146,6 +154,8 @@ def test_case25_surface_is_exactly_six() -> None:
         "counterparties",
         "count_documents",
         "count_chunks",
+        "find_documents",
+        "get_fields",
     }
     assert check_surface(ScopedStores) == []
 
@@ -159,7 +169,7 @@ def test_case25_check_surface_can_fail() -> None:
 
     problems = check_surface(Seven)
     assert problems == ["public method without an ARG_FACTORIES entry: delete_everything"]
-    assert len(check_surface(Five)) == 5
+    assert len(check_surface(Five)) == 7
 
 
 def test_case25_signatures() -> None:
@@ -171,6 +181,8 @@ def test_case25_signatures() -> None:
         "counterparties": [],
         "count_documents": [],
         "count_chunks": [],
+        "find_documents": ["doc_type", "date_from", "date_to"],
+        "get_fields": ["doc_ids", "names"],
     }
     for name, params in want.items():
         got = [p for p in inspect.signature(getattr(ScopedStores, name)).parameters if p != "self"]
@@ -258,7 +270,7 @@ def expected(entry: dict[str, Any], name: str) -> Any:
 def test_case27_gold_equality(company: str, db0: Path, tenancy0: dict[str, Any]) -> None:
     handle = handle_for(db0, company)
     entry = tenancy0[company]
-    for name in ARG_FACTORIES:
+    for name in GOLD_METHODS:
         sub = entry[name] if isinstance(entry[name], dict) else {}
         got = project(handle, name, sub, company)
         assert got == expected(entry, name), (company, name)
@@ -343,7 +355,7 @@ def test_case30_aggregates_follow_their_own_company(
     tenancy_p = gold(corpus_perturbed_c2, "tenancy")
     for company in ("c1", "c3"):
         a, b = handle_for(db0, company), handle_for(perturbed_db, company)
-        for name in ARG_FACTORIES:
+        for name in GOLD_METHODS:
             entry = tenancy0[company][name]
             sub = entry if isinstance(entry, dict) else {}
             got_a = project(a, name, sub, company)
@@ -602,11 +614,17 @@ def test_case34_check_constraints(tmp_path: Path) -> None:
 
 # --- case 35 ---------------------------------------------------------------------------------
 
-TABLE_REF = re.compile(r"\b(from|join)\s+(documents|chunks)\b", re.IGNORECASE)
+TABLE_REF = re.compile(r"\b(from|join)\s+(documents|chunks|fields)\b", re.IGNORECASE)
 SQL_WORD = re.compile(
     r"\b(select|insert\s+into|update\s+\w+\s+set|delete\s+from|create\s+table)\b", re.IGNORECASE
 )
-WRITER_CONSTANTS = {"SCHEMA", "_INSERT_DOCUMENT", "_INSERT_CHUNK", "_INSERT_MARKER"}
+WRITER_CONSTANTS = {
+    "SCHEMA",
+    "_INSERT_DOCUMENT",
+    "_INSERT_CHUNK",
+    "_INSERT_FIELD",
+    "_INSERT_MARKER",
+}
 
 
 def _sql_problems(source: str) -> list[str]:
@@ -652,7 +670,7 @@ def _sql_problems(source: str) -> list[str]:
 def test_case35_every_read_is_filtered() -> None:
     assert _sql_problems((PKG / "stores.py").read_text("utf-8")) == []
     assert stores._STATEMENTS  # the scan has something to look at
-    assert len([v for v in stores._STATEMENTS.values() if TABLE_REF.search(v)]) == 6
+    assert len([v for v in stores._STATEMENTS.values() if TABLE_REF.search(v)]) == 9
 
 
 def test_case35_scan_can_fail() -> None:
@@ -661,6 +679,8 @@ def test_case35_scan_can_fail() -> None:
     assert _sql_problems('x = 1\nQ = f"SELECT * FROM chunks WHERE company = {x}"\n')
     assert _sql_problems('Q = "SELECT * FROM " + t\n')
     assert _sql_problems('Q = "SELECT %s FROM chunks WHERE company = ?" % c\n')
+    assert _sql_problems('Q = "SELECT * FROM fields WHERE company = ?"\n') == []
+    assert _sql_problems('Q = "SELECT * FROM fields"\n')
     assert _sql_problems('Q = "select * from chunks WHERE company = ?"\n') == []
 
 

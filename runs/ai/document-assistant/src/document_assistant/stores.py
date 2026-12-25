@@ -3,7 +3,7 @@
 Layer 5. Imports `records` only; nothing from `ingest`, which sits above it.
 
 Tenant scope (repo contract 3, `agent-safety.md` section 4): the company comes from a
-`CompanyScope`, never from a method argument. `ScopedStores` has six public methods (eight from Step 3), none of
+`CompanyScope`, never from a method argument. `ScopedStores` has eight public methods, none of
 which takes a company, holds no connection, cursor or path a caller can reach by name, and
 reads only through a closure that adds `WHERE company = ?` to every fixed statement. Python
 cannot make a handle private: `Stores._for_scope`, `_scoped_stores` and `_make_runner` take the
@@ -31,6 +31,7 @@ import struct
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,8 @@ from document_assistant.records import CompanyScope
 __all__ = [
     "DOC_TYPES",
     "EMBED_DIM",
+    "FIELD_NAMES",
+    "MAX_FIELD_DOCS",
     "MAX_K",
     "SCHEMA_VERSION",
     "STOPWORDS",
@@ -48,6 +51,9 @@ __all__ = [
     "STOPWORDS_FR",
     "STOPWORDS_LEGAL",
     "Chunk",
+    "DocRef",
+    "FieldRow",
+    "FindResult",
     "ScopeUnreadable",
     "ScopedStores",
     "StoreUnreadable",
@@ -66,6 +72,18 @@ __all__ = [
 SCHEMA_VERSION: int = 2
 EMBED_DIM: int = 1024
 MAX_K: int = 50
+MAX_FIELD_DOCS: int = 10
+FIELD_NAMES: tuple[str, ...] = (
+    "supplier",
+    "merchant",
+    "total_minor",
+    "currency",
+    "issue_date",
+    "due_date",
+    "date",
+    "invoice_number",
+    "paid_by",
+)
 DOC_TYPES: tuple[str, ...] = (
     "contract",
     "invoice",
@@ -75,6 +93,8 @@ DOC_TYPES: tuple[str, ...] = (
     "unclassified",
 )
 
+_DATE_FIELD = {"invoice": "issue_date", "receipt": "date"}
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _VECTOR_BYTES = EMBED_DIM * 2
 _COUNT_CAP = 65535
 _MARKER_KEY = "ingest_complete"
@@ -274,6 +294,15 @@ _STATEMENTS: dict[str, str] = {
         "SELECT clause_id, doc_id, company, counterparty, title, text, ordinal, vector "
         "FROM chunks WHERE company = ? ORDER BY clause_id"
     ),
+    "document_ids": "SELECT doc_id FROM documents WHERE company = ? AND type = ? ORDER BY doc_id",
+    "date_rows": (
+        "SELECT doc_id, value, low_confidence FROM fields "
+        "WHERE company = ? AND name = ? ORDER BY doc_id"
+    ),
+    "field_rows": (
+        "SELECT company, doc_id, name, value, confidence, low_confidence FROM fields "
+        "WHERE company = ? AND doc_id = ? ORDER BY name"
+    ),
 }
 
 
@@ -297,6 +326,32 @@ class Chunk(BaseModel):
     title: str
     text: str
     ordinal: int
+
+
+@dataclass(frozen=True)
+class DocRef:
+    """A stored invoice or receipt placed in a period, with the ISO date that placed it."""
+
+    doc_id: str
+    date: str
+
+
+@dataclass(frozen=True)
+class FindResult:
+    """`in_period` is sorted by (date, doc_id); `unplaced` holds ids with no usable date."""
+
+    in_period: list[DocRef]
+    unplaced: list[str]
+
+
+@dataclass(frozen=True)
+class FieldRow:
+    doc_id: str
+    name: str
+    value: str | None
+    confidence: float
+    low_confidence: bool
+    company: str = ""
 
 
 # --- text, embedding, similarity -------------------------------------------------------------
@@ -367,7 +422,9 @@ def check_store(db_path: Path) -> None:
         ) as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version != SCHEMA_VERSION:
-                raise StoreUnreadable(f"{path}: schema version {version}, expected {SCHEMA_VERSION}")
+                raise StoreUnreadable(
+                    f"{path}: schema version {version}, expected {SCHEMA_VERSION}"
+                )
             tables = {
                 row[0]
                 for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -505,7 +562,7 @@ def _make_runner(db_path: Path, company: str) -> Callable[..., list[tuple[Any, .
 
 
 class ScopedStores:
-    """A type name for annotations. Built only by `_scoped_stores`; exactly six public methods."""
+    """A type name for annotations. Built only by `_scoped_stores`; exactly eight public methods."""
 
     def _require_built(self) -> Callable[..., list[tuple[Any, ...]]]:
         run = getattr(self, "_run", None)
@@ -578,6 +635,51 @@ class ScopedStores:
     def count_chunks(self) -> int:
         run = self._require_built()
         return int(run("count_chunks")[0][0])
+
+    def find_documents(self, doc_type: str, date_from: str, date_to: str) -> FindResult:
+        run = self._require_built()
+        if doc_type not in _DATE_FIELD:
+            raise ValueError("doc_type must be 'invoice' or 'receipt'")
+        for bound in (date_from, date_to):
+            if not isinstance(bound, str) or not _ISO_DATE.match(bound):
+                raise ValueError("date bounds must be ISO dates (YYYY-MM-DD)")
+        dates: dict[str, str] = {}
+        for doc_id, value, low in run("date_rows", (_DATE_FIELD[doc_type],)):
+            if not low and isinstance(value, str):
+                dates[doc_id] = value
+        in_period: list[DocRef] = []
+        unplaced: list[str] = []
+        for (doc_id,) in run("document_ids", (doc_type,)):
+            date = dates.get(doc_id)
+            if date is None:
+                unplaced.append(doc_id)
+            elif date_from <= date <= date_to:
+                in_period.append(DocRef(doc_id=doc_id, date=date))
+        in_period.sort(key=lambda ref: (ref.date, ref.doc_id))
+        return FindResult(in_period=in_period, unplaced=unplaced)
+
+    def get_fields(self, doc_ids: Sequence[str], names: Sequence[str]) -> list[FieldRow]:
+        run = self._require_built()
+        if isinstance(doc_ids, str) or not isinstance(doc_ids, (list, tuple)):
+            raise ValueError("doc_ids must be a list of strings")
+        if len(doc_ids) > MAX_FIELD_DOCS:
+            raise ValueError(f"at most {MAX_FIELD_DOCS} documents per call")
+        if any(not isinstance(d, str) or not d for d in doc_ids):
+            raise ValueError("every doc_id must be a non-empty string")
+        if isinstance(names, str) or not isinstance(names, (list, tuple)):
+            raise ValueError("names must be a list of strings")
+        if any(not isinstance(n, str) or n not in FIELD_NAMES for n in names):
+            raise ValueError(f"names must come from {list(FIELD_NAMES)}")
+        wanted = set(names)
+        rows: list[FieldRow] = []
+        for doc_id in sorted(set(doc_ids)):
+            for company, did, name, value, confidence, low in run("field_rows", (doc_id,)):
+                if name in wanted:
+                    rows.append(
+                        FieldRow(did, name, value, float(confidence), bool(low), company)
+                    )
+        rows.sort(key=lambda r: (r.doc_id, r.name))
+        return rows
 
 
 def _scoped_stores(db_path: Path, scope: CompanyScope) -> ScopedStores:

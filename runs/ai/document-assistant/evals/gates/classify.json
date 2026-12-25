@@ -1,0 +1,12 @@
+{
+  "stage": "classify",
+  "classification_macro_f1_min": 0.95,
+  "misclassified_wrong_type_max": 0,
+  "pool_documents": 300,
+  "pool_stripped_title": 120,
+  "source": "gold/documents.json",
+  "gold_sha256": {
+    "documents.json": "40b20352195c9034c196237e6194b7fc56358887184508f872add091fe43093e"
+  },
+  "comment": "Rules only, never the gateway: macro F1 over the 300 full-text documents (four types, None counts as a miss); the 120 stripped-title invoices must not be placed in any type. Owned by the evaluator, not by src/. The pin is the sha256 of the seed-0 documents.json; re-measure it deliberately when the generator moves."
+}
