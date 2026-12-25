@@ -10,7 +10,7 @@ the supplier before ranking: this module has no path that searches a whole compa
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -26,6 +26,7 @@ from document_assistant.stores import (
     FieldRow,
     ScopedSheets,
     ScopedStores,
+    SheetTable,
     build_sheets,
     chunk_embedding_text,
     cosine,
@@ -52,6 +53,7 @@ __all__ = [
     "SheetResult",
     "SheetToolRefused",
     "ToolResult",
+    "bind_sheets",
     "mean_text",
     "new_session",
     "open_sheets",
@@ -500,6 +502,17 @@ def open_sheets(
         for source in stores.get_workbooks()
     ]
     handle = build_sheets(tables, tmp_root=tmp_root)
+    return bind_sheets(handle, tables, refused=refused, unread=unread)
+
+
+def bind_sheets(
+    handle: ScopedSheets,
+    tables: Sequence[SheetTable],
+    *,
+    refused: Mapping[str, str] | None = None,
+    unread: Mapping[str, str] | None = None,
+) -> ScopedSheets:
+    """Attach the session facts (companies, refusals, coverage) to a handle `build_sheets` made."""
     ids = {t.doc_id for t in tables}
     if unread is None:
         coverage: Coverage = (None, ())

@@ -16,16 +16,32 @@ from dataclasses import dataclass
 
 from document_assistant.query.input_checks import name_tokens
 from document_assistant.stores import STOPWORDS, Chunk, FieldRow, lexical_score, tokenise
-from document_assistant.tools import Period, ToolResult
+from document_assistant.tools import (
+    ComputeSource,
+    Period,
+    SheetResult,
+    ToolResult,
+    render_fragment,
+)
 
 __all__ = [
     "CAVEAT",
     "CHECK_REASONS",
+    "COMPUTATION_PROSE_ALLOWED",
+    "COMPUTATION_REASONS",
+    "DERIVED_WORDS",
     "FIELDS_CHECK_REASONS",
     "FIGURE_PATTERN",
     "NUMBER_WORDS",
+    "OP_WORDS",
+    "ORDINAL_WORDS",
+    "PERIOD_WORDS",
+    "SIGN_SYMBOLS",
+    "SIGN_WORDS",
     "Answer",
+    "ComputationVerdict",
     "Verdict",
+    "check_computation",
     "check_fields_output",
     "check_output",
     "figures",
@@ -33,6 +49,7 @@ __all__ = [
     "parse_fields_reply",
     "parse_reply",
     "render_fields_answer",
+    "scan_prose_denylists",
 ]
 
 CHECK_REASONS: tuple[str, ...] = (
@@ -177,7 +194,7 @@ _NAME_FIELD = {"invoice": "supplier", "receipt": "merchant"}
 _REQUIRED_NAMES = ("total_minor", "currency")
 _DIGITS = re.compile(r"[0-9]+")
 
-# Kept for slice 3's `check_computation`; no check in this module reads it.
+# Slice 3's `check_computation` reads it; the fields and clause checks do not.
 NUMBER_WORDS: frozenset[str] = frozenset(
     [
         "zero",
@@ -373,3 +390,210 @@ def render_fields_answer(
     header = f"{noun}{who} {verb} {period.label} ({period.start} to {period.end}), {stored} stored:"
     lines = [_fragment(d, doc_type, rows) for d in sorted(doc_ids)]
     return "\n".join([header, *lines, CAVEAT])
+
+
+# --- the computation shape (slice 3): the model writes connective words, code writes figures ----
+
+COMPUTATION_REASONS: tuple[str, ...] = (
+    "no_tool_result",
+    "no_figure_result",
+    "bad_reply",
+    "empty_answer",
+    "no_refs",
+    "malformed_placeholder",
+    "unknown_ref",
+    "duplicate_placeholder",
+    "ref_mismatch",
+    "model_figure",
+    "model_claim",
+    "unlisted_word",
+)
+
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_WORD = re.compile(r"[^\W\d_]+")
+_TOKEN = re.compile(r"[^\W\d_]+|\s+|.", re.DOTALL)
+_AMBIGUOUS_MONTHS = frozenset({"may", "march", "mar"})
+
+
+def _words(text: str) -> frozenset[str]:
+    return frozenset(text.split())
+
+
+DERIVED_WORDS: frozenset[str] = (
+    _words(
+        "double doubled doubles twice triple tripled halve halves halved thirds fourths fifths "
+        "tenths percentage fraction ratio proportion times "
+        "fois tiers quart demi demie pourcentage"
+    )
+    - NUMBER_WORDS
+)
+ORDINAL_WORDS: frozenset[str] = (
+    _words(
+        "fifth sixth seventh eighth ninth tenth eleventh twelfth "
+        "cinquieme sixieme septieme huitieme neuvieme dixieme onzieme douzieme"
+    )
+    - NUMBER_WORDS
+)
+PERIOD_WORDS: frozenset[str] = _words(
+    "january february march april may june july august september october november december "
+    "jan feb mar apr jun jul aug sep oct nov dec "
+    "janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre "
+    "quarter quarters quarterly month months monthly year years yearly annual annually fiscal "
+    "ytd trimestre trimestres trimestriel trimestrielle mois mensuel mensuelle annee annees "
+    "annuel annuelle semestre exercice"
+)
+SIGN_WORDS: frozenset[str] = _words(
+    "profit profits profitable loss losses deficit surplus gain gains positive negative "
+    "increase increased decrease decreased grew fell rose dropped "
+    "perte pertes benefice benefices excedent positif negatif augmentation augmente hausse "
+    "baisse diminution diminue progression recul chute"
+)
+OP_WORDS: frozenset[str] = _words(
+    "lowest highest smallest largest biggest greatest top bottom peak minimum maximum min max "
+    "average mean total totals sum difference net revenue revenues cost costs result results "
+    "bas haut eleve faible minimal maximal moyenne moyen totale somme nette revenu recette "
+    "recettes chiffre cout couts charge charges depense depenses resultat resultats"
+)
+SIGN_SYMBOLS: frozenset[str] = frozenset("+-\u2010\u2011\u2012\u2013\u2014\u2212\u00b1")
+COMPUTATION_PROSE_ALLOWED: frozenset[str] = _words(
+    "here is are the a figure figures see and value values voici la le les valeur valeurs et voir"
+)
+_ALLOWED_PUNCTUATION = frozenset(".:,")
+
+
+@dataclass(frozen=True)
+class ComputationVerdict:
+    ok: bool
+    reason: str | None
+    answer_text: str = ""
+    source: tuple[ComputeSource, ...] = ()
+    detail: str = ""
+
+
+def _computation_fail(reason: str, detail: str = "") -> ComputationVerdict:
+    return ComputationVerdict(ok=False, reason=reason, detail=detail)
+
+
+def _fold_marks(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _denylist_hit(prose: str) -> tuple[str, str] | None:
+    for char in prose:
+        category = unicodedata.category(char)
+        if category.startswith("N") or category == "Sc" or char == "%":
+            return "model_figure", char
+    plain = _fold_marks(prose)
+    tokens = _WORD.findall(plain)
+    for token in tokens:
+        if token.casefold() in NUMBER_WORDS | DERIVED_WORDS:
+            return "model_figure", token
+    for char in plain:
+        if char in SIGN_SYMBOLS:
+            return "model_claim", char
+    for token in tokens:
+        word = token.casefold()
+        if word in _AMBIGUOUS_MONTHS:
+            if token[0].isupper():
+                return "model_claim", token
+        elif word in PERIOD_WORDS | ORDINAL_WORDS | SIGN_WORDS | OP_WORDS:
+            return "model_claim", token
+    return None
+
+
+def scan_prose_denylists(prose: str) -> str | None:
+    """The reason from the two denylists in order (`model_figure`, then `model_claim`), or None."""
+    hit = _denylist_hit(prose)
+    return hit[0] if hit else None
+
+
+def _scan_allowlist(prose: str) -> str | None:
+    for match in _TOKEN.finditer(_fold_marks(prose).casefold()):
+        token = match.group()
+        if token.isspace():
+            continue
+        if token[0].isalpha():
+            if token not in COMPUTATION_PROSE_ALLOWED:
+                return token
+        elif token not in _ALLOWED_PUNCTUATION:
+            return token
+    return None
+
+
+def _coverage_notes(result: SheetResult) -> list[str]:
+    count, paths = result.coverage
+    if count is None:
+        return ["Coverage: ingest refusals unknown (no ingest report was supplied)."]
+    stored = [p for p in paths if p in result.coverage_stored]
+    plain = [p for p in paths if p not in result.coverage_stored]
+    notes: list[str] = []
+    if plain:
+        notes.append(
+            f"Coverage: {len(plain)} workbook(s) of this company were refused at ingest and "
+            f"are not included: {', '.join(plain)}."
+        )
+    for path in stored:
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        notes.append(
+            f"Coverage: the refused copy at {path} is excluded; the stored copy of {stem} is used."
+        )
+    return notes
+
+
+def _check_computation(reply_text: object, results: object) -> ComputationVerdict:
+    if not isinstance(results, Sequence) or not results:
+        return _computation_fail("no_tool_result")
+    figures_by_ref = {
+        r.ref: r
+        for r in reversed(results)
+        if r.tool == "compute" and r.status == "ok" and r.ref is not None and r.source is not None
+    }
+    if not figures_by_ref:
+        return _computation_fail("no_figure_result")
+    data = _load(reply_text) if isinstance(reply_text, str) else None
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("answer"), str)
+        or not isinstance(data.get("refs"), list)
+        or any(not isinstance(r, str) for r in data["refs"])
+    ):
+        return _computation_fail("bad_reply")
+    answer: str = data["answer"]
+    refs: list[str] = data["refs"]
+    if not answer.strip():
+        return _computation_fail("empty_answer")
+    captured = _PLACEHOLDER.findall(answer)
+    leftover = _PLACEHOLDER.sub("", answer)
+    if not refs and not captured and "{" not in leftover and "}" not in leftover:
+        return _computation_fail("no_refs")
+    if "{" in leftover or "}" in leftover:
+        return _computation_fail("malformed_placeholder")
+    unknown = [c for c in captured if c not in figures_by_ref]
+    if unknown:
+        return _computation_fail("unknown_ref", f"no compute result: {', '.join(unknown)}")
+    repeated = sorted({c for c in captured if captured.count(c) > 1})
+    if repeated:
+        return _computation_fail("duplicate_placeholder", ", ".join(repeated))
+    if len(set(refs)) != len(refs) or set(refs) != set(captured):
+        return _computation_fail("ref_mismatch")
+    found = _denylist_hit(leftover)
+    if found is not None:
+        return _computation_fail(found[0], found[1])
+    odd = _scan_allowlist(leftover)
+    if odd is not None:
+        return _computation_fail("unlisted_word", odd)
+    rendered = _PLACEHOLDER.sub(lambda m: render_fragment(figures_by_ref[m.group(1)]), answer)
+    used = [figures_by_ref[c] for c in captured]
+    notes = _coverage_notes(used[0])
+    text = "\n".join([rendered, *notes])
+    sources = tuple(r.source for r in used if r.source is not None)
+    return ComputationVerdict(ok=True, reason=None, answer_text=text, source=sources)
+
+
+def check_computation(*, reply_text: str, results: Sequence[SheetResult]) -> ComputationVerdict:
+    """The first failing rule names the reason; code renders every figure. Never raises."""
+    try:
+        return _check_computation(reply_text, results)
+    except Exception:  # noqa: BLE001 — hostile input returns a verdict, never an exception
+        return _computation_fail("bad_reply", "the reply or results could not be read")

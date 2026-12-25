@@ -1,0 +1,409 @@
+{
+  "comment": "Expected figures per answerable row, recomputed by the stage from documents.json at run time and compared with this file.",
+  "means": {
+    "c1": "5914306.75",
+    "c2": "4461586.33",
+    "c3": "5022953.83"
+  },
+  "values": {
+    "c1-workbook-001:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "18113192"
+    },
+    "c1-workbook-001:difference:q1": {
+      "first": "2024-01",
+      "last": "2024-03",
+      "n": 3,
+      "period": null,
+      "value": "7103956"
+    },
+    "c1-workbook-001:max:result_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": "2024-11",
+      "value": "8186831"
+    },
+    "c1-workbook-001:mean:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "5914306.75"
+    },
+    "c1-workbook-001:min:result_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": "2024-04",
+      "value": "-4956715"
+    },
+    "c1-workbook-001:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "52858489"
+    },
+    "c1-workbook-001:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "70971681"
+    },
+    "c1-workbook-002:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "-698508"
+    },
+    "c1-workbook-002:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "50218398"
+    },
+    "c1-workbook-002:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "49519890"
+    },
+    "c1-workbook-003:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "8321327"
+    },
+    "c1-workbook-003:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "46189395"
+    },
+    "c1-workbook-003:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "54510722"
+    },
+    "c1-workbook-004:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "16904727"
+    },
+    "c1-workbook-004:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "43108694"
+    },
+    "c1-workbook-004:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "60013421"
+    },
+    "c1-workbook-005:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "12139588"
+    },
+    "c1-workbook-005:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "32046720"
+    },
+    "c1-workbook-005:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "44186308"
+    },
+    "c2-workbook-001:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "-3225878"
+    },
+    "c2-workbook-001:difference:q1": {
+      "first": "2024-01",
+      "last": "2024-03",
+      "n": 3,
+      "period": null,
+      "value": "-572783"
+    },
+    "c2-workbook-001:max:result_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": "2024-01",
+      "value": "5151844"
+    },
+    "c2-workbook-001:mean:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "4461586.33"
+    },
+    "c2-workbook-001:min:result_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": "2024-08",
+      "value": "-6047243"
+    },
+    "c2-workbook-001:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "56764914"
+    },
+    "c2-workbook-001:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "53539036"
+    },
+    "c2-workbook-002:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "-4300275"
+    },
+    "c2-workbook-002:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "53433675"
+    },
+    "c2-workbook-002:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "49133400"
+    },
+    "c2-workbook-003:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "13772654"
+    },
+    "c2-workbook-003:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "45584142"
+    },
+    "c2-workbook-003:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "59356796"
+    },
+    "c2-workbook-004:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "5224117"
+    },
+    "c2-workbook-004:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "52573520"
+    },
+    "c2-workbook-004:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "57797637"
+    },
+    "c2-workbook-005:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "18774946"
+    },
+    "c2-workbook-005:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "37857176"
+    },
+    "c2-workbook-005:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "56632122"
+    },
+    "c3-workbook-001:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "15274052"
+    },
+    "c3-workbook-001:difference:q1": {
+      "first": "2024-01",
+      "last": "2024-03",
+      "n": 3,
+      "period": null,
+      "value": "4548473"
+    },
+    "c3-workbook-001:max:result_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": "2024-05",
+      "value": "7955210"
+    },
+    "c3-workbook-001:mean:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "5022953.83"
+    },
+    "c3-workbook-001:min:result_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": "2024-12",
+      "value": "-6121739"
+    },
+    "c3-workbook-001:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "45001394"
+    },
+    "c3-workbook-001:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "60275446"
+    },
+    "c3-workbook-002:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "-13069343"
+    },
+    "c3-workbook-002:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "52369207"
+    },
+    "c3-workbook-002:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "39299864"
+    },
+    "c3-workbook-003:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "6219590"
+    },
+    "c3-workbook-003:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "44557772"
+    },
+    "c3-workbook-003:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "50777362"
+    },
+    "c3-workbook-004:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "9667284"
+    },
+    "c3-workbook-004:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "43092495"
+    },
+    "c3-workbook-004:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "52759779"
+    },
+    "c3-workbook-005:difference:net": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "15991989"
+    },
+    "c3-workbook-005:sum:costs_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "49628131"
+    },
+    "c3-workbook-005:sum:revenue_minor": {
+      "first": "2024-01",
+      "last": "2024-12",
+      "n": 12,
+      "period": null,
+      "value": "65620120"
+    }
+  }
+}

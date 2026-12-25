@@ -6,6 +6,7 @@ import copy
 
 import numpy as np
 import pytest
+
 from ml.text.compare import (
     Deadline,
     check_learning,

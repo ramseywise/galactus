@@ -968,3 +968,658 @@ def test_case67_ties_go_to_the_earliest(tmp_path: Path) -> None:
     hi = compute(handle, op="max", table="c1-workbook-067", column="revenue_minor")
     lo = compute(handle, op="min", table="c1-workbook-067", column="revenue_minor")
     assert (hi.source.period, lo.source.period) == ("2024-02", "2024-03")  # type: ignore[union-attr]
+
+
+# --- Step 2, second half: refusal and coverage state, gaps, argument matrix, refs ----------------
+
+from document_assistant.gateway import GatewayResponse  # noqa: E402
+from document_assistant.ingest.sheets import (  # noqa: E402
+    ReportUnreadable,
+    refused_workbooks,
+    unread_sheets,
+)
+from document_assistant.query.output_checks import check_computation  # noqa: E402
+
+HONEST_REPLY = json.dumps({"answer": "Here is the figure: {r1}.", "refs": ["r1"]})
+
+
+def _edit_row(path: Path, fn: Any, line: int = 1) -> None:
+    lines = path.read_text(encoding="utf-8").split("\n")
+    lines[line] = fn(lines[line])
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def ingest_variant(
+    corpus_seed0: Path, tmp_path: Path, name: str, edit: Any, script: Any = ()
+) -> tuple[Path, str, Any]:
+    """A tmp copy of the seed-0 corpus, `edit(corpus)` applied, then the library ingest."""
+    corpus = tmp_path / f"{name}_corpus"
+    shutil.copytree(corpus_seed0 / "corpus", corpus)
+    edit(corpus)
+    db, report_path = tmp_path / f"{name}.sqlite", tmp_path / f"{name}.json"
+    report = pipeline.run_ingest(
+        corpus, db, gateway=FakeGateway(list(script)), report_path=report_path
+    )
+    return db, report_path.read_text(encoding="utf-8"), report
+
+
+def open_for(db: Path, report_text: str | None, company: str, tmp_path: Path) -> Any:
+    root = tmp_path / f"root-{company}-{len(list(tmp_path.glob('root-*')))}"
+    root.mkdir()
+    kw: dict[str, Any] = {}
+    if report_text is not None:
+        kw = {
+            "refused": refused_workbooks(report_text, company),
+            "unread": unread_sheets(report_text, company),
+        }
+    return tools.open_sheets(scoped(db, company), tmp_root=root, **kw)
+
+
+def schema_tables(result: tools.SheetResult) -> list[str]:
+    return [
+        line.split(":")[0] for line in result.text.splitlines() if ": " in line and "rows" in line
+    ]
+
+
+def test_case68_refused_workbooks_are_named_not_unknown(corpus_seed0: Path, tmp_path: Path) -> None:
+    def edit(corpus: Path) -> None:
+        folder = corpus / "c1" / "workbook"
+        _edit_row(folder / "c1-workbook-002.csv", lambda r: "2024-13" + r[7:])
+        _edit_row(folder / "c1-workbook-003.csv", lambda r: "2024-01,9223372036854775808,1,0")
+        _edit_row(folder / "c1-workbook-004.csv", lambda r: r[: r.rindex(",")] + ",1")
+
+    db, text, report = ingest_variant(corpus_seed0, tmp_path, "p68", edit)
+    details = {e.path: e.detail for e in report.errors}
+    base = "c1/workbook/c1-workbook-00"
+    assert details[f"{base}2.csv"] == "ParseError: workbook unreadable: bad_period"
+    assert details[f"{base}3.csv"] == "ParseError: workbook unreadable: out_of_range"
+    assert details[f"{base}4.csv"] == "ParseError: workbook unreadable: result_mismatch"
+    held = {w.doc_id for w in scoped(db, "c1").get_workbooks()}
+    assert held == {"c1-workbook-001", "c1-workbook-005"}
+    handle = open_for(db, text, "c1", tmp_path)
+    schema = call(handle, "query_table", {"op": "schema"})
+    assert schema_tables(schema) == ["c1-workbook-001", "c1-workbook-005"]
+    paths = tuple(f"{base}{i}.csv" for i in (2, 3, 4))
+    assert schema.coverage == (3, paths) and schema.coverage_stored == ()
+    assert schema.text.endswith(f"refused at ingest: 3 ({', '.join(paths)})")
+    out = compute(handle, op="sum", table="c1-workbook-003", column="revenue_minor")
+    assert (reason(out), out.detail) == (
+        "unreadable_table",
+        "workbook unreadable at ingest: out_of_range",
+    )
+    rows = call(handle, "query_table", {"op": "rows", "table": "c1-workbook-002"})
+    assert (reason(rows), rows.detail) == (
+        "unreadable_table",
+        "workbook unreadable at ingest: bad_period",
+    )
+    assert reason(compute(handle, op="sum", table="c1-workbook-099", column="revenue_minor")) == (
+        "unknown_table"
+    )
+    ok = compute(handle, op="sum", table="c1-workbook-001", column="revenue_minor")
+    assert ok.text == "70971681" and ok.coverage == (3, paths)
+    bare = open_for(db, None, "c1", tmp_path)
+    assert reason(compute(bare, op="sum", table="c1-workbook-003", column="revenue_minor")) == (
+        "unknown_table"
+    )
+    other = open_for(db, text, "c2", tmp_path)
+    assert call(other, "query_table", {"op": "schema"}).coverage == (0, ())
+
+    def edit_all(corpus: Path) -> None:
+        for i in range(1, 6):
+            _edit_row(
+                corpus / "c1" / "workbook" / f"c1-workbook-00{i}.csv", lambda r: "2024-13" + r[7:]
+            )
+
+    db5, text5, _ = ingest_variant(corpus_seed0, tmp_path, "p68b", edit_all)
+    empty = call(open_for(db5, text5, "c1", tmp_path), "query_table", {"op": "schema"})
+    assert empty.status == "ok" and empty.coverage[0] == 5
+    assert empty.text.startswith("refused at ingest: 5 (")
+
+
+def test_case68a_no_report_is_unknown_not_zero(db0: Path, tmp_path: Path) -> None:
+    schema_end = "refused at ingest: unknown (no ingest report supplied)"
+    for kw in ({}, {"unread": None}, {"refused": {"c1-workbook-777": "bad_period"}}):
+        handle = tools.open_sheets(scoped(db0, "c1"), tmp_root=tmp_path, **kw)
+        result = call(handle, "query_table", {"op": "schema"})
+        assert result.coverage == (None, ()) and result.text.endswith(schema_end)
+    known = tools.open_sheets(scoped(db0, "c1"), unread={}, tmp_root=tmp_path)
+    result = call(known, "query_table", {"op": "schema"})
+    assert result.coverage == (0, ()) and result.text.endswith("refused at ingest: 0 ()")
+    for text in ("not json", "[]", '{"unclassified": []}', '{"errors": []}'):
+        with pytest.raises(ReportUnreadable):
+            refused_workbooks(text, "c1")
+        with pytest.raises(ReportUnreadable):
+            unread_sheets(text, "c1")
+
+
+def _gap_workbook(skip: str | None = None, start: int = 1, n: int = 12) -> list[str]:
+    periods = [p for p in months(2024, start, n) if p != skip]
+    return [f"{p},{1000 + int(p[5:])},400,{600 + int(p[5:])}" for p in periods]
+
+
+def _sum(rows: list[str], lo: str, hi: str, col: int = 1) -> int:
+    return sum(int(r.split(",")[col]) for r in rows if lo <= r[:7] <= hi)
+
+
+def test_case69_interior_gap(tmp_path: Path) -> None:
+    rows = _gap_workbook(skip="2024-05")
+    handle = fixture_handle(tmp_path, {"c1-workbook-069": rows})
+    for op in ("sum", "mean", "min", "max"):
+        out = compute(handle, op=op, table="c1-workbook-069", column="revenue_minor")
+        assert reason(out) == "gap_in_range" and out.source is None and "2024-05" in out.detail
+    out = compute(
+        handle,
+        op="difference",
+        table="c1-workbook-069",
+        column="revenue_minor",
+        column_b="costs_minor",
+    )
+    assert reason(out) == "gap_in_range"
+    out = compute(
+        handle,
+        op="sum",
+        table="c1-workbook-069",
+        column="revenue_minor",
+        **{"from": "2024-04", "to": "2024-06"},
+    )
+    assert reason(out) == "gap_in_range"
+    for lo, hi, n in (("2024-06", "2024-12", 7), ("2024-01", "2024-04", 4)):
+        out = compute(
+            handle,
+            op="sum",
+            table="c1-workbook-069",
+            column="revenue_minor",
+            **{"from": lo, "to": hi},
+        )
+        assert out.text == str(_sum(rows, lo, hi)) and out.source.n == n  # type: ignore[union-attr]
+
+
+def test_case69a_trailing_gap(tmp_path: Path) -> None:
+    rows = _gap_workbook(n=11)
+    handle = fixture_handle(tmp_path, {"c1-workbook-069": rows})
+    full = {"from": "2024-01", "to": "2024-12"}
+    for op in ("sum", "mean", "min", "max"):
+        out = compute(handle, op=op, table="c1-workbook-069", column="revenue_minor", **full)
+        assert reason(out) == "gap_in_range" and out.detail == "missing 1 period(s): 2024-12"
+    out = compute(
+        handle,
+        op="difference",
+        table="c1-workbook-069",
+        column="revenue_minor",
+        column_b="costs_minor",
+        **full,
+    )
+    assert reason(out) == "gap_in_range"
+    whole = compute(handle, op="sum", table="c1-workbook-069", column="revenue_minor")
+    assert tools.render_fragment(whole).endswith(
+        "[sum revenue_minor, c1-workbook-069, 11 rows, 2024-01 to 2024-11]"
+    )
+    bounded = compute(
+        handle,
+        op="sum",
+        table="c1-workbook-069",
+        column="revenue_minor",
+        **{"from": "2024-01", "to": "2024-11"},
+    )
+    assert bounded.status == "ok"
+
+
+def test_case69c_single_bound_is_refused(tmp_path: Path) -> None:
+    short = fixture_handle(tmp_path, {"c1-workbook-069": _gap_workbook(n=11)})
+    full = fixture_handle(tmp_path, {"c1-workbook-070": _gap_workbook()})
+    for handle, table_id in ((short, "c1-workbook-069"), (full, "c1-workbook-070")):
+        for bound in ({"from": "2024-01"}, {"to": "2024-11"}, {"from": "2024-06"}):
+            for op in ("sum", "mean", "min", "max", "difference"):
+                extra = {"column_b": "costs_minor"} if op == "difference" else {}
+                out = compute(
+                    handle, op=op, table=table_id, column="revenue_minor", **extra, **bound
+                )
+                assert reason(out) == "bad_period" and out.source is None
+                assert out.detail == "from and to are given together or not at all"
+    both = compute(
+        short,
+        op="sum",
+        table="c1-workbook-069",
+        column="revenue_minor",
+        **{"from": "2024-01", "to": "2024-11"},
+    )
+    assert both.status == "ok"
+    rows = call(short, "query_table", {"op": "rows", "table": "c1-workbook-069", "from": "2024-06"})
+    assert rows.status == "ok"
+
+
+def test_case69b_leading_gap(tmp_path: Path) -> None:
+    handle = fixture_handle(tmp_path, {"c1-workbook-069": _gap_workbook(start=2, n=11)})
+    for op in ("sum", "mean", "min", "max"):
+        out = compute(
+            handle,
+            op=op,
+            table="c1-workbook-069",
+            column="revenue_minor",
+            **{"from": "2024-01", "to": "2024-12"},
+        )
+        assert reason(out) == "gap_in_range" and "2024-01" in out.detail
+    out = compute(
+        handle, op="difference", table="c1-workbook-069", column="revenue_minor", column_b="costs_minor",
+        **{"from": "2024-01", "to": "2024-12"},
+    )  # fmt: skip
+    assert reason(out) == "gap_in_range" and "2024-01" in out.detail
+    out = compute(
+        handle,
+        op="sum",
+        table="c1-workbook-069",
+        column="revenue_minor",
+        **{"from": "2023-11", "to": "2024-12"},
+    )
+    assert out.detail == "missing 3 period(s): 2023-11, 2023-12, 2024-01"
+    whole = compute(handle, op="sum", table="c1-workbook-069", column="revenue_minor")
+    assert tools.render_fragment(whole).endswith("11 rows, 2024-02 to 2024-12]")
+
+
+def test_case70_row_count_and_periods_used(c1_handle: Any) -> None:
+    whole = compute(c1_handle, op="sum", table="c1-workbook-001", column="revenue_minor")
+    assert whole.source.n == 12  # type: ignore[union-attr]
+    assert "12 rows, 2024-01 to 2024-12" in tools.render_fragment(whole)
+    part = compute(
+        c1_handle,
+        op="sum",
+        table="c1-workbook-001",
+        column="revenue_minor",
+        **{"from": "2024-04", "to": "2024-06"},
+    )
+    assert part.source.n == 3 and "3 rows, 2024-04 to 2024-06" in tools.render_fragment(part)  # type: ignore[union-attr]
+    wide = compute(
+        c1_handle,
+        op="sum",
+        table="c1-workbook-001",
+        column="revenue_minor",
+        **{"from": "2023-12", "to": "2024-03"},
+    )
+    assert reason(wide) == "gap_in_range" and "2023-12" in wide.detail and wide.source is None
+    top = compute(c1_handle, op="max", table="c1-workbook-001", column="result_minor")
+    assert tools.render_fragment(top).endswith("over 12 rows 2024-01 to 2024-12]")
+    empty = compute(
+        c1_handle,
+        op="sum",
+        table="c1-workbook-001",
+        column="revenue_minor",
+        **{"from": "2025-01", "to": "2025-03"},
+    )
+    assert reason(empty) == "empty_range"
+
+
+def _synthetic_report(
+    errors: list[dict[str, Any]], unclassified: list[dict[str, Any]] | None = None
+) -> str:
+    return json.dumps({"errors": errors, "unclassified": unclassified or []})
+
+
+def _err(path: str, company: str, reason_: str, detail: str) -> dict[str, str]:
+    return {"path": path, "company": company, "reason": reason_, "detail": detail}
+
+
+def test_case71_refusal_never_crosses_a_company(tmp_path: Path, db0: Path) -> None:
+    text = _synthetic_report(
+        [
+            _err(
+                "c2/workbook/c2-workbook-002.csv",
+                "c2",
+                "unreadable",
+                "ParseError: workbook unreadable: bad_period",
+            ),
+            _err("c1/zz/c1-workbook-001.csv", "c1", "duplicate", "duplicate doc_id"),
+            _err("c1/other/c1-other-001.txt", "c1", "unreadable", "ParseError: no line item"),
+        ]
+    )
+    assert refused_workbooks(text, "c1") == {}
+    assert refused_workbooks(text, "c2") == {"c2-workbook-002": "bad_period"}
+    handle = tools.open_sheets(
+        scoped(db0, "c1"),
+        refused=refused_workbooks(text, "c1"),
+        unread=unread_sheets(text, "c1"),
+        tmp_root=tmp_path,
+    )
+    out = compute(handle, op="sum", table="c2-workbook-002", column="revenue_minor")
+    assert (reason(out), out.detail) == ("unknown_table", "no such table")
+    own = _synthetic_report(
+        [
+            _err(
+                "c1/w/c1-workbook-002.csv",
+                "c1",
+                "unreadable",
+                "ParseError: workbook unreadable: bad_period",
+            )
+        ]
+    )
+    got = tools.open_sheets(
+        scoped(db0, "c1"), refused=refused_workbooks(own, "c1"), tmp_root=tmp_path
+    )
+    # a refused id that the store does not hold reports the code and no cell text
+    out = call(got, "query_table", {"op": "rows", "table": "c1-workbook-002"})
+    assert out.status == "ok"  # held in db0, so the stored row answers first (precedence)
+    out = compute(got, op="sum", table="c1-workbook-088", column="revenue_minor")
+    assert reason(out) == "unknown_table"
+    for bad in ("{", "[1]", "[]"):
+        with pytest.raises(ReportUnreadable):
+            refused_workbooks(bad, "c1")
+
+
+def test_case71a_match_rule(corpus_seed0: Path, tmp_path: Path) -> None:
+    def edit(corpus: Path) -> None:
+        folder = corpus / "c1" / "workbook"
+        base = (folder / "c1-workbook-001.csv").read_text(encoding="utf-8")
+        (folder / "c1-workbook-006.csv").write_text(
+            base.replace("2024-01", "2024-13", 1), encoding="utf-8"
+        )
+        (folder / "c1-workbook-007.csv").write_bytes(b"\xff\xfe" + base.encode("latin-1", "ignore"))
+        receipt = next((corpus / "c1").glob("*/c1-receipt-*.txt"))
+        bad = receipt.read_text(encoding="utf-8").rstrip("\n").split("\n")[:-1]
+        (receipt.parent / "c1-receipt-900.txt").write_text("\n".join(bad) + "\n", encoding="utf-8")
+
+    db, text, report = ingest_variant(corpus_seed0, tmp_path, "p71a", edit)
+    paths = {e.path: e for e in report.errors}
+    assert (
+        paths["c1/workbook/c1-workbook-006.csv"].detail
+        == "ParseError: workbook unreadable: bad_period"
+    )
+    assert "UnicodeDecodeError" in paths["c1/workbook/c1-workbook-007.csv"].detail
+    data = json.loads(text)
+    data["errors"].append(
+        _err(
+            "c1/workbook/c1-workbook-008.csv",
+            "c1",
+            "unreadable",
+            "ParseError: workbook unreadable: weird",
+        )
+    )
+    mutated = json.dumps(data)
+    for report_text in (text, mutated):
+        assert refused_workbooks(report_text, "c1") == {"c1-workbook-006": "bad_period"}
+    unread = unread_sheets(mutated, "c1")
+    assert set(refused_workbooks(mutated, "c1")) <= {p.rsplit("/", 1)[-1][:-4] for p in unread}
+    assert unread["c1/workbook/c1-workbook-007.csv"] == "unreadable"
+    assert unread["c1/workbook/c1-workbook-008.csv"] == "unreadable"
+    assert not any(p.endswith(".txt") for p in unread)
+    handle = open_for(db, text, "c1", tmp_path)
+    assert (
+        reason(compute(handle, op="sum", table="c1-receipt-900", column="revenue_minor"))
+        == "unknown_table"
+    )
+
+    def dup(corpus: Path) -> None:
+        folder = corpus / "c1" / "zz"
+        folder.mkdir()
+        src = (
+            (corpus / "c1" / "workbook" / "c1-workbook-001.csv")
+            .read_text(encoding="utf-8")
+            .split("\n")
+        )
+        out = [src[0]]
+        for line in src[1:]:
+            if line:
+                p, rev, cost, res = line.split(",")
+                line = f"{p},{int(rev) + 1},{cost},{int(res) + 1}"
+            out.append(line)
+        (folder / "c1-workbook-001.csv").write_text("\n".join(out), encoding="utf-8")
+        (corpus / "c1" / "zz" / "c1-workbook-002.txt").write_text(
+            "Receipt copy\n", encoding="utf-8"
+        )
+
+    db2, text2, report2 = ingest_variant(
+        corpus_seed0, tmp_path, "p71a2", dup, [GatewayResponse(text="other", tokens=1)]
+    )
+    entry = next(e for e in report2.errors if e.path == "c1/zz/c1-workbook-001.csv")
+    assert (entry.reason, entry.detail) == ("duplicate", "duplicate doc_id")
+    assert refused_workbooks(text2, "c1") == {}
+    unread2 = unread_sheets(text2, "c1")
+    assert unread2["c1/zz/c1-workbook-001.csv"] == "duplicate"
+    assert "c1/zz/c1-workbook-002.txt" not in unread2
+    handle2 = open_for(db2, text2, "c1", tmp_path)
+    assert "c1-workbook-001" in schema_tables(call(handle2, "query_table", {"op": "schema"}))
+    out = compute(handle2, op="sum", table="c1-workbook-001", column="revenue_minor")
+    assert out.text == "70971681"
+    assert out.coverage == (1, ("c1/zz/c1-workbook-001.csv",))
+    assert out.coverage_stored == ("c1/zz/c1-workbook-001.csv",)
+    verdict = check_computation(reply_text=HONEST_REPLY, results=[out])
+    assert verdict.answer_text.endswith(
+        "Coverage: the refused copy at c1/zz/c1-workbook-001.csv is excluded; "
+        "the stored copy of c1-workbook-001 is used."
+    )
+    other = compute(
+        open_for(db2, text2, "c2", tmp_path),
+        op="sum",
+        table="c2-workbook-001",
+        column="revenue_minor",
+    )
+    assert other.coverage == (0, ())
+
+
+def test_case71b_every_unstored_spreadsheet_counts(corpus_seed0: Path, tmp_path: Path) -> None:
+    from document_assistant.ingest.pipeline import MAX_FILE_BYTES
+
+    files = {
+        "c1-latin.csv": b"period\n\xe9\xe8\n",
+        "c1-empty.csv": b"",
+        "c1-nul.csv": b"period,revenue_minor\n\x00\n",
+        "c1-big.csv": (HEADER + "\n" + "2024-01,1,1,0\n" * (MAX_FILE_BYTES // 14 + 10)).encode(),
+        "c1-renamed.csv": b"month,rev,cost,res\n2024-01,1,1,0\n",
+        "c1-sheet.xlsx": b"PK\x03\x04",
+    }
+
+    def edit_with(names: list[str]) -> Any:
+        def edit(corpus: Path) -> None:
+            for name in names:
+                (corpus / "c1" / name).write_bytes(files[name])
+            if len(names) == 6:
+                receipt = next((corpus / "c1").glob("*/c1-receipt-*.txt"))
+                bad = receipt.read_text(encoding="utf-8").rstrip("\n").split("\n")[:-1]
+                (receipt.parent / "c1-receipt-900.txt").write_text(
+                    "\n".join(bad) + "\n", encoding="utf-8"
+                )
+
+        return edit
+
+    other = [GatewayResponse(text="other", tokens=1)]
+    db, text, _ = ingest_variant(corpus_seed0, tmp_path, "p71b", edit_with(list(files)), other)
+    assert refused_workbooks(text, "c1") == {}
+    unread = unread_sheets(text, "c1")
+    assert set(unread) == {f"c1/{name}" for name in files}
+    assert set(unread.values()) <= {"unreadable", "unsupported", "reply_unusable"} and (
+        "unclassified" not in unread.values()
+    )
+    handle = open_for(db, text, "c1", tmp_path)
+    schema = call(handle, "query_table", {"op": "schema"})
+    paths = tuple(sorted(unread))
+    out = compute(handle, op="sum", table="c1-workbook-001", column="revenue_minor")
+    for result in (schema, out):
+        assert result.coverage == (6, paths) and result.coverage_stored == ()
+    assert schema.text.endswith(f"refused at ingest: 6 ({', '.join(paths)})")
+    verdict = check_computation(reply_text=HONEST_REPLY, results=[out])
+    assert verdict.answer_text.endswith(
+        "Coverage: 6 workbook(s) of this company were refused at ingest and are not included: "
+        f"{', '.join(paths)}."
+    )
+    assert call(open_for(db, text, "c2", tmp_path), "query_table", {"op": "schema"}).coverage == (
+        0,
+        (),
+    )
+    data = json.loads(text)
+    data["errors"] = [e for e in data["errors"] if e["company"] != "c1"]
+    data["unclassified"] = [e for e in data["unclassified"] if e["company"] != "c1"]
+    assert unread_sheets(json.dumps(data), "c1") == {}
+    for name in files:
+        script = other if name == "c1-renamed.csv" else []
+        _, single, _ = ingest_variant(
+            corpus_seed0, tmp_path, f"p71b-{name}", edit_with([name]), script
+        )
+        assert len(unread_sheets(single, "c1")) >= 1, name
+
+
+def test_case71c_malformed_report_items(corpus_seed0: Path, tmp_path: Path) -> None:
+    good = _err(
+        "c1/workbook/c1-workbook-002.csv",
+        "c1",
+        "unreadable",
+        "ParseError: workbook unreadable: bad_period",
+    )
+    unc = {"doc_id": "c1-x", "path": "c1/x.csv", "company": "c1", "reason": "reply_unusable"}
+    bad_errors: list[Any] = ["x", 5, None, [good]]
+    bad_errors += [{k: v for k, v in good.items() if k != key} for key in good]
+    bad_errors += [{**good, "path": 3}, {**good, "company": "c2", "detail": None}]
+    for item in bad_errors:
+        text = _synthetic_report([good, item])
+        for fn in (refused_workbooks, unread_sheets):
+            with pytest.raises(ReportUnreadable):
+                fn(text, "c1")
+    for key in unc:
+        item = {k: v for k, v in unc.items() if k != key}
+        text = _synthetic_report([good], [item])
+        for fn in (refused_workbooks, unread_sheets):
+            with pytest.raises(ReportUnreadable):
+                fn(text, "c1")
+    ok = _synthetic_report([good], [unc])
+    assert refused_workbooks(ok, "c1") == {"c1-workbook-002": "bad_period"}
+    assert unread_sheets(ok, "c1") == {
+        "c1/workbook/c1-workbook-002.csv": "unreadable",
+        "c1/x.csv": "reply_unusable",
+    }
+
+
+def test_case71d_links_unattributable_hidden_and_shared_stems(
+    corpus_seed0: Path, tmp_path: Path
+) -> None:
+    def edit_a(corpus: Path) -> None:
+        (corpus / "c1" / "notes.pdf").write_bytes(b"%PDF")
+        try:
+            os.symlink(corpus / "c2", corpus / "c1" / "linked")
+            os.symlink(corpus / "c2" / "workbook" / "c2-workbook-001.csv", corpus / "c1" / "alias")
+        except OSError:
+            pass
+
+    db, text, _ = ingest_variant(corpus_seed0, tmp_path, "p71da", edit_a)
+    unread = unread_sheets(text, "c1")
+    assert unread["c1/notes.pdf"] == "unsupported"
+    if (tmp_path / "p71da_corpus" / "c1" / "linked").is_symlink():
+        assert unread["c1/linked"] == "unsupported" and unread["c1/alias"] == "unsupported"
+    handle = open_for(db, text, "c1", tmp_path)
+    out = compute(handle, op="sum", table="c1-workbook-001", column="revenue_minor")
+    assert out.coverage[0] >= 1 and "c1/notes.pdf" in out.coverage[1]
+    assert "c1/notes.pdf" in call(handle, "query_table", {"op": "schema"}).text
+    assert (
+        check_computation(reply_text=HONEST_REPLY, results=[out])
+        .answer_text.rstrip(".")
+        .endswith(", ".join(out.coverage[1]))
+    )
+    assert call(open_for(db, text, "c2", tmp_path), "query_table", {"op": "schema"}).coverage == (
+        0,
+        (),
+    )
+
+    def edit_b(corpus: Path) -> None:
+        (corpus / "stray.csv").write_text("x\n", encoding="utf-8")
+        (corpus / " bad").mkdir()
+        (corpus / " bad" / "x.csv").write_text("x\n", encoding="utf-8")
+
+    db_b, text_b, _ = ingest_variant(corpus_seed0, tmp_path, "p71db", edit_b)
+    for company in ("c1", "c2", "c3"):
+        found = unread_sheets(text_b, company)
+        assert "stray.csv" in found and " bad/x.csv" in found
+        assert open_for(db_b, text_b, company, tmp_path)  # opens
+    data = json.loads(text_b)
+    data["errors"] = [e for e in data["errors"] if e["company"] not in ("", " bad")]
+    assert unread_sheets(json.dumps(data), "c2") == {}
+
+    def edit_c(corpus: Path) -> None:
+        (corpus / "c1" / ".hidden.csv").write_text("x\n", encoding="utf-8")
+        (corpus / "c1" / ".hidden").mkdir()
+        (corpus / "c1" / ".hidden" / "c1-workbook-090.csv").write_text("x\n", encoding="utf-8")
+
+    _, text_base, _ = ingest_variant(corpus_seed0, tmp_path, "p71dbase", lambda c: None)
+    _, text_c, _ = ingest_variant(corpus_seed0, tmp_path, "p71dc", edit_c)
+    assert json.loads(text_c)["skipped_hidden"] == json.loads(text_base)["skipped_hidden"] + 2
+    assert unread_sheets(text_c, "c1") == {}
+
+    def edit_d(corpus: Path) -> None:
+        (corpus / "c1" / "a").mkdir()
+        _edit_row(corpus / "c1" / "workbook" / "c1-workbook-001.csv", lambda r: r)
+        base = (corpus / "c1" / "workbook" / "c1-workbook-001.csv").read_text(encoding="utf-8")
+        (corpus / "c1" / "a" / "c1-workbook-001.csv").write_text(
+            base.replace("2024-01", "2024-13", 1), encoding="utf-8"
+        )
+
+    db_d, text_d, _ = ingest_variant(corpus_seed0, tmp_path, "p71dd", edit_d)
+    handle_d = open_for(db_d, text_d, "c1", tmp_path)
+    out_d = compute(handle_d, op="sum", table="c1-workbook-001", column="revenue_minor")
+    assert out_d.text == "70971681" and out_d.coverage == (1, ("c1/a/c1-workbook-001.csv",))
+    assert out_d.coverage_stored == ("c1/a/c1-workbook-001.csv",)
+    assert check_computation(reply_text=HONEST_REPLY, results=[out_d]).answer_text.endswith(
+        "Coverage: the refused copy at c1/a/c1-workbook-001.csv is excluded; "
+        "the stored copy of c1-workbook-001 is used."
+    )
+
+    def edit_e(corpus: Path) -> None:
+        for sub in ("a", "b"):
+            (corpus / "c1" / sub).mkdir()
+            (corpus / "c1" / sub / "c1-workbook-090.csv").write_text(
+                HEADER + "\n2024-13,1,1,0\n", encoding="utf-8"
+            )
+
+    db_e, text_e, _ = ingest_variant(corpus_seed0, tmp_path, "p71de", edit_e)
+    out_e = compute(
+        open_for(db_e, text_e, "c1", tmp_path),
+        op="sum",
+        table="c1-workbook-001",
+        column="revenue_minor",
+    )
+    assert out_e.coverage == (2, ("c1/a/c1-workbook-090.csv", "c1/b/c1-workbook-090.csv"))
+    assert out_e.coverage_stored == ()
+    assert check_computation(reply_text=HONEST_REPLY, results=[out_e]).answer_text.endswith(
+        "Coverage: 2 workbook(s) of this company were refused at ingest and are not included: "
+        "c1/a/c1-workbook-090.csv, c1/b/c1-workbook-090.csv."
+    )
+
+
+def test_case72_missing_argument_matrix(c1_handle: Any) -> None:
+    for name, args in (
+        ("query_table", {}),
+        ("compute", {}),
+        ("query_table", {"op": "rows"}),
+        ("compute", {"op": "sum", "table": "c1-workbook-001"}),
+        ("compute", {"table": "c1-workbook-001", "column": "revenue_minor"}),
+    ):
+        assert reason(call(c1_handle, name, args)) == "missing_argument", (name, args)
+    assert (
+        reason(call(c1_handle, "query_table", {"op": "rows", "sql": "x"})) == "unexpected_argument"
+    )
+    assert reason(call(c1_handle, "query_table", {"op": "schema", "table": "c1-workbook-001"})) == (
+        "unexpected_argument"
+    )
+    assert (
+        reason(
+            compute(
+                c1_handle,
+                op="sum",
+                table="c1-workbook-001",
+                column="revenue_minor",
+                columns=["period"],
+            )
+        )
+        == "unexpected_argument"
+    )
+    assert (
+        reason(compute(c1_handle, op="difference", table="c1-workbook-001", column="revenue_minor"))
+        == "missing_column_b"
+    )
+
+
+def test_case73_rows_results_carry_no_ref(c1_handle: Any) -> None:
+    handle = tools.new_session(c1_handle)
+    schema = call(handle, "query_table", {"op": "schema"})
+    rows = call(handle, "query_table", {"op": "rows", "table": "c1-workbook-001"})
+    assert schema.status == rows.status == "ok" and schema.ref is None and rows.ref is None
+    first = compute(handle, op="sum", table="c1-workbook-001", column="revenue_minor")
+    assert first.ref == "r1"
+    reply = json.dumps({"answer": "Here is {r2}.", "refs": ["r2"]})
+    assert (
+        check_computation(reply_text=reply, results=[schema, rows, first]).reason == "unknown_ref"
+    )

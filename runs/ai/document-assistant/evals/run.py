@@ -25,6 +25,7 @@ STAGE_GATES: dict[str, Path] = {
     "classify": GATES_DIR / "classify.json",
     "extract": GATES_DIR / "extract.json",
     "fields_compare": GATES_DIR / "fields_compare.json",
+    "computation": GATES_DIR / "computation.json",
 }
 GOLD_FILES = ("questions.json", "documents.json")
 
@@ -59,8 +60,10 @@ stage_gate = _load_sibling("da_evals_stage_gate", "stage_gate.py")
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
 import shutil  # noqa: E402
+import signal  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
+import threading  # noqa: E402
 from collections import Counter  # noqa: E402
 from collections.abc import Callable  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
@@ -713,7 +716,9 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--stage", choices=["clause_quote", "classify", "extract", "fields_compare"], required=True
+        "--stage",
+        choices=["clause_quote", "classify", "extract", "fields_compare", "computation"],
+        required=True,
     )
     parser.add_argument("--dry-run", action="store_true", dest="dry_run")
     parser.add_argument("--seed", type=int, default=0)
@@ -728,6 +733,7 @@ def _run(
     generator: Callable[[Path], int],
     ingest: Callable[[Path, Path], int],
     gate_path: Path,
+    tmp_root: Path | None = None,
 ) -> RunOutcome:
     if not args.dry_run:
         raise CannotRun("live mode is not built")
@@ -745,7 +751,7 @@ def _run(
         db, gold_dir = prebuilt
         rows, docs = load_rows(gold_dir, gate)
     else:
-        work = Path(tempfile.mkdtemp(prefix="da-clause-quote-"))
+        work = Path(tempfile.mkdtemp(prefix="da-clause-quote-", dir=tmp_root))
         workdirs.append(work)
         out_dir = work / "c"
         code = generator(out_dir)
@@ -795,13 +801,25 @@ _STAGE_SPECS: dict[str, dict[str, Any]] = {
         "texts": ("stage", "source"),
         "text_lists": (),
     },
+    "computation": {
+        "floats": ("figure_exact_min", "answer_rate_min", "abstain_reasons_min"),
+        "ints": ("wrong_answers_max", "pool_answerable", "pool_abstain"),
+        "texts": ("stage", "source"),
+        "text_lists": (),
+        "extra": {"expected_sha256": "hex64", "planted": "object", "rows": "list"},
+    },
 }
 
 
 def _load_stage(stage: str, path: Path) -> dict[str, Any]:
     spec = _STAGE_SPECS[stage]
     gate = stage_gate.load_stage_gate(
-        path, spec["floats"], spec["ints"], spec["texts"], spec["text_lists"]
+        path,
+        spec["floats"],
+        spec["ints"],
+        spec["texts"],
+        spec["text_lists"],
+        extra=spec.get("extra"),
     )
     if gate["stage"] != stage:
         raise stage_gate.GateUnreadable("stage")
@@ -821,12 +839,49 @@ def _check_pools(stage: str, gate: Mapping[str, Any], docs: Sequence[Mapping[str
             pool["answerable"] == gate["pool_answerable"]
             and pool["abstain"] == gate["pool_abstain"]
         )
+    elif stage == "computation":
+        pool = Counter(r.get("kind") if isinstance(r, dict) else None for r in gate["rows"])
+        ok = (
+            pool["answerable"] == gate["pool_answerable"]
+            and pool["abstain"] == gate["pool_abstain"]
+        )
     elif stage == "classify":
         ok = len(docs) == gate["pool_documents"] and kinds["invoice"] == gate["pool_stripped_title"]
     else:
         ok = kinds["invoice"] == gate["pool_invoices"] and kinds["receipt"] == gate["pool_receipts"]
     if not ok:
         raise stage_gate.PoolMismatch("pool sizes differ from the gate")
+
+
+def _run_computation(
+    computation: Any,
+    gate: Mapping[str, Any],
+    docs: Sequence[Mapping[str, Any]],
+    db: Path | None,
+    prebuilt: tuple[Path, Path] | None,
+    gate_path: Path,
+    stage_fns: Mapping[str, Any],
+    scripts: Mapping[str, Any] | None,
+    tmp_root: Path | None,
+) -> Any:
+    assert db is not None
+    report_text: str | None = None
+    if prebuilt is None:  # a prebuilt run reads no report: its coverage is unknown
+        try:
+            report_text = (Path(db).parent / pipeline.REPORT_NAME).read_text("utf-8")
+        except (OSError, ValueError) as error:
+            raise CannotRun("cannot run: ingest report unreadable") from error
+    return computation.run_stage(
+        gate,
+        gate["rows"],
+        docs,
+        stores_for=stage_fns.get("stores_for")
+        or (lambda company: open_scoped_stores(db, CompanyScope(company=company))),
+        expected_path=Path(gate_path).parent / computation.EXPECTED_FILE,
+        report_text=report_text,
+        scripts=scripts,
+        tmp_root=tmp_root,
+    )
 
 
 def _run_stage(
@@ -837,6 +892,8 @@ def _run_stage(
     ingest: Callable[[Path, Path], int],
     gate_path: Path,
     stage_fns: Mapping[str, Any],
+    scripts: Mapping[str, Any] | None = None,
+    tmp_root: Path | None = None,
 ) -> RunOutcome:
     stage = args.stage
     if not args.dry_run:
@@ -855,7 +912,7 @@ def _run_stage(
     if prebuilt is not None:
         db, gold_dir = prebuilt
     else:
-        work = Path(tempfile.mkdtemp(prefix=f"da-{stage}-"))
+        work = Path(tempfile.mkdtemp(prefix=f"da-{stage}-", dir=tmp_root))
         workdirs.append(work)
         out_dir = work / "c"
         code = generator(out_dir)
@@ -863,7 +920,7 @@ def _run_stage(
             raise CannotRun(f"cannot run: generator failed (exit {code})")
         gold_dir = out_dir / "gold"
         db = None
-        if stage in ("extract", "fields_compare"):
+        if stage in ("extract", "fields_compare", "computation"):
             db = work / "da.sqlite"
             code = ingest(out_dir / "corpus", db)
             if code != 0:
@@ -873,8 +930,13 @@ def _run_stage(
     text_root = Path(gold_dir).parent
     stages = _load_sibling("da_evals_extract_stage", "extract_stage.py")
     fields_stage = _load_sibling("da_evals_fields_stage", "fields_stage.py")
+    computation = _load_sibling("da_evals_computation", "computation.py")
     try:
-        if stage == "fields_compare":
+        if stage == "computation":
+            result = _run_computation(
+                computation, gate, docs, db, prebuilt, gate_path, stage_fns, scripts, tmp_root
+            )
+        elif stage == "fields_compare":
             assert db is not None
             handles = {
                 company: open_scoped_stores(db, CompanyScope(company=company))
@@ -903,16 +965,26 @@ def _run_stage(
             result = stages.run_extract_stage(
                 docs, text_root, gate, handles, extract_fn=stage_fns.get("extract_fn")
             )
-    except (stages.StageCannotRun, fields_stage.StageCannotRun) as refusal:
+    except (
+        stages.StageCannotRun,
+        fields_stage.StageCannotRun,
+        computation.StageCannotRun,
+    ) as refusal:
         raise CannotRun(str(refusal)) from refusal
-    plumbing = fields_stage.PLUMBING_LINE if stage == "fields_compare" else None
-    text = stage_gate.render_stage_card(
-        stage,
-        result.unmet,
-        result.metrics,
-        result.lines,
-        **({"plumbing": plumbing} if plumbing else {}),
-    )
+    except computation.NoReply as gap:
+        raise CannotRun(f"cannot run: script gave no reply for row {gap.row_id}") from gap
+    if stage == "computation":
+        rule = stage_gate.STAGE_RULES[stage]
+        card_extra: dict[str, Any] = {
+            "lines": [rule.plumbing_label, rule.design_bar, *result.lines],
+            "tags": rule.tags,
+            "plumbing": rule.gate_line(result.unmet),
+        }
+    else:
+        plumbing = fields_stage.PLUMBING_LINE if stage == "fields_compare" else None
+        card_extra = {"lines": result.lines, **({"plumbing": plumbing} if plumbing else {})}
+    text = stage_gate.render_stage_card(stage, result.unmet, result.metrics, **card_extra)
+    plumbing = card_extra.get("plumbing")
     return RunOutcome(
         exit_code=0 if not result.unmet else 1,
         card=text,
@@ -922,6 +994,27 @@ def _run_stage(
         gate_line=plumbing or stage_gate.STAGE_PLUMBING_LINE,
         extra={"figures": result.figures},
     )
+
+
+_NOT_INSTALLED: Any = object()
+
+
+def _on_sigterm(signum: int, frame: Any) -> None:
+    raise SystemExit(143)  # unwinds through `finally`, so work directories and handles are removed
+
+
+def _install_sigterm() -> Any:
+    """Route SIGTERM to `SystemExit(143)` on the main thread; elsewhere leave it alone."""
+    if threading.current_thread() is not threading.main_thread():
+        return _NOT_INSTALLED
+    previous = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    return previous
+
+
+def _restore_sigterm(previous: Any) -> None:
+    if previous is not _NOT_INSTALLED:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def main(
@@ -935,9 +1028,12 @@ def main(
     gate_path: Path = GATE_FILE,
     stage_gate_paths: Mapping[str, Path] | None = None,
     stage_fns: Mapping[str, Any] | None = None,
+    tmp_root: Path | None = None,
 ) -> int:
     """Run the dry-run gate. Scripts, prebuilt, the two callables, gate_path, stage_gate_paths
-    and stage_fns (`classify_fn`, `gateway`, `extract_fn`, `stores_for`, `refs_for`) are test seams."""
+    and stage_fns (`classify_fn`, `gateway`, `extract_fn`, `stores_for`, `refs_for`) are test seams.
+    `scripts` also feeds the computation stage (`{"honest": fn(row, handle)}`); `tmp_root` is the one
+    directory every work directory and sheet build goes under (default: the system temp root)."""
     global LAST_OUTCOME
     LAST_OUTCOME = None
     args = build_parser().parse_args(argv)
@@ -945,13 +1041,26 @@ def main(
     saved = structlog.get_config()
     structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
     workdirs: list[Path] = []
+    previous_handler = _install_sigterm()
     try:
         if args.stage == "clause_quote":
-            outcome = _run(args, workdirs, scripts, prebuilt, generator, ingest, gate_path)
+            outcome = _run(
+                args, workdirs, scripts, prebuilt, generator, ingest, gate_path, tmp_root
+            )
             scorecard.write(outcome.card, out)
         else:
             path = (stage_gate_paths or {}).get(args.stage, STAGE_GATES[args.stage])
-            outcome = _run_stage(args, workdirs, prebuilt, generator, ingest, path, stage_fns or {})
+            outcome = _run_stage(
+                args,
+                workdirs,
+                prebuilt,
+                generator,
+                ingest,
+                path,
+                stage_fns or {},
+                scripts,
+                tmp_root,
+            )
             out.write(outcome.card)
         LAST_OUTCOME = outcome
         return outcome.exit_code
@@ -979,13 +1088,14 @@ def main(
     except SessionRefused as refusal:
         print(f"cannot run: session refused: {refusal}", file=sys.stderr)
         return 2
-    except scorecard.ScorecardRefused:
+    except (scorecard.ScorecardRefused, stage_gate.CardRefused):
         print("cannot run: scorecard refused", file=sys.stderr)
         return 2
     except Exception as error:  # noqa: BLE001 — the outermost net: a crash is exit 2, never 1
         print(f"cannot run: internal error: {type(error).__name__}", file=sys.stderr)
         return 2
     finally:
+        _restore_sigterm(previous_handler)
         structlog.configure(**saved)
         for work in workdirs:
             shutil.rmtree(work, ignore_errors=True)
