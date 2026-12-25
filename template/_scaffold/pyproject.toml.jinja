@@ -33,11 +33,13 @@ dependencies = [
     "google-auth-oauthlib>=1.2.0",
 {%- endif %}
 {%- if include_ragas_grader %}
-    # KNOWN ISSUE (verified 2026-07-14): ragas 0.4.3's import currently crashes
-    # due to an upstream packaging bug — see evals/graders/ragas_grader.py.
-    # uv sync succeeds; `import ragas` doesn't, until ragas ships a fix.
-    "ragas>=0.4.3",
+    # 0.4.3 crashed on `import ragas`; 0.4.4 imports cleanly (checked 2026-12-25).
+    "ragas>=0.4.4",
     "datasets>=2.14.0",
+{%- if not include_rag_agent %}
+    # Local embeddings for ragas answer relevancy (no OpenAI key needed).
+    "sentence-transformers>=3.0.0",
+{%- endif %}
 {%- endif %}
 {%- if include_composio %}
     "composio>=0.17.0",

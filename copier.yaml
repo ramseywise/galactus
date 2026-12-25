@@ -941,7 +941,7 @@ optional_features:
   choices:
     "dev companion — living how-we-work doc": dev_companion
     "promptfoo — config-driven HTTP eval harness alongside the Python evals": promptfoo
-    "ragas — LLM-judge eval grader (KNOWN ISSUE: ragas 0.4.3 import bug upstream, degrades gracefully, no real scores until fixed)": ragas
+    "ragas — LLM-judge eval grader (faithfulness, answer relevancy, context precision; needs ANTHROPIC_API_KEY)": ragas
     "web research — GPT-Researcher reports (KNOWN ISSUE: needs Python <=3.13, own API keys)": web_research
     "meeting intelligence — transcript -> action items/decisions via one LLM call": meeting_intelligence
     "marketing clients — Eventbrite/LinkedIn/Canva httpx clients": marketing

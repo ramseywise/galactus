@@ -614,6 +614,15 @@ Session-fixable work that does not spend (the runner with a cap, the sidecar, th
 the planted-misattribution test, course-path resolution) is worth building only once Ramsey has
 answered PI3, since the answer sets how many arms the runner has.
 
+**PI3 answered, 2026-12-25.** Ramsey: "explain whats going on with 54 or go with your recos". The
+session's recommendation, taken under that delegation: D1 has three arms (baseline skill as
+recorded, current skill with Librarian, current skill with Librarian left out), because the third
+arm is the only fix for FA-001. Also taken: extras and deferred items are reported together
+(FA-008). Not covered by that message and still Ramsey's: the D1 spend figure and go, B1, the
+Librarian-repo changes, when to rebuild the index (PI6), the hand audit (FA-006), PI1, PI2, PI4,
+PI5 and FA-011. The no-spend harness is planned in its own slice doc,
+`2026-12-26-proto-research-d1-harness.md`.
+
 ## Not verified
 
 - The 2026-12-25 gate findings: taken from one read-only pass; the Librarian line references were

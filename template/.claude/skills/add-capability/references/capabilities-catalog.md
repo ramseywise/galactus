@@ -217,8 +217,8 @@ endpoint (LangGraph chat agent or custom backend) — see `add-capability/SKILL.
 | requires | `scaffold_full_project=true` |
 | adds | RAGAS grader scaffold in `evals/` |
 
-Known issue: ragas 0.4.3 import bug upstream — degrades gracefully, no real
-scores until fixed.
+Needs `ragas>=0.4.4` (0.4.3 crashed on import) and an `ANTHROPIC_API_KEY`;
+answer relevancy uses a local sentence-transformers embedding model.
 
 ---
 

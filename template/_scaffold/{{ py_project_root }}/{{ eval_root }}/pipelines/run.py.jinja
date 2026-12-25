@@ -305,7 +305,7 @@ def run_heuristic(backend: str) -> tuple[HeuristicReport, list[str]]:
 
         answer_overlap_ratio: float | None = None
 {%- if include_ragas_grader %}
-        ragas_scores: dict[str, float] | None = None
+        ragas_scores: dict[str, float | None] | None = None
 {%- endif %}
         generated_answer = try_generate_fn(question, thread_id=entry["id"])
         generated_by_id[entry["id"]] = generated_answer
@@ -321,9 +321,14 @@ def run_heuristic(backend: str) -> tuple[HeuristicReport, list[str]]:
                 ground_truth=entry["expected_answer"],
             )
             if ragas_scores is not None:
-                ragas_faithfulness_scores.append(ragas_scores["faithfulness"])
-                ragas_answer_relevancy_scores.append(ragas_scores["answer_relevancy"])
-                ragas_context_precision_scores.append(ragas_scores["context_precision"])
+                # A metric ragas could not score is None: leave it out of the mean,
+                # never count it as 0.
+                if ragas_scores["faithfulness"] is not None:
+                    ragas_faithfulness_scores.append(ragas_scores["faithfulness"])
+                if ragas_scores["answer_relevancy"] is not None:
+                    ragas_answer_relevancy_scores.append(ragas_scores["answer_relevancy"])
+                if ragas_scores["context_precision"] is not None:
+                    ragas_context_precision_scores.append(ragas_scores["context_precision"])
 {%- endif %}
 
         rows.append(
@@ -428,12 +433,16 @@ def _print_summary(backend: str, report: HeuristicReport) -> None:
     for name, value in sorted(report.custom_scores.items()):
         print(f"{name}: {value:.3f} (custom grader)")
 {%- if include_ragas_grader %}
-    if report.mean_ragas_faithfulness is not None:
-        print(f"mean_ragas_faithfulness:      {report.mean_ragas_faithfulness:.3f}")
-        print(f"mean_ragas_answer_relevancy:  {report.mean_ragas_answer_relevancy:.3f}")
-        print(f"mean_ragas_context_precision: {report.mean_ragas_context_precision:.3f}")
-    else:
+    ragas_means = {
+        "mean_ragas_faithfulness": report.mean_ragas_faithfulness,
+        "mean_ragas_answer_relevancy": report.mean_ragas_answer_relevancy,
+        "mean_ragas_context_precision": report.mean_ragas_context_precision,
+    }
+    if all(value is None for value in ragas_means.values()):
         print("mean_ragas_*: n/a (ragas unavailable or no ANTHROPIC_API_KEY — see ragas_grader.py)")
+    else:
+        for name, value in ragas_means.items():
+            print(f"{name}: {'n/a (no row scored)' if value is None else f'{value:.3f}'}")
 {%- endif %}
 
 

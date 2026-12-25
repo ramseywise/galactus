@@ -181,12 +181,12 @@ transcripts itself — wire your transcript source to call it, e.g. from the
 
 **Ragas grader** (`{{ eval_root }}/graders/ragas_grader.py`): an additional
 LLM-judge grader (faithfulness/answer-relevancy/context-precision) wired into
-`make eval-heuristic` alongside the existing heuristic graders. **Known issue**
-(verified 2026-07-14): the current `ragas` release has a broken top-level
-import due to an upstream packaging bug — this module catches that and skips
-ragas scoring gracefully rather than crashing the eval run, but produces no
-real scores until ragas ships a fix. Check `ragas`'s changelog before relying
-on this.
+`make eval-heuristic` alongside the existing heuristic graders. Needs
+`ragas>=0.4.4` (0.4.3 crashed on import) and an `ANTHROPIC_API_KEY` for the
+judge. Answer relevancy uses a local sentence-transformers embedding model
+(`RAGAS_EMBEDDING_MODEL`, default `all-MiniLM-L6-v2`), so no OpenAI key is
+needed. A metric ragas cannot score for a row is left out of the mean, never
+counted as 0.
 {%- endif %}
 {%- if include_promptfoo %}
 
