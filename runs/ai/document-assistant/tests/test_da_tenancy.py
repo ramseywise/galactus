@@ -739,7 +739,11 @@ def test_case38_handle_holds_no_connection(
         assert rows, name
         if name in ("contract_chunks", "all_chunks"):
             assert {r[2] for r in rows} == {company}
+        elif name == "list_contracts":
+            # No company column in these rows; the doc id carries the company.
+            assert all(r[0].startswith(f"{company}-") for r in rows)
     assert run("count_documents")[0][0] == tenancy0[company]["count_documents"]
+    assert run("count_chunks")[0][0] == tenancy0[company]["count_chunks"]
 
 
 # --- case 40 ---------------------------------------------------------------------------------

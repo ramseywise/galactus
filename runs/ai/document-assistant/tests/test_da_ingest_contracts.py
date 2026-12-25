@@ -273,7 +273,9 @@ BAD_CONTRACTS = {
     "foreign id": _edit("[t-contract-001-k02]", "[x-contract-009-k02]"),
     "duplicate clause": _edit("[t-contract-001-k02]", "[t-contract-001-k01]"),
     "text starts with bracket": _edit("Each invoice", "[Each invoice"),
-    "no clause": "SERVICE AGREEMENT\nContract: t-contract-001\nCounterparty: X Ltd\n\n",
+    # The last line is spaces, not empty: trailing newlines are stripped before the split,
+    # so only a whitespace line can be the blank after the header with nothing behind it.
+    "no clause": "SERVICE AGREEMENT\nContract: t-contract-001\nCounterparty: X Ltd\n   \n",
     "en title with Contrat": _edit("Contract: t-contract-001", "Contrat: t-contract-001"),
     "en title with Contrepartie": _edit("Counterparty: Foo", "Contrepartie: Foo"),
     "fr title with Contract": _edit(
@@ -286,6 +288,16 @@ BAD_CONTRACTS = {
 @pytest.mark.parametrize("name", list(BAD_CONTRACTS))
 def test_case07_parse_contract_rejects(name: str) -> None:
     with pytest.raises(ParseError):
+        parse_contract(BAD_CONTRACTS[name])
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("no clause", "no clause"), ("no blank after header", "no blank line after the header")],
+)
+def test_case07_rejects_for_the_named_reason(name: str, message: str) -> None:
+    # Two inputs that differ by one whitespace line; each must fail at its own branch.
+    with pytest.raises(ParseError, match=f"^{message}$"):
         parse_contract(BAD_CONTRACTS[name])
 
 

@@ -386,12 +386,15 @@ def run_ingest(
         os.unlink(db_tmp)
     except FileExistsError as exc:
         # A file appeared at the target: it is untouched, this run's temps are left and named.
+        withdrawn = ""
         if report_linked and not db_linked and report_path is not None:
             os.unlink(report_path)
+            # Say so: this was the only copy of the run's report (its temp is already gone).
+            withdrawn = f"; the report this run published at {report_path} was removed"
         left = [str(p) for p in (db_tmp, report_tmp) if p is not None and p.exists()]
         raise FileExistsError(
             f"a file appeared at {exc.filename2 or exc.filename} during publish and was not "
-            f"replaced; temp files left in place: {', '.join(left)}"
+            f"replaced; temp files left in place: {', '.join(left)}{withdrawn}"
         ) from exc
     except BaseException as exc:
         if db_linked:

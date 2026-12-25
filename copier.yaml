@@ -81,6 +81,9 @@ _exclude:
   - .DS_Store
   - .git
   - copier.yaml
+  # Template course-coverage file: a repo-level check, not part of a generated project.
+  # Anchored so it never matches a same-named file inside _scaffold/.
+  - /coverage.yaml
   # Optional components that render straight to the destination, not staged
   # under _scaffold/. They are left out of the render when off, rather than
   # written and then removed by an `rm -rf` task: a task cannot tell a path the

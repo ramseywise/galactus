@@ -1,0 +1,416 @@
+# Which librarian course notes this repo's template, repo or runs really show in code.
+# Plan: .claude/docs/plans/2026-12-25-template-coverage-file.md. Checker: tools/template/coverage_file.py.
+# Rows describe today's code, not the intent; `used` needs a caller (`used_by`).
+version: 1
+rows:
+- note: ai-engineering/02-context-engineering/03-budgeting-the-window
+  status: partial
+  note_text: 'Per-bucket accounting never fills: generate.py calls track_usage(response) without category_sizes, so all input lands in one bucket; cache_breakpoint has no caller. The TypeScript twin has the same gap (agent.ts.jinja passes no categories; cacheBreakpoint has no caller).'
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/context_budget/context_budget.py', symbol: TokenUsage, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/context_budget/context_budget.py', symbol: track_usage, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/context_budget/context_budget.py', symbol: cache_breakpoint, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/agents/{{ ts_agent_dir }}/contextBudget.ts.jinja', symbol: trackUsage, where: template}
+- note: ai-engineering/02-context-engineering/05-compression-compaction
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/context_budget/context_budget.py', symbol: should_compact, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/context_budget/context_budget.py', symbol: compact_history, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/generate.py', symbol: generate_node, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/app.py', pattern: EventsCompactionConfig\(, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/callbacks.py', symbol: prune_old_kb_passages, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/agents/{{ ts_agent_dir }}/contextBudget.ts.jinja', symbol: compactHistory, where: template}
+- note: ai-engineering/09-safety-and-security/02-prompt-injection-and-jailbreaks
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/guardrails/guards.py.jinja', symbol: check_input, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/guardrails/guards.py.jinja', symbol: filter_content, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/retrieve.py', symbol: retrieve_node, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/guardrails/guards.ts.jinja', symbol: filterContent, where: template}
+- note: ai-engineering/03-harness-engineering/04-execution-boundaries
+  status: partial
+  note_text: guard_turn is defined and never called (reference shape only, README says so), in Python and in TypeScript (guardTurn). Guards are wired per node on the LangGraph path and, in TypeScript, as checkInput, the tool filter and guardTextStream in handler.ts; rag_agent and ADK paths are unguarded. No tool allow-list, per-call timeout or cwd jail.
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/guardrails/guards.py.jinja', symbol: guard_turn, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/guardrails/guards.py.jinja', symbol: check_output, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/guardrails/guards.ts.jinja', symbol: guardTurn, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/guardrails/guards.ts.jinja', symbol: guardTextStream, where: template}
+- note: ai-engineering/03-harness-engineering/05-verification-loops
+  status: partial
+  note_text: main.py.jinja calls run_with_verification with no grader, so the loop runs once in /chat; verification_feedback is written and never read by any node. TypeScript runWithVerification has no runtime caller and no concrete grader.
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/verification_loop.py.jinja', symbol: run_with_verification, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/agents/{{ ts_agent_dir }}/verificationLoop.ts.jinja', symbol: runWithVerification, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/main.py.jinja', symbol: chat, where: template}
+- note: ai-engineering/03-harness-engineering/05b-recovery-and-termination
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/stall_detector.py.jinja', symbol: StallDetector, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/generate.py', symbol: generate_node, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/agents/{{ ts_agent_dir }}/stallDetector.ts.jinja', symbol: createStallDetector, where: template}
+- note: generative-ai/04-agentic-frameworks/01-react-from-scratch-to-langgraph
+  status: used
+  used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/main.py.jinja
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/graph.py.jinja', symbol: build_graph, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/state.py', symbol: State, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/generate.py', symbol: generate_node, where: template}
+- note: generative-ai/04-agentic-frameworks/02-agentic-search-persistence-streaming
+  status: used
+  used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/graph.py.jinja
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/checkpointer.py', symbol: get_checkpointer, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/api/main.py', symbol: stream_chat, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/api/session_manager.py', symbol: SessionManager, where: template}
+- note: generative-ai/04-agentic-frameworks/04-google-adk
+  status: used
+  used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/app.py
+  used_pattern: \broot_agent\b
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/agent.py', pattern: '(?m)^root_agent\s*=', where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/api/session_manager.py', symbol: SessionManager, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/sub_agents/direct_agent.py', pattern: '(?m)^direct_agent\s*=\s*Agent\(', where: template}
+- note: generative-ai/03-agentic-foundations/04-multi-agent-design-patterns
+  status: partial
+  note_text: Router with two sub-agents exists, but tried_agents is reset every invocation and never appended anywhere in the template, so the fall-back-to-the-other-agent state is a stub.
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/agent.py', pattern: '(?m)^root_agent\s*=', where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/agent.py', symbol: provide_router_instruction, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/agent.py', symbol: _before_agent_callback, where: template}
+- note: generative-ai/03-agentic-foundations/02c-mcp-code-and-safe-tool-calls
+  status: used
+  used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/generate.py
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/mcp.py.jinja', symbol: get_mcp_tools, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/mcp_tools.py.jinja', symbol: get_mcp_toolset, where: template}
+- note: generative-ai/03-agentic-foundations/07-guardrails-and-autonomy
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/guardrail.py', symbol: guardrail_node, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/graph.py.jinja', symbol: _route_after_guardrail, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/agent.py', symbol: _guardrail_callback, where: template}
+- note: generative-ai/06-observability/01-tracing-with-langfuse
+  status: partial
+  note_text: The Langfuse helpers (get_tracer, trace_span, record_feedback, record_cost) have zero callers in the AI tree; the live path is OpenTelemetry through spans.py.jinja. The TypeScript side is OTel only, with no Langfuse client.
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/observability.py.jinja', symbol: get_tracer, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja', symbol: trace_span, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja', symbol: record_feedback, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja', symbol: record_cost, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/spans.py.jinja', symbol: invoke_agent_span, where: template}
+- note: generative-ai/08-eval/08-tracing-and-observability
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/spans.py.jinja', symbol: invoke_agent_span, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/spans.py.jinja', symbol: chat_span, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/spans.py.jinja', symbol: execute_tool_span, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/spans.py.jinja', symbol: record_finish_reason, where: template}
+- note: generative-ai/02-rag-retrieval/01-rag-pipeline
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/ingestion.py', symbol: load_raw_articles, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/preprocessing.py', symbol: clean_and_dedupe, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/index.py', symbol: build_index, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/build_index.py', symbol: build_index, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/graph.py', symbol: build_graph, where: template}
+- note: generative-ai/02-rag-retrieval/02-why-rag-and-the-augmented-prompt
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/nodes/generate.py', symbol: generate_node, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/nodes/retrieve.py', symbol: retrieve_node, where: template}
+- note: generative-ai/02-rag-retrieval/04-vector-databases-and-ann
+  status: used
+  used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/nodes/retrieve.py
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: get_vector_index, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: DuckDBVectorIndex, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: OpenSearchVectorIndex, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: PostgresVectorIndex, where: template}
+- note: generative-ai/02-rag-retrieval/03-keyword-semantic-and-hybrid-search
+  status: partial
+  note_text: Dense search (DuckDBVectorIndex.similarity_search, used by rag_agent retrieve) and BM25 (corpus index.search, used by the LangGraph retrieve node) exist side by side with no fusion step. The librarian row cited get_embeddings, which only returns a model wrapper.
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: similarity_search, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/index.py', symbol: search, where: template}
+- note: generative-ai/08-eval/04-graders
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/citation.py', symbol: grade_retrieval, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/citation.py', symbol: grade_answer_overlap, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/custom/__init__.py', symbol: register, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/metrics_registry.py.jinja', pattern: '(?m)^METRICS\b', where: template}
+- note: generative-ai/08-eval/05-llm-as-judge
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/judges/base.py', symbol: LLMJudge, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/judges/schema.py', symbol: JudgeVerdict, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/judges/base.py', symbol: judges_available, where: template}
+- note: generative-ai/08-eval/07-evaluating-rag-and-grounding
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/retrieval.py', symbol: hit_rate, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/retrieval.py', symbol: mean_reciprocal_rank, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/graders/ragas_grader.py', symbol: grade_with_ragas, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/metrics.py', symbol: is_grounded, where: template}
+- note: generative-ai/08-eval/10-evals-in-ci
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/compare.py.jinja', symbol: run_compare, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja', symbol: run_all_heuristic, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja', symbol: _check_targets, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/grade.py.jinja', symbol: run_grading, where: template}
+- note: generative-ai/08-eval/15-calibration-against-human-labels
+  status: partial
+  note_text: cohens_kappa and calibrate compare the heuristic grader against the LLM judge only; there are no human labels anywhere, so this is not calibration against human judgement.
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/calibration.py', symbol: cohens_kappa, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/calibration.py', symbol: calibrate, where: template}
+- note: generative-ai/08-eval/03-eval-datasets
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/sampling.py', symbol: sample_records, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/redaction.py', symbol: redact_interaction, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja', symbol: run_heuristic, where: template}
+- note: generative-ai/08-eval/09-reading-results
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/models.py', symbol: MetricSummary, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/reports/builder.py', symbol: build_report, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/_shared.py', symbol: summarize, where: template}
+- note: ai-engineering/01-prompt-engineering/04-controlling-output
+  status: partial
+  note_text: 'ScriptedProvider is the only implementation of the output-contract port; no real provider adapter exists in the scaffold. direct_agent.py (ADK output_schema) was dropped from the evidence: it is not the harness.'
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/ports.py', symbol: LLM, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/runner.py', symbol: run_case, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/metrics.py', symbol: compute_metrics, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/scripted.py', symbol: ScriptedProvider, where: template}
+- note: ai-engineering/01-prompt-engineering/05-tools-and-function-calling
+  status: used
+  used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/graph.py.jinja
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/generate.py', symbol: generate_node, where: template}
+  - {path: 'template/_scaffold/{{ ts_project_root }}/{{ ts_source_root }}/agents/{{ ts_agent_dir }}/agent.ts.jinja', symbol: runAgent, where: template}
+- note: generative-ai/07-agentic-applications/04-coding-agent
+  status: partial
+  note_text: 'Core missing: no model-driven read, edit, test loop (ports.py makes one messages.create with no tools; graph edges are fixed). Present as pieces, not as the agent: spend ceiling (Meter), offline scripted model, run-dir confinement (RunDir._resolve), process-group timeout (_kill_group), a held-out scorer (score_build) and the Stop-hook gate. Missing: edit tool, repeat detector, step cap on tool calls, container isolation, minimal child env. No TypeScript twin.'
+  evidence:
+  - {path: src/prototyper/ports.py, symbol: AnthropicPort, where: repo}
+  - {path: src/prototyper/meter.py, symbol: Meter, where: repo}
+  - {path: src/prototyper/scripted.py, symbol: ScriptedModelPort, where: repo}
+  - {path: src/prototyper/runfs.py, symbol: RunDir, where: repo}
+  - {path: src/prototyper/render.py, symbol: _kill_group, where: repo}
+  - {path: tools/benchmark/harness.py, symbol: score_build, where: repo}
+  - {path: .claude/hooks/task_complete_check.sh, pattern: ruff check, where: repo}
+- note: generative-ai/07-agentic-applications/03-real-time-multimodal-agents
+  status: partial
+  note_text: 'VoiceAgent is built for text turns only (DESIGN.md L210, L222-224): no transcription, no audio, no duplex session. It shares one matcher with OrderAgent through search_catalog. A run, not template code: a generated project does not get it. No TypeScript twin.'
+  run: runs/ai/order-voice
+  evidence:
+  - {path: runs/ai/order-voice/src/order_voice/graphs/voice_agent.py, symbol: VoiceAgent, where: run}
+  - {path: runs/ai/order-voice/src/order_voice/graphs/order_agent.py, symbol: OrderAgent, where: run}
+  - {path: runs/ai/order-voice/src/order_voice/tools/search_catalog.py, symbol: search_catalog, where: run}
+- note: data-analytics/01-python-for-data-analysis/06-dates-and-times
+  status: implemented
+  note_text: "add_calendar_features and DatetimeFeatures have no caller outside tests and their own package re-export; no notebook or run script calls them."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: add_calendar_features, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/transform/encoders.py", symbol: DatetimeFeatures, where: template}
+- note: data-analytics/01-python-for-data-analysis/07-groupby-and-aggregation
+  status: used
+  used_by: "template/_scaffold/{{ py_project_root }}/nbks/03_features.py.jinja"
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/mining.py", symbol: add_group_aggregates, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/mining.py", symbol: add_rfm_features, where: template}
+- note: data-analytics/01-python-for-data-analysis/08-time-series
+  status: implemented
+  note_text: "Corrected from used: add_lag_features, add_rolling_features and add_ewm_features (features.py:26-119) have no caller outside features.py and tests."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: add_lag_features, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: add_rolling_features, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: add_ewm_features, where: template}
+- note: data-analytics/01-python-for-data-analysis/05-cleaning
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/sampling/outliers.py", symbol: detect_outliers, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/sampling/outliers.py", symbol: remove_outliers, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/preprocessing.py", symbol: clean_and_dedupe, where: template}
+- note: data-analytics/02-probability-and-statistics/01-descriptive-statistics-and-eda
+  status: implemented
+  note_text: "The EDA notebook templates are entry points that nothing calls; read as shown-in-code, not used."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/nbks/01_eda.py.jinja", pattern: "\\.describe\\(", where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/nbks/02_bivariate.py.jinja", pattern: "groupby\\(", where: template}
+- note: data-analytics/02-probability-and-statistics/04-estimation
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: bootstrap_cliffs_delta, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: proportion_ci, where: template}
+- note: data-analytics/02-probability-and-statistics/05-hypothesis-testing
+  status: implemented
+  note_text: "mann_whitney_test and required_sample_size are mentioned only in docs (DEPLOYMENT, AB_BRIDGE), not called by code; check_stationarity is called by arima.py."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: mann_whitney_test, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: required_sample_size, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/timeseries/preprocessing.py", symbol: check_stationarity, where: template}
+- note: data-analytics/02-probability-and-statistics/06-regression-and-glms
+  status: partial
+  note_text: "Corrected: fit_rfe_logit runs RFE on StandardScaler-scaled X but fits the final statsmodels Logit on the unscaled df[selected] (logit.py:49-61), so the coefficient table is not on standardised features. The retry loop catches only TypeError and LinAlgError, so perfect separation is not guaranteed to be handled. No caller outside docs."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/logit.py", symbol: fit_rfe_logit, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/logit.py", symbol: coefficient_table, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/logit.py", symbol: compare_coefficients, where: template}
+- note: data-analytics/03-experimentation-and-causality/01-ab-testing
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: required_sample_size, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: mann_whitney_test, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: cliffs_delta, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/ab_test.py", symbol: bootstrap_cliffs_delta, where: template}
+- note: data-analytics/05-visualisation-and-storytelling/02-matplotlib-and-seaborn
+  status: implemented
+  note_text: "plot_feature_importance is named only in a logit.py docstring; nothing calls it or plot_feature_importance_grid."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/plots.py", symbol: plot_feature_importance, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/plots.py", symbol: plot_feature_importance_grid, where: template}
+- note: data-analytics/06-applied-analyses/01-forecasting
+  status: partial
+  note_text: "Corrected: ARIMAForecaster defaults to auto=True (AutoARIMA); the manual branch fits ARIMA(p,d,q) only, seasonal_order is stored and never used, so no SARIMA (arima.py:319-328). comparison_vs_naive computes an in-sample naive-diff MASE denominator and fits no naive forecast (arima.py:196-213). The NaiveSeasonal fallback returns a flat 0.85x/1.15x interval (arima.py:370-374). No caller outside docs."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/timeseries/arima.py", symbol: ARIMAForecaster, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/timeseries/arima.py", symbol: check_arima_assumptions, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/timeseries/preprocessing.py", symbol: difference_series, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/timeseries/arima.py", symbol: comparison_vs_naive, where: template}
+- note: data-analytics/06-applied-analyses/05-segmentation-and-rfm
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/mining.py", symbol: add_rfm_features, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/clustering/gmm.py", symbol: fit_gmm, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/clustering/gmm.py", symbol: filter_by_cluster_overlap, where: template}
+- note: data-science/01-classical-ml/02-supervised-learning
+  status: used
+  used_by: runs/ml/credit/src/run.py
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/workflows/classification.py", symbol: run_classification, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/workflows/prediction.py", symbol: run_prediction, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: get_models, where: template}
+- note: data-science/01-classical-ml/02b-linear-models
+  status: used
+  used_by: runs/ml/credit/src/run.py
+  used_pattern: "\"logistic\""
+  note_text: "logistic is run by the credit run; _linear_reg and _hierarchical_reg and fit_rfe_logit have no caller."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _logistic, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _linear_reg, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _hierarchical_reg, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/logit.py", symbol: fit_rfe_logit, where: template}
+- note: data-science/01-classical-ml/03-feature-engineering-and-pipelines
+  status: partial
+  note_text: "Corrected: TargetEncoder fits on all rows passed with no out-of-fold encoding (encoders.py:62-85), so it is leakage-safe only when the caller splits first; build_pipeline silently drops the sampler when imblearn is not importable (base.py:207-240)."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/transform/encoders.py", symbol: build_transformer, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/transform/encoders.py", symbol: TargetEncoder, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/transform/columns.py", symbol: infer_column_types, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/workflows/base.py", symbol: build_pipeline, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/mining.py", symbol: collapse_rare_categories, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/mining.py", symbol: add_interaction_features, where: template}
+- note: data-science/01-classical-ml/04-model-evaluation
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/splitting.py", symbol: make_splitter, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/splitting.py", symbol: assert_no_group_leakage, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/splitting.py", symbol: assert_temporal_order, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: classification_metrics, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/baselines.py", symbol: check_baseline, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/model_comparison/compare.py", symbol: compare_classifiers, where: template}
+- note: data-science/01-classical-ml/04b-thresholds-pr-roc-and-calibration
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: pr_curve, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: roc_curve_points, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/calibration.py", symbol: expected_calibration_error, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/calibration.py", symbol: assess_calibration, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/threshold.py", symbol: choose_threshold, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/threshold.py", symbol: choose_threshold_out_of_fold, where: template}
+- note: data-science/01-classical-ml/05-unsupervised-learning
+  status: implemented
+  note_text: "run_clustering and fit_gmm have no caller outside tests and re-exports; clustering_metrics is called only inside workflows/clustering.py."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/workflows/clustering.py", symbol: run_clustering, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: clustering_metrics, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/clustering/gmm.py", symbol: fit_gmm, where: template}
+- note: data-science/01-classical-ml/06-ensembles
+  status: used
+  used_by: runs/ml/credit/src/run.py
+  used_pattern: "random_forest"
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _random_forest_clf, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/model_comparison/compare.py", symbol: default_baseline_models, where: template}
+- note: data-science/01-classical-ml/07-boosting-in-practice
+  status: used
+  used_by: runs/ml/credit/src/run.py
+  used_pattern: "catboost"
+  note_text: "catboost is run by the credit run; no tracked run calls the lightgbm factories."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _lightgbm_clf, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _catboost_clf, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/selection/registry.py", symbol: _lightgbm_reg, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/model_comparison/compare.py", symbol: default_baseline_models, where: template}
+- note: data-science/01-classical-ml/08-model-interpretability
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: permutation_importance, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: mutual_information_importance, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: correlation_importance, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/regression/logit.py", symbol: coefficient_table, where: template}
+- note: data-science/01-classical-ml/10-imbalance-errors-and-drift
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/sampling/resample.py", symbol: build_sampler, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/sampling/resample.py", symbol: mark_validation, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/sampling/resample.py", symbol: ClassWeightSampler, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: population_stability_index, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: compute_drift, where: template}
+- note: data-science/01-classical-ml/11-choosing-a-metric
+  status: partial
+  note_text: "Corrected: ClassificationMetrics.headline(imbalanced=...) takes the flag from the caller and does not derive it from class balance (metrics.py:84-90); callers hard-code imbalanced=True (nbks/05_training.py.jinja, ml/reporting/html.py)."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: headline, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: precision_at_k, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/metrics.py", symbol: regression_metrics, where: template}
+- note: data-science/05-time-series-and-recommenders/01-time-series-ml
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/feature_engineering/features.py", symbol: build_feature_matrix, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/splitting.py", symbol: SortedTimeSeriesSplit, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/evaluation/splitting.py", symbol: assert_temporal_order, where: template}
+- note: data-engineering/02-ingest-and-modelling/04-data-contracts
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/ingest/contract.py", symbol: check_contract, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/ingest/contract.py", symbol: infer_contract, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/ingest/contract.py", symbol: raise_if_failed, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/schemas.py", symbol: DataContract, where: template}
+- note: data-engineering/05-quality-and-observability/01-quality-dimensions-and-tests
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/ingest/contract.py", symbol: check_contract, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/persistence.py", symbol: assert_schema, where: template}
+- note: data-engineering/06-ml-platform/02-experiment-tracking-and-model-registry
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/experiments/record.py", symbol: RunRecord, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/experiments/io.py", symbol: write_record, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/experiments/io.py", symbol: read_record, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/experiments/provenance.py", symbol: capture_code_state, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/experiments/fingerprint.py", symbol: fingerprint_frame, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/persistence.py", symbol: save_model, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/persistence.py", symbol: load_model, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/config.py", symbol: version_dir, where: template}
+- note: data-engineering/06-ml-platform/04-drift
+  status: implemented
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: population_stability_index, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: categorical_psi, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: compute_drift, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: retrain_recommended, where: template}

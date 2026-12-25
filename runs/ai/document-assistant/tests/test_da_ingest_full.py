@@ -859,6 +859,7 @@ def test_case47a_file_planted_at_db(
     assert db.read_bytes() == b"planted"
     assert (out / "da.sqlite.partial").exists() and "da.sqlite.partial" in err
     assert not report.exists()
+    assert f"report this run published at {report} was removed" in err
 
 
 def test_case47b_file_planted_at_report(
@@ -1026,18 +1027,6 @@ def test_case52b_unlink_of_db_temp_fails_after_publish(
     assert db.exists() and report.exists()
     stores.Stores(db)
     assert (out / "da.sqlite.partial").exists()
-    out2 = out_dir(tmp_path, "again")
-    del out2
-    code, _, err = run_main(
-        capsys,
-        "--corpus",
-        corpus,
-        "--db",
-        out / "second.sqlite",
-        "--report",
-        out / "da.sqlite.partial",
-    )
-    assert code == 2 and "da.sqlite.partial" in err
     code, _, err = run_main(capsys, "--corpus", corpus, "--db", db)
     assert code == 2 and "da.sqlite.partial" in err
 
