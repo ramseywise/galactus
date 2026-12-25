@@ -83,6 +83,8 @@ dependencies = [
     "statsmodels>=0.14.0",
     "scipy>=1.13.0",
     "pandas>=2.2.0",
+    # Parquet I/O for ml/ingest/readers.py (lazy-imported; a clear error if absent).
+    "pyarrow>=15.0.0",
     "matplotlib>=3.9.0",
     "lightgbm>=4.5.0",
     "statsforecast>=1.7.0",
