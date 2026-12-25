@@ -31,7 +31,11 @@ def ingest() -> None:
 
 {% if include_rag_agent %}def rag_ingest() -> None:
     """Embeds the same preprocessed corpus into rag_agent's vector store
-    (backend chosen by settings.vector_backend)."""
+    (backend chosen by settings.vector_backend).
+
+    The lexical index is built in hybrid mode, and rebuilt in any mode once its file exists:
+    otherwise a re-ingest in dense mode would leave it describing the previous corpus, and a
+    later switch back to hybrid would fuse new dense ids with old lexical ones."""
     if not PROCESSED_PATH.exists():
         preprocess()
     from agents.rag_agent.build_index import build_index as build_vector_index
@@ -39,8 +43,9 @@ def ingest() -> None:
 
     n = build_vector_index(PROCESSED_PATH)
     print(f"Embedded {n} articles into the {settings.vector_backend} backend")
-    if settings.retrieval_mode == "hybrid":
-        Path(settings.rag_lexical_db_path).parent.mkdir(parents=True, exist_ok=True)
+    lexical_path = Path(settings.rag_lexical_db_path)
+    if settings.retrieval_mode == "hybrid" or lexical_path.is_file():
+        lexical_path.parent.mkdir(parents=True, exist_ok=True)
         build_index(PROCESSED_PATH, settings.rag_lexical_db_path, chunk_size=settings.chunk_size)
         print(f"Built the lexical index at {settings.rag_lexical_db_path}")
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from pathlib import Path
 
 import duckdb
@@ -10,6 +11,21 @@ from core.pipelines.corpus.models import SearchResult
 from core.retrieval.chunk import chunk_rows
 
 log = logging.getLogger(__name__)
+
+_fts_lock = threading.Lock()
+_fts_installed = False
+
+
+def _load_fts(con: duckdb.DuckDBPyConnection) -> None:
+    """Load the FTS extension on ``con``. ``INSTALL`` runs once per process, not per call;
+    ``LOAD`` is per connection and has to stay."""
+    global _fts_installed
+    if not _fts_installed:
+        with _fts_lock:
+            if not _fts_installed:
+                con.execute("INSTALL fts")
+                _fts_installed = True
+    con.execute("LOAD fts")
 
 
 def build_index(jsonl_path: Path, db_path: str, *, chunk_size: int = 0, overlap: int = 0) -> None:
@@ -41,8 +57,7 @@ def build_index(jsonl_path: Path, db_path: str, *, chunk_size: int = 0, overlap:
         rows = chunk_rows(rows, chunk_size, overlap)
 
     with duckdb.connect(db_path) as con:
-        con.execute("INSTALL fts")
-        con.execute("LOAD fts")
+        _load_fts(con)
         con.execute("DROP TABLE IF EXISTS articles")
         con.execute(
             "CREATE TABLE articles (id VARCHAR, title VARCHAR, text VARCHAR, category VARCHAR)"
@@ -56,10 +71,13 @@ def build_index(jsonl_path: Path, db_path: str, *, chunk_size: int = 0, overlap:
 
 def search(db_path: str, query: str, k: int = 5) -> list[SearchResult]:
     """BM25 search over the ``articles`` FTS index. Returns up to ``k`` results,
-    best match first. Empty list if the index has no match for ``query``."""
+    best match first. Empty list if the index has no match for ``query``.
+
+    Opens a connection per call on purpose: a connection kept open holds DuckDB's file lock,
+    and `make ingest` / `make rag-ingest` from another process could then not rebuild the
+    index while the service runs."""
     with duckdb.connect(db_path) as con:
-        con.execute("INSTALL fts")
-        con.execute("LOAD fts")
+        _load_fts(con)
         rows = con.execute(
             """
             SELECT id, title, text, category, score

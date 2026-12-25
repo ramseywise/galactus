@@ -19,7 +19,9 @@ SETTINGS = next(
     ),
     None,
 )
-LINE = re.compile(r'^[ \t]*fusion_method: str = "([^"]*)"[ \t]*(?:#.*)?$', re.MULTILINE)
+LINE = re.compile(
+    r'^[ \t]*fusion_method: Literal\["rrf", "blend"\] = "([^"]*)"[ \t]*(?:#.*)?$', re.MULTILINE
+)
 EXPECTED = {"i": "rrf", "ii": "blend", "iii": "blend"}
 
 

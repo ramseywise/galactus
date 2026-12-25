@@ -162,6 +162,39 @@ def test_script_writes_no_file_without_the_flag(corpus_seed0, ingested_seed0, tm
     assert list(tmp_path.iterdir()) == []
 
 
+# --- outcome -> selected arm ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("code", "arm"), [("i", "rrf"), ("ii", "blend"), ("iii", "blend")])
+def test_each_outcome_selects_its_arm(script, code, arm):
+    assert script.selected_arm(code) == arm
+
+
+def test_an_outcome_the_rule_does_not_define_selects_nothing(script):
+    with pytest.raises(KeyError):
+        script.selected_arm("iv")
+
+
+@pytest.mark.parametrize(
+    ("diffs", "arm"),
+    [([0.2, 0.3, 0.25, 0.4, 0.3], "rrf"), ([-0.2, -0.3, -0.25, -0.4, -0.3], "blend")],
+)
+def test_decide_feeds_the_selected_arm(script, diffs, arm):
+    assert script.selected_arm(script.decide(diffs).code) == arm
+
+
+def test_printed_selected_arm_line_follows_the_outcome_and_the_table(run_output, script):
+    payload = run_output["payload"]
+    arm = script.selected_arm(payload["decision"]["outcome"])
+    chosen = payload["results"]["hard"][arm]["ndcg@10"]
+    base = payload["results"]["hard"]["current"]["ndcg@10"]
+    verdict = "beats" if chosen > base else "does not beat"
+    line = next(x for x in run_output["stdout"].splitlines() if x.startswith("selected arm"))
+    assert line.startswith(
+        f"selected arm ({arm}) {verdict} current on hard-set nDCG@10: {chosen:.3f} vs {base:.3f}"
+    )
+
+
 # --- decide(): the rule as a pure function ----------------------------------------------------
 
 

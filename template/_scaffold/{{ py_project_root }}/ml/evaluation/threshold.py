@@ -325,6 +325,81 @@ def choose_threshold_out_of_fold(
     )
 
 
+def _validated_test_folds(y_true, y_prob, folds, *, cost_fp: float, cost_fn: float):
+    """Check costs, lengths and that the test folds partition the rows.
+
+    Used by `out_of_fold_flags` and the review-band search; the older out-of-fold
+    function keeps its own copy of these checks, untouched. Returns the arrays as
+    numpy, the list of test-index arrays and their concatenation.
+    """
+    if cost_fp <= 0 or cost_fn <= 0:
+        raise ValueError(
+            f"costs must be positive, got cost_fp={cost_fp}, cost_fn={cost_fn}. "
+            "A zero cost makes one error class free and the optimum degenerates "
+            "to flagging everything or nothing."
+        )
+    y_true = np.asarray(y_true)
+    y_prob = np.asarray(y_prob, dtype=float)
+    if len(y_true) != len(y_prob):
+        raise ValueError(
+            f"y_true has {len(y_true)} rows and y_prob has {len(y_prob)}; they must match"
+        )
+    test_folds = [np.asarray(test_idx, dtype=int) for _, test_idx in folds]
+    if len(test_folds) < 2:
+        raise ValueError(
+            f"out-of-fold selection needs at least 2 folds, got {len(test_folds)}. "
+            "With one fold there are no other rows to choose the threshold on."
+        )
+    covered = np.concatenate(test_folds)
+    if len(covered) != len(np.unique(covered)):
+        raise ValueError(
+            "test folds overlap: a row appearing in two folds would be scored "
+            "at a threshold selected on rows that include it."
+        )
+    if len(covered) != len(y_true):
+        raise ValueError(
+            f"test folds cover {len(covered)} of {len(y_true)} rows. Every row "
+            "needs exactly one held-out evaluation; a gap would silently drop "
+            "rows from the reported metrics."
+        )
+    return y_true, y_prob, test_folds, covered
+
+
+def out_of_fold_flags(
+    y_true,
+    y_prob,
+    folds,
+    *,
+    cost_fp: float,
+    cost_fn: float,
+    positive_label: Any = 1,
+) -> tuple[np.ndarray, tuple[float, ...]]:
+    """Per-row flags, each row flagged at the threshold chosen on the *other* folds.
+
+    The row-level companion of `choose_threshold_out_of_fold`: same selection, same
+    fold discipline, but it returns the flag for every row (in row order) so errors
+    can be tabulated by slice at an operating point no row has seen. Also returns
+    the per-fold thresholds.
+    """
+    y_true, y_prob, test_folds, covered = _validated_test_folds(
+        y_true, y_prob, folds, cost_fp=cost_fp, cost_fn=cost_fn
+    )
+    flags = np.zeros(len(y_true), dtype=bool)
+    fold_thresholds: list[float] = []
+    for test_idx in test_folds:
+        selection = np.setdiff1d(covered, test_idx)
+        choice = choose_threshold(
+            y_true[selection],
+            y_prob[selection],
+            cost_fp=cost_fp,
+            cost_fn=cost_fn,
+            positive_label=positive_label,
+        )
+        fold_thresholds.append(choice.threshold)
+        flags[test_idx] = y_prob[test_idx] >= choice.threshold
+    return flags, tuple(fold_thresholds)
+
+
 def threshold_for_capacity(y_prob, capacity: int) -> float:
     """The threshold that flags exactly `capacity` rows — the fixed-resource case.
 

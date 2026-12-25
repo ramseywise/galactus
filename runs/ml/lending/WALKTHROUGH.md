@@ -177,8 +177,8 @@ DESIGN.md recorded three defects. All three are now fixed in the new module:
    the same band returns True at 0.0924 — a band that only ever says "no" is a
    constant, not a test.
 3. **`choose_threshold` did not mark its output in-sample.** The threshold is
-   now selected on out-of-fold probabilities, and `run.py` labels it
-   `SELECTED_IN_SAMPLE` in the summary.
+   now selected on out-of-fold probabilities, and the summary reads
+   `in_sample` (False) and `n_folds` from the result.
 
 Two further mismatches surfaced during the run, both silent: `run.py` read
 `metrics.brier_score` and `calibration.ece_before`, while the dataclasses exposed

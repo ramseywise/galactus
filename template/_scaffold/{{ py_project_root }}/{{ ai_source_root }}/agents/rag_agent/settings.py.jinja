@@ -38,7 +38,8 @@ class Settings(BaseSettings):
     confidence_threshold: float = 0.25
 
     # retrieval_mode "dense" is the original behaviour. "hybrid" also queries the DuckDB FTS
-    # index (built by `make rag-ingest` when retrieval_mode=hybrid) and fuses the two lists.
+    # index and fuses the two lists. `make rag-ingest` builds that index when
+    # retrieval_mode=hybrid, and rebuilds it on every later ingest once the file exists.
     # A Literal, so a misspelt value ("Hybrid", "hybird") fails at startup instead of
     # running dense without saying so.
     retrieval_mode: Literal["dense", "hybrid"] = "dense"
@@ -47,7 +48,8 @@ class Settings(BaseSettings):
     # pins this default to evals/retrieval_decision.json. That is all the run settles: it
     # was synthetic data with a hashed stand-in for the embedder, and neither fused list
     # beat lexical-only search there. Measure hybrid on your own corpus before turning it on.
-    fusion_method: str = "blend"
+    # A Literal, so an unknown method fails at startup and not on the first hybrid request.
+    fusion_method: Literal["rrf", "blend"] = "blend"
     retrieval_pool_k: int = 20
     # 0 indexes whole articles. Re-run `make rag-ingest` after changing it: the ingest
     # replaces the old ids in both indexes.

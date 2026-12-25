@@ -92,3 +92,16 @@ def test_blend_weights_are_not_normalised():
 def test_blend_weight_count_must_match():
     with pytest.raises(ValueError):
         weighted_blend([[("a", 1.0)]], [0.5, 0.5])
+
+
+def test_rrf_ranks_equal_a_count_of_strictly_higher_scores():
+    """The rank is found by binary search; this is the definition it has to agree with,
+    on a list with ties, a repeated id and negative scores."""
+    scores = [3.0, 1.0, 3.0, -2.0, 0.0, 1.0, 7.5, 0.0, 3.0, -2.0]
+    ranking = [(f"id{i % 7}", s) for i, s in enumerate(scores)]
+    expected: dict[str, int] = {}
+    for item, score in ranking:
+        rank = 1 + sum(1 for _, other in ranking if other > score)
+        expected[item] = min(rank, expected.get(item, rank))
+    fused = dict(reciprocal_rank_fusion([ranking], k=60))
+    assert fused == {item: round(1.0 / (60 + rank), 12) for item, rank in expected.items()}

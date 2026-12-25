@@ -555,18 +555,18 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/selection/tuning.py', symbol: tuned_out_of_fold, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/selection/registry.py', symbol: get_search_space, where: template}
 - note: data-science/01-classical-ml/12-reading-the-errors
-  status: lacking
-  slice: M2
-  note_text: "A confusion matrix exists; no error slice table (errors by segment, or worst slices)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/evaluation/**/*.py", pattern: "(?i)error_slice|slice_table|worst_slices|def\\s+\\w*slice\\w*(?:error|table|metric)\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/reporting/**/*.py", pattern: "(?i)error_slice|slice_table|worst_slices|def\\s+\\w*slice\\w*(?:error|table|metric)\\w*"}
+  status: used
+  used_by: runs/ml/lending/src/run.py
+  used_pattern: "slice_by"
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/evaluation/errors.py', symbol: error_slice_table, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/evaluation/errors.py', symbol: score_deciles, where: template}
 - note: data-science/01-classical-ml/13-automate-review-or-reject
-  status: lacking
-  slice: M2
-  note_text: "One threshold (choose_threshold) gives a flag or not; no second threshold, no review band and no cost per band."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)review_band|automate_threshold|reject_threshold|lower_threshold|two_threshold|upper_threshold"}
+  status: used
+  used_by: runs/ml/lending/src/run.py
+  used_pattern: "review_cost"
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/evaluation/band.py', symbol: choose_band, where: template}
 - note: data-engineering/06-ml-platform/03-batch-and-online-serving
   status: lacking
   slice: M3

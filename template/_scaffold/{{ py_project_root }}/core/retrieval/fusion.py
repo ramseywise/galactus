@@ -7,6 +7,7 @@ fusing, so a flat list adds the same amount to every id it holds.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Sequence
 
 Ranking = Sequence[tuple[str, float]]
@@ -33,9 +34,11 @@ def reciprocal_rank_fusion(rankings: Sequence[Ranking], k: int = 60) -> list[tup
     """
     totals: dict[str, float] = {}
     for ranking in rankings:
+        # Sorted once, so each rank is a binary search and not a pass over the ranking.
+        ordered = sorted(score for _, score in ranking)
         best: dict[str, int] = {}
         for item, score in ranking:
-            rank = 1 + sum(1 for _, other in ranking if other > score)
+            rank = 1 + len(ordered) - bisect_right(ordered, score)
             if item not in best or rank < best[item]:
                 best[item] = rank
         for item, rank in best.items():

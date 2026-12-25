@@ -266,7 +266,7 @@ def run(corpus: Path, db: Path) -> dict[str, Any]:
     per_variant_decision = {
         v: decide(ndcg_diffs[v], share[v]).line for v in HARD_VARIANTS if ndcg_diffs[v]
     }
-    selected = "rrf" if decision.code == "i" else "blend"
+    selected = selected_arm(decision.code)
     return {
         "results": results,
         "no_clause_excluded": no_clause,
@@ -281,6 +281,15 @@ def run(corpus: Path, db: Path) -> dict[str, Any]:
             for arm, v in millis_all.items()
         },
     }
+
+
+# Outcome of the rule -> the fused arm compared with `current` in the last printed line.
+SELECTED_ARM = {"i": "rrf", "ii": "blend", "iii": "blend"}
+
+
+def selected_arm(code: str) -> str:
+    """The arm an outcome selects. An outcome the rule does not define raises ``KeyError``."""
+    return SELECTED_ARM[code]
 
 
 def render(out: dict[str, Any]) -> tuple[str, dict[str, Any]]:

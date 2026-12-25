@@ -21,7 +21,9 @@ from typing import Any
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
+from ml.evaluation.band import DecisionBand
 from ml.evaluation.calibration import CalibrationReport
+from ml.evaluation.errors import ErrorSliceTable
 from ml.evaluation.metrics import (
     ClassificationMetrics,
     ClusteringMetrics,
@@ -77,6 +79,10 @@ class ModelResult:
     curves: dict[str, CurvePoints] = field(default_factory=dict)
     calibration: CalibrationReport | None = None
     threshold: ThresholdResult | None = None
+    error_slices: ErrorSliceTable | None = None
+    """Errors by slice at an out-of-fold flag; aggregates only (no row arrays are kept)."""
+    decision_band: DecisionBand | None = None
+    """Automate / review / reject pair, out of fold; aggregates only."""
     fit_seconds: float = 0.0
     notes: str = ""
     tuning: TuningReport | None = None
@@ -105,6 +111,8 @@ class RunResult:
     class_balance: dict[str, int] = field(default_factory=dict)
     skipped: dict[str, str] = field(default_factory=dict)
     """model name -> why it was not run (missing optional dep, reserved, error)."""
+    not_produced: list[dict[str, str]] = field(default_factory=list)
+    """Requested outputs (error slices, decision band) that were not produced, and why."""
 
     @property
     def best(self) -> ModelResult | None:

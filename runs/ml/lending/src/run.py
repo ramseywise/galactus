@@ -103,7 +103,17 @@ except ImportError as exc:  # pragma: no cover - environment guard
 # imports `ml.*` itself, which the guard above has already proven importable; the
 # imports sit below the guard by necessity, hence the E402 opt-outs.
 import synthetic  # noqa: E402
-from frame import COST_FN, COST_FP, GROUP_COL, SEED, TARGET, load_frame, prepare_frame  # noqa: E402
+from frame import (  # noqa: E402
+    COST_FN,
+    COST_FP,
+    COST_REVIEW,
+    GROUP_COL,
+    SEED,
+    SLICE_COLUMNS,
+    TARGET,
+    load_frame,
+    prepare_frame,
+)
 from guards import (  # noqa: E402
     assert_excluded_absent,
     final_metric_alarm,
@@ -152,6 +162,10 @@ def run_pipeline(
         calibrate=True,
         cost_fp=COST_FP,
         cost_fn=COST_FN,
+        # Errors by slice and the automate / review / reject band, both out of fold.
+        # The full column list goes through: the toolkit lists absent ones as skipped.
+        slice_by=SLICE_COLUMNS,
+        review_cost=COST_REVIEW,
         seed=SEED,
     )
 

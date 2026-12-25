@@ -76,9 +76,12 @@ def render_report(result: RunResult, *, title: str = "Model report") -> str:
         _curves(result),
         _calibration(result),
         _threshold(result),
+        _error_slices(result),
+        _decision_band(result),
         _importance(result),
         _data_quality(result),
         _skipped(result),
+        _not_produced(result),
     ]
 
     return (
@@ -310,6 +313,166 @@ def _threshold(result: RunResult) -> str:
         f'<dl class="meta">{cells}</dl>{caveat_html}\n'
         f'<div class="grid"><div class="card"><h3>COST SWEEP</h3>{sweep}'
         "<p>Expected cost across candidate thresholds.</p></div></div>"
+    )
+
+
+WORST_SLICES_SHOWN = 15
+
+
+def _money(value: float) -> str:
+    """A cost with thousands separators; `.4g` would print 17205 as 1.72e+04."""
+    return f"{value:,.0f}" if abs(value) >= 100 else f"{value:,.4g}"
+
+
+def _na(value: float | None, spec: str = ".3f") -> str:
+    """A rate with no denominator prints "n/a", never a number."""
+    return "n/a" if value is None else format(value, spec)
+
+
+def _error_slices(result: RunResult) -> str:
+    model = next((m for m in result.models if m.error_slices is not None), None)
+    if model is None:
+        return ""
+    table = model.error_slices
+    ranked = table.ranked()
+    shown = ranked[:WORST_SLICES_SHOWN]
+    parts = [
+        "<h2>Errors by slice</h2>\n",
+        f'<p class="note">Model <code>{escape(model.name)}</code>. Errors are measured at an '
+        "out-of-fold operating point, so no row is judged by a cut that saw it. "
+        f"{table.n_compared:,} slices were compared; the worst of many slices is partly chance, "
+        "so read the count beside every rate and treat a thin slice as a question, not a finding."
+        "</p>\n",
+    ]
+    if not shown:
+        parts.append('<p class="note">No slice has enough rows to rank.</p>')
+    else:
+        rows = "".join(
+            "<tr>"
+            f"<td>{escape(r.column)}</td><td>{escape(r.level)}</td>"
+            f"<td>{r.n:,}</td><td>{_na(r.n_positive, ',')}</td>"
+            f"<td>{_na(r.fpr)}</td><td>{_na(r.fnr)}</td>"
+            f"<td>{_na(r.cost_per_row)}</td><td>{_na(r.share_of_cost)}</td></tr>"
+            for r in shown
+        )
+        parts.append(
+            '<div class="table-wrap"><table>\n<thead><tr><th>Column</th><th>Level</th>'
+            "<th>Rows</th><th>Positives</th><th>False-positive rate</th>"
+            "<th>False-negative rate</th><th>Cost per row</th><th>Share of cost</th></tr></thead>\n"
+            f"<tbody>{rows}</tbody>\n</table></div>"
+        )
+        if len(ranked) > len(shown):
+            parts.append(
+                f'<p class="note">Worst {len(shown)} of {len(ranked):,} shown, by cost per row.</p>'
+            )
+    thin = table.low_count_rows()
+    if thin:
+        items = "".join(
+            f"<li><code>{escape(r.column)}</code> = {escape(r.level)}: {r.n:,} row{'s' if r.n != 1 else ''}</li>"
+            for r in thin
+        )
+        parts.append(
+            f"\n<h3>Too few rows to rank</h3>\n"
+            f'<p class="note">Fewer than {table.min_count:,} rows, or too few positives or '
+            "negatives for a rate to mean anything. Count only; no rate is printed.</p>\n"
+            f'<ul class="plain">{items}</ul>'
+        )
+    if table.skipped:
+        items = "".join(
+            f"<li><code>{escape(col)}</code>: {escape(why)}</li>"
+            for col, why in table.skipped.items()
+        )
+        parts.append(f'\n<h3>Columns not sliced</h3>\n<ul class="plain">{items}</ul>')
+    return "".join(parts)
+
+
+def _decision_band(result: RunResult) -> str:
+    model = next((m for m in result.models if m.decision_band is not None), None)
+    if model is None:
+        return ""
+    b = model.decision_band
+    review = next(x for x in b.bands if x.name == "review")
+    rows = "".join(
+        f"<tr><td>{escape(x.name.capitalize())}</td><td>{x.n:,}</td><td>{x.share:.1%}</td>"
+        f"<td>{x.n_positive:,}</td><td>{_money(x.cost)}</td></tr>"
+        for x in b.bands
+    )
+    stipulated = b.cost_basis == "stipulated"
+    parts = [
+        "<h2>Automate, review or reject</h2>\n",
+        f'<p class="note">Model <code>{escape(model.name)}</code>. Scores below '
+        f"{b.automate_threshold:.4g} are automated as negative; scores at or above "
+        f"{b.reject_threshold:.4g} are rejected (flagged positive); the rest go to review. "
+        f"A review costs {b.review_cost:g}, a missed positive {b.cost_fn:g}, a wrongly "
+        f"rejected negative {b.cost_fp:g}.</p>\n",
+        '<div class="table-wrap"><table>\n<thead><tr><th>Band</th><th>Rows</th><th>Share</th>'
+        f"<th>Positives</th><th>Cost</th></tr></thead>\n<tbody>{rows}</tbody>\n</table></div>\n",
+    ]
+    if b.n_candidates == 1:
+        parts.append('<p class="note warn">The scores are tied (one distinct value), so no band can be drawn.</p>\n')
+    elif review.n == 0:
+        reason = " A review costs more than it can save." if b.empty_by_cost else ""
+        parts.append(f'<p class="note">No review band at this cost: the two thresholds coincide.{reason}</p>\n')
+    spread = ", ".join(f"({lo:.3g}, {hi:.3g})" for lo, hi in b.fold_pairs)
+    parts.append(
+        f'<p class="note">Per-fold pairs (automate, reject), each chosen on the other folds: '
+        f"{escape(spread)}. The spread is the evidence of how firm the choice is.</p>\n"
+    )
+    if b.unstable:
+        parts.append(
+            '<p class="note warn">Unstable choice: the cost gap to the best clearly different '
+            "pair is smaller than the fold-to-fold noise in this pair's cost.</p>\n"
+        )
+    lower = (
+        "lower than" if b.total_cost < b.single_threshold_cost
+        else "equal to" if b.total_cost == b.single_threshold_cost
+        else "higher than"
+    )
+    basis = (
+        "This comparison rests on the stipulated review cost and a perfect reviewer; "
+        if stipulated
+        else "This comparison rests on the review cost given and a perfect reviewer; "
+    )
+    comparison = (
+        f"<p>Held-out cost of the band: {_money(b.total_cost)}. Held-out cost of the best single "
+        f"threshold on the same candidates and folds: {_money(b.single_threshold_cost)}. The band "
+        f"is {lower} the single threshold."
+    )
+    if b.total_cost < b.single_threshold_cost:
+        comparison += f" Saving: {_money(b.single_threshold_cost - b.total_cost)}."
+    comparison += f" {escape(basis)}change either and the comparison changes.</p>\n"
+    parts.append(comparison)
+    sweep_rows = "".join(
+        f"<tr><td>{pt.review_cost:g}</td><td>{pt.automate_threshold:.3g}</td>"
+        f"<td>{pt.reject_threshold:.3g}</td><td>{pt.review_share:.1%}</td>"
+        f"<td>{_money(pt.total_cost)}</td></tr>"
+        for pt in b.sweep
+    )
+    parts.append(
+        "<h3>How the band moves with the cost of a review</h3>\n"
+        '<div class="table-wrap"><table>\n<thead><tr><th>Review cost</th><th>Automate below</th>'
+        "<th>Reject at or above</th><th>Review share</th><th>Held-out total cost</th></tr></thead>\n"
+        f"<tbody>{sweep_rows}</tbody>\n</table></div>\n"
+    )
+    parts.append(
+        f'<p class="note">The deployable pair is chosen on {escape(b.pair_selected_on)} and no '
+        f"cost is claimed for it; every cost shown is measured on {escape(b.costs_measured_on)}.</p>"
+    )
+    if b.caveat:
+        parts.append(f'\n<p class="note warn">{escape(b.caveat)}</p>')
+    return "".join(parts)
+
+
+def _not_produced(result: RunResult) -> str:
+    if not result.not_produced:
+        return ""
+    items = "".join(
+        f"<li>{escape(e['what'])}: {escape(e['reason'])}</li>" for e in result.not_produced
+    )
+    return (
+        "<h2>Requested, not produced</h2>\n"
+        '<p class="note">These outputs were asked for and could not be produced.</p>\n'
+        f'<ul class="plain">{items}</ul>'
     )
 
 

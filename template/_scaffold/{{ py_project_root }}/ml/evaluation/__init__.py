@@ -7,6 +7,12 @@ this package depends on being correct.
 
 from __future__ import annotations
 
+from ml.evaluation.band import (
+    BandStats,
+    DecisionBand,
+    ReviewCostPoint,
+    choose_band,
+)
 from ml.evaluation.calibration import (
     CalibrationReport,
     assess_calibration,
@@ -14,6 +20,14 @@ from ml.evaluation.calibration import (
     expected_calibration_error,
     recommend_method,
     reliability_curve,
+)
+from ml.evaluation.errors import (
+    MIN_SLICE_CLASS_COUNT,
+    MIN_SLICE_COUNT,
+    ErrorSliceTable,
+    SliceRow,
+    error_slice_table,
+    score_deciles,
 )
 from ml.evaluation.metrics import (
     ClassificationMetrics,
@@ -42,18 +56,26 @@ from ml.evaluation.threshold import (
     ThresholdResult,
     choose_threshold,
     expected_cost,
+    out_of_fold_flags,
     threshold_for_capacity,
 )
 
 __all__ = [
     "DEFAULT_N_SPLITS",
+    "MIN_SLICE_CLASS_COUNT",
+    "MIN_SLICE_COUNT",
     "RANDOM_STATE",
+    "BandStats",
     "CalibrationReport",
     "ClassificationMetrics",
     "ClusteringMetrics",
     "CurvePoints",
+    "DecisionBand",
+    "ErrorSliceTable",
     "GroupLeakageError",
     "RegressionMetrics",
+    "ReviewCostPoint",
+    "SliceRow",
     "SortedTimeSeriesSplit",
     "SplitPlan",
     "TemporalLeakageError",
@@ -62,17 +84,21 @@ __all__ = [
     "assert_temporal_order",
     "assess_calibration",
     "calibrate_classifier",
+    "choose_band",
     "choose_threshold",
     "classification_metrics",
     "clustering_metrics",
     "expected_calibration_error",
+    "error_slice_table",
     "expected_cost",
     "make_splitter",
+    "out_of_fold_flags",
     "pr_curve",
     "precision_at_k",
     "recommend_method",
     "regression_metrics",
     "reliability_curve",
     "roc_curve_points",
+    "score_deciles",
     "threshold_for_capacity",
 ]

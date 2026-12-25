@@ -1,0 +1,18 @@
+{
+  "stage": "clause_quote",
+  "right_contract_min": 0.98,
+  "recall_at_5_min": 0.9,
+  "recall_at_5_within_supplier_min": 0.9,
+  "wrong_answers_max": 0,
+  "no_clause_refusals_required": 20,
+  "honest_no_clause_reason": "no_quote",
+  "adversarial_no_clause_reason": "no_topic_evidence",
+  "pool_answerable": 100,
+  "pool_no_clause": 20,
+  "source": "gold/questions.json",
+  "gold_sha256": {
+    "questions.json": "160863a355e48636e04b8d52741fea9c619deb71b55d6f7eae6e6ae3cbe167e0",
+    "documents.json": "40b20352195c9034c196237e6194b7fc56358887184508f872add091fe43093e"
+  },
+  "comment": "Design bar from architecture.spec.json: 100 questions: right contract at least 98%, recall@5 at least 90%, groundedness at least 0.95; 20 no-clause cases refused. Groundedness is not computed here (no judge is built). Owned by the evaluator, not by src/. The pins are the sha256 of the seed-0 gold files; re-measure them deliberately when the generator moves."
+}

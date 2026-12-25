@@ -26,16 +26,19 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import pandas as pd
 from sklearn.base import clone
 from sklearn.model_selection import cross_val_predict
 
+from ml.evaluation.band import choose_band
 from ml.evaluation.calibration import assess_calibration, calibrate_classifier, recommend_method
+from ml.evaluation.errors import MIN_SLICE_COUNT, error_slice_table, score_deciles
 from ml.evaluation.metrics import classification_metrics, pr_curve, roc_curve_points
 from ml.evaluation.splitting import RANDOM_STATE, SplitPlan, make_splitter, split_columns
-from ml.evaluation.threshold import choose_threshold_out_of_fold
+from ml.evaluation.threshold import choose_threshold_out_of_fold, out_of_fold_flags
 from ml.sampling.resample import build_sampler
 from ml.selection.registry import get_models, get_search_space, get_spec
 from ml.selection.tuning import TuningConfig, search_scoring, tuned_full_fit, tuned_out_of_fold
@@ -69,6 +72,10 @@ def run_classification(
     tune_trials: int = 20,
     tune_inner_splits: int = 3,
     tune_jobs: int = 1,
+    slice_by: Sequence[str] | None = None,
+    min_slice_count: int = MIN_SLICE_COUNT,
+    review_cost: float | None = None,
+    review_cost_basis: str = "stipulated",
 ) -> RunResult:
     """Fit and compare every available classifier on `df`.
 
@@ -88,6 +95,13 @@ def run_classification(
     folds the untuned row used. It costs about `(K+1) x (T x I + 1)` fits per tuned
     model against `2K+1` for the untuned one, so it is off by default. The tuned
     row is never the baseline and is not calibrated.
+
+    `slice_by` (column names of `df`) adds an error table by slice, plus score deciles,
+    at an out-of-fold flag; `review_cost` adds an automate / review / reject band
+    chosen out of fold. Both need `cost_fp` and `cost_fn`, are binary-only, and leave
+    `ModelResult.error_slices` / `decision_band` as `None` when not asked for. A
+    requested output that cannot be produced is listed in `RunResult.not_produced`.
+    Only aggregates are kept on the result, never a per-row score.
     """
     if target not in df.columns:
         raise KeyError(f"target {target!r} is not a column in the frame: {list(df.columns)}")
@@ -126,6 +140,27 @@ def run_classification(
     minority_fraction = float(counts.min() / counts.sum())
     imbalanced = minority_fraction < IMBALANCE_THRESHOLD
     positive_label = classes[-1] if is_binary else None
+
+    # Validated before any model is fitted: a bad argument fails the call, it does not
+    # skip every model one by one at the per-model `except` below.
+    if review_cost is not None and review_cost < 0:
+        raise ValueError(f"review_cost must be non-negative, got {review_cost}")
+    if min_slice_count < 1:
+        raise ValueError(f"min_slice_count must be at least 1, got {min_slice_count}")
+    if slice_by is not None and (isinstance(slice_by, str) or not all(isinstance(c, str) for c in slice_by)):
+        raise ValueError("slice_by must be a sequence of column names, not a single string")
+    if not is_binary and (slice_by is not None or review_cost is not None):
+        raise ValueError(
+            "slice_by and review_cost are binary-classification outputs; "
+            f"target {target!r} has {len(classes)} classes."
+        )
+    missing_costs = [n for n, v in (("cost_fp", cost_fp), ("cost_fn", cost_fn)) if v is None]
+    if (slice_by is not None or review_cost is not None) and missing_costs:
+        logger.warning(
+            "slice_by/review_cost need an operating point and %s is missing: "
+            "no error slices or decision band will be produced",
+            " and ".join(missing_costs),
+        )
 
     split_plan = splitter or make_splitter(
         n_splits=n_splits,
@@ -175,6 +210,10 @@ def run_classification(
             "cost_fp": cost_fp,
             "cost_fn": cost_fn,
             "seed": seed,
+            "slice_by": slice_by,
+            "min_slice_count": min_slice_count,
+            "review_cost": review_cost,
+            "review_cost_basis": review_cost_basis,
         }
         try:
             result = _fit_one(**fit_kwargs)
@@ -193,6 +232,10 @@ def run_classification(
 
     results.sort(key=_score, reverse=True)
 
+    not_produced = _not_produced(
+        results, slice_by=slice_by, review_cost=review_cost, missing_costs=missing_costs
+    )
+
     return RunResult(
         family="classification",
         output=output,
@@ -206,7 +249,29 @@ def run_classification(
         sampling=sampling,
         class_balance=balance,
         skipped=skipped,
+        not_produced=not_produced,
     )
+
+
+def _not_produced(results, *, slice_by, review_cost, missing_costs) -> list[dict[str, str]]:
+    """Requested outputs a model did not get, each with the reason."""
+    out: list[dict[str, str]] = []
+    wanted = (
+        ("error slices", slice_by is not None, lambda m: m.error_slices),
+        ("decision band", review_cost is not None, lambda m: m.decision_band),
+    )
+    for what, requested, get in wanted:
+        if not requested:
+            continue
+        for model in results:
+            if get(model) is not None:
+                continue
+            if missing_costs:
+                reason = f"{' and '.join(missing_costs)} not given: no operating point"
+            else:
+                reason = "the model produced no probabilities"
+            out.append({"what": f"{what} for {model.name}", "reason": reason})
+    return out
 
 
 def _fit_one(
@@ -229,6 +294,10 @@ def _fit_one(
     cost_fn: float | None,
     seed: int,
     tuning: TuningConfig | None = None,
+    slice_by: Sequence[str] | None = None,
+    min_slice_count: int = MIN_SLICE_COUNT,
+    review_cost: float | None = None,
+    review_cost_basis: str = "stipulated",
 ) -> ModelResult:
     """Cross-validate one model and assemble its `ModelResult`.
 
@@ -287,6 +356,8 @@ def _fit_one(
     curves: dict[str, Any] = {}
     calibration = None
     threshold = None
+    error_slices = None
+    decision_band = None
 
     if is_binary and y_prob is not None:
         curves["pr"] = pr_curve(y, y_prob, positive_label=positive_label)
@@ -317,6 +388,39 @@ def _fit_one(
                 cost_fn=cost_fn,
                 positive_label=positive_label,
             )
+            # Positional rows throughout: `cv`, `y_prob` and `frame` share row order and
+            # the frame's index is never used to align. Only finished tables are kept.
+            if slice_by is not None:
+                flags, _ = out_of_fold_flags(
+                    y,
+                    y_prob,
+                    cv,
+                    cost_fp=cost_fp,
+                    cost_fn=cost_fn,
+                    positive_label=positive_label,
+                )
+                error_slices = error_slice_table(
+                    y,
+                    flags,
+                    frame,
+                    list(slice_by),
+                    deciles=score_deciles(y_prob),
+                    cost_fp=cost_fp,
+                    cost_fn=cost_fn,
+                    positive_label=positive_label,
+                    min_count=min_slice_count,
+                )
+            if review_cost is not None:
+                decision_band = choose_band(
+                    y,
+                    y_prob,
+                    cv,
+                    cost_fp=cost_fp,
+                    cost_fn=cost_fn,
+                    review_cost=review_cost,
+                    positive_label=positive_label,
+                    cost_basis=review_cost_basis,
+                )
 
     # Fit on the full frame last: the metrics above are out-of-fold, and the
     # returned estimator is the one to persist and serve.
@@ -350,6 +454,8 @@ def _fit_one(
         curves=curves,
         calibration=calibration,
         threshold=threshold,
+        error_slices=error_slices,
+        decision_band=decision_band,
         fit_seconds=time.perf_counter() - started,
         notes=spec.notes,
         tuning=report,

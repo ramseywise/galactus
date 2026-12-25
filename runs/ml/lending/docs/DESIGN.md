@@ -331,7 +331,7 @@ Each names what would close it, so silence reads as deliberate.
 | 2 | **Group leakage effectively unexercised.** 1.03% of rows in multi-row groups, max group size 3. The code path runs; the invariant is not stressed. | Real client data with genuine debtor IDs across accounts. |
 | 3 | **Uplift vs propensity untestable on the proxy.** No treatment log exists in Lending Club. | Client data containing collection-action history — the moment it arrives, this becomes the highest-priority question. |
 | 4 | **Fairness position not taken.** `addr_state` and `zip_code` are retained as features and are textbook protected-characteristic proxies. [`README.md`](../README.md) requires *"an explicit position, not silence"* — this document records the exposure but does not resolve it. | Operator decision, before any model informs a real decision. Not deferrable to deployment. |
-| 5 | **Cost matrix is stipulated.** Step 15's threshold uses invented costs. Every threshold number downstream inherits that. | Client cost inputs (unknown #3). |
+| 5 | **Cost matrix is stipulated.** Step 15's threshold uses invented costs. Every threshold number downstream inherits that. The review cost (`COST_REVIEW = 0.5`) is stipulated the same way, and the review is assumed to decide every case correctly; every band figure inherits both. | Client cost inputs (unknown #3). |
 | 6 | **`funded_amnt_inv` exclusion is a judgement call.** Origination-time, but investor-fill correlated. | Re-include and measure if the honest baseline underperforms; the delta is the answer. |
 | 7 | **Unresolved-row exclusion is a survivorship filter.** 5,454 `Current` loans dropped. | Accept as standard, or model with censoring, if the proxy is ever load-bearing for a claim. |
 
@@ -400,13 +400,59 @@ model is close to calibrated already.
 
 ### Threshold — reported, not recommended
 
-At the stipulated 4:1 cost matrix the chosen thresholds cluster around 0.19–0.23, well
+At the stipulated 4:1 cost matrix the deployable thresholds from the 2026-12-25 run are 0.225
+(random_forest), 0.202 (logistic) and 0.203 (catboost), the old 0.19–0.23 range, well
 below the 0.5 convention, which is the correct direction when false negatives cost more.
-**These numbers are load-bearing on two assumptions and should not be quoted:** the cost
-matrix is invented (open item 5), and the threshold is selected in-sample — swept over the
-same out-of-fold probabilities its precision/recall are then measured on, so those figures
-are optimistic. Flagged as `SELECTED_IN_SAMPLE` in the run output. The PR-AUC and ROC-AUC
-above are unaffected; they are genuinely out-of-fold.
+**These numbers are load-bearing on one assumption and should not be quoted for it:** the
+cost matrix is invented (open item 5). The threshold itself is selected out of fold (each
+fold's cut is chosen on the other folds and scored on its own; the run output carries
+`in_sample: false` and `n_folds`, read from the result). Corrected 2026-12-25: this paragraph used to say the threshold was selected in sample and flagged
+it as `SELECTED_IN_SAMPLE`; that was true of an earlier toolkit and went stale when the
+toolkit moved to out-of-fold selection (pinned by `tests/test_lending_in_sample.py`). The
+one printed deployable threshold is still chosen on all rows (`deployable_threshold_selected_on`),
+and no cost is claimed for it. The PR-AUC and ROC-AUC above are unaffected; they are genuinely
+out-of-fold.
+
+### Errors and the decision band
+
+Measured 2026-12-25 on the 39,770-row frame, local compute, three models (random_forest,
+logistic, catboost; lightgbm is not installed here, so the regenerated report has three
+models where the August report had four, and its verdict reads as a tie rather than a win
+for random_forest). 314 s wall clock for the whole run. The run record's `code.git_sha` is
+the last commit and the working tree was dirty, so the band and slice code is not in that sha.
+
+**Which slices are worst.** The score deciles top the table for every model, but that is
+structural, not a finding: one operating point flags every row above its cut, so the deciles
+just above it are all false positives and those just below carry the misses. Among the
+columns, the dearest per row for random_forest were `purpose = vacation` (253 rows, 0.70 per
+row) and `purpose = moving` (244 rows, 0.70), both thin and each under 1% of the cost, then
+`grade = C` (11,099 rows, 0.70 per row, 36.7% of all cost) and `grade = D` (5,144 rows, 0.66,
+15.9%), then `emp_length = (missing)` (2,496 rows, 0.63). Logistic and catboost put grade C,
+grade D, vacation and moving in their top five too, in a different order (catboost has grade C
+first; logistic has `purpose = medical` fifth, catboost `emp_length = (missing)`). 48 slices
+were compared per model and 3 were too thin to rank (under 100 rows), so the worst of many is
+partly chance; the two large grade slices are the ones with enough rows to trust.
+
+**The band at `COST_REVIEW = 0.5` (stipulated).** The review band is not empty. For
+random_forest the pair is automate below 0.155 and reject at or above 0.47: 13,365 rows
+automated (33.6%), 23,994 reviewed (60.3%), 2,411 rejected (6.1%), with held-out costs of
+4,168, 11,997 and 1,040. Logistic reviews 57.6% and catboost 62.8%. The fold pairs agree to
+about 0.03 on the lower threshold. Every model's pair carries the `unstable` flag: the cost gap
+to the best clearly different pair is smaller than the fold-to-fold noise.
+
+**Band against one threshold.** Held-out total cost, band vs the best single threshold on the
+same folds: random_forest 17,205 vs 21,159; logistic 16,912 vs 21,098; catboost 17,200 vs
+21,371. The band is lower in each. This comparison rests on the stipulated review cost
+(0.5) and on a perfect reviewer (every reviewed case decided correctly); change either and
+it changes. About 60% of cases going to a person is also a volume nobody has said they can
+staff, which the cost alone does not capture.
+
+**Where the band closes.** The review share falls from 99.9% at a review cost of 0 to 60.3%
+at 0.5, 12.5% at 0.75, and 0.0% at 1.0 and above (random_forest; the closed form for
+calibrated scores would close it at 0.8, and these scores are class-weighted, not calibrated).
+
+**Out of fold.** Every threshold block in the run reports `in_sample: false` with 5 folds,
+which re-confirms on real data that the old in-sample note was stale.
 
 ### Toolkit findings from the proving run
 
@@ -425,7 +471,9 @@ patch around them locally. Three:
    win. A near-tie is the single most common real outcome of a model comparison and the
    property is currently unable to say so — the docstring already argues that a tie is a
    result, so the code should agree with it.
-3. **`choose_threshold` does not mark its output as in-sample.** The docstring is candid
+3. **`choose_threshold` does not mark its output as in-sample.** (Fixed in the toolkit,
+   2026-12-25: `ThresholdResult.in_sample` exists, `choose_threshold_out_of_fold` sets it
+   `False`, and lending's summary reads it.) The docstring is candid
    that the grid is every observed probability, but `ThresholdResult` carries `precision`
    and `recall` with no indication they were measured at a point fitted on those same
    rows. A caller has to know to add the caveat.

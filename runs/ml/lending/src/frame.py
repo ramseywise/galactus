@@ -114,6 +114,20 @@ GROUP_SOURCE_COLUMNS = ["emp_title", "zip_code"]
 COST_FP = 1.0
 COST_FN = 4.0
 
+# Also STIPULATED, NOT MEASURED: what it costs to send one application to a person. With
+# no real figure, 0.5 (half an unnecessary rejection) is a placeholder that prices a review
+# below both errors, so a review band can exist at all. The review is further assumed to
+# decide every case correctly. Every band figure inherits both assumptions; the report
+# prints them and sweeps the review cost. DESIGN.md open item 5.
+COST_REVIEW = 0.5
+
+#: Columns the error table slices by: the real frame's low-cardinality categoricals
+#: (2, 7, 4, 3, 12 and 11 levels, measured on the 39,770-row frame). `sub_grade`,
+#: `addr_state` and the identifier columns are left out: thin cells or too many levels.
+#: `zip_code` is a protected-characteristic proxy and is never sliced or printed. The
+#: synthetic twin has none of these columns; the toolkit lists absent ones as skipped.
+SLICE_COLUMNS = ["term", "grade", "home_ownership", "verification_status", "purpose", "emp_length"]
+
 
 def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Apply the Step 14 decisions to a raw extract frame. Returns a modelling frame.
