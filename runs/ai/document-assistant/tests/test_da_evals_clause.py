@@ -1,4 +1,4 @@
-"""Slice 1b-ii: the clause-quote gate, the baseline arm and the scorecard (cases 01 to 47).
+"""Slice 1b-ii: the clause-quote gate, the baseline arm and the scorecard (cases 01 to 51).
 
 The three eval modules are loaded by path under unique names (`da_evals_scorecard`,
 `da_evals_baseline`, `da_evals_run`), lazily, so a step whose file does not exist yet fails its
@@ -1456,3 +1456,110 @@ def test_case45_gate_file_in_one_place(
     ran = run_main(r, corpus_seed0, ingested_seed0, gate_path=planted)
     assert ran.code == 1
     assert ran.outcome.unmet == ["right_contract"]
+
+
+# --- Review follow-up: checks a mutation left green (cases 48 to 51) ---------------------------
+
+
+def test_case48_met_outside_the_design_bar_is_refused() -> None:
+    m = sc()
+    card = valid_card(m)
+    answerable, no_clause = card.sections
+    message = "the word 'met' appears outside the design-bar line"
+    in_line = replace(no_clause, lines=("outcomes: abstained 20, bar met",))
+    assert message in _refused(m, replace(card, sections=(answerable, in_line)))
+    reasoned = tuple(
+        replace(x, reason="the bar is met elsewhere") if x.name == "groundedness" else x
+        for x in answerable.metrics
+    )
+    in_reason = replace(answerable, metrics=reasoned)
+    assert message in _refused(m, replace(card, sections=(in_reason, no_clause)))
+    assert message not in m.problems(card)
+
+
+def test_case49_repeated_plumbing_label_is_refused() -> None:
+    m = sc()
+    card = valid_card(m)
+    answerable, no_clause = card.sections
+    twice = replace(no_clause, lines=(*no_clause.lines, m.PLUMBING_LABEL))
+    problems = _refused(m, replace(card, sections=(answerable, twice)))
+    assert "the plumbing label must appear exactly once" in problems
+
+
+def test_case50_extra_row_of_another_kind_is_a_pool_mismatch(
+    corpus_seed0: Path, tmp_path: Path
+) -> None:
+    import hashlib
+
+    r = rn()
+    gate = r.load_gate(GATE_FILE)
+    gold = _copy_gold(corpus_seed0, tmp_path / "extra")
+    data = json.loads((gold / "questions.json").read_text("utf-8"))
+    data.append({**data[0], "kind": "something_else"})
+    text = json.dumps(data)
+    (gold / "questions.json").write_text(text, "utf-8")
+    pinned = {**gate["gold_sha256"], "questions.json": hashlib.sha256(text.encode()).hexdigest()}
+    with pytest.raises(r.PoolMismatch):
+        r.load_rows(gold, {**gate, "gold_sha256": pinned})
+
+
+def _gate_inputs(
+    *,
+    right_contract: float | None = 1.0,
+    wrong: int = 0,
+    honest_refused: int = 20,
+    adversarial_refused: int = 20,
+    honest_reasons: dict[str, int] | None = None,
+    adversarial_reasons: dict[str, int] | None = None,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    return {
+        "graph_honest": {
+            "answerable": {"right_contract_rate": right_contract, "wrong_answers": wrong},
+            "no_clause": {
+                "no_clause_refusals": honest_refused,
+                "reasons": {"no_quote": 20} if honest_reasons is None else honest_reasons,
+            },
+        },
+        "graph_adversarial": {
+            "no_clause": {
+                "no_clause_refusals": adversarial_refused,
+                "reasons": (
+                    {"no_topic_evidence": 20}
+                    if adversarial_reasons is None
+                    else adversarial_reasons
+                ),
+            },
+        },
+    }
+
+
+def test_case51_each_threshold_holds_at_its_boundary() -> None:
+    r = rn()
+    gate = r.load_gate(GATE_FILE)
+
+    def recall(company: int = 100, supplier: int = 100, n: int = 100) -> dict[str, int]:
+        return {"recall_at_5": company, "recall_at_5_within_supplier": supplier, "n": n}
+
+    assert r.unmet_criteria(gate, _gate_inputs(), recall()) == []
+    assert r.unmet_criteria(gate, _gate_inputs(right_contract=0.98), recall(90, 90)) == []
+    just_under = (
+        (_gate_inputs(right_contract=0.97), recall(), "right_contract"),
+        (_gate_inputs(right_contract=None), recall(), "right_contract"),
+        (_gate_inputs(), recall(company=89), "recall_at_5"),
+        (_gate_inputs(), recall(supplier=89), "recall_at_5_within_supplier"),
+        (_gate_inputs(wrong=1), recall(), "wrong_answers"),
+        (_gate_inputs(honest_refused=19), recall(), "honest_no_clause_refusals"),
+        (_gate_inputs(adversarial_refused=19), recall(), "adversarial_no_clause_refusals"),
+        (_gate_inputs(honest_reasons={"no_quote": 19}), recall(), "honest_no_clause_reason"),
+        (
+            _gate_inputs(adversarial_reasons={"no_topic_evidence": 19, "no_quote": 1}),
+            recall(),
+            "adversarial_no_clause_reason",
+        ),
+    )
+    for legs, counts, name in just_under:
+        assert r.unmet_criteria(gate, legs, counts) == [name], name
+    assert r.unmet_criteria(gate, _gate_inputs(), recall(0, 0, 0)) == [
+        "recall_at_5",
+        "recall_at_5_within_supplier",
+    ]

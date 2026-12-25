@@ -148,11 +148,14 @@ if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject
       # `evals` is excluded by name: its tests sit in `tests/unit/evals`, but the code
       # they import lives under `{{ eval_root }}/` and exists only after rendering, so
       # the directory fails at collection here whatever the change was.
+      # `core` is excluded by name too: its tests need the `indexed_db` fixture from
+      # `tests/conftest.py.jinja` and a `data/raw_corpus` relative to the project root,
+      # and both exist only after rendering, so the directory errors here as well.
       if [ -d "$d/tests" ] && [[ "$d" == *'{{'* ]]; then
         rest=${f#"$d"/}
         rest=${rest#tests/unit/}
         pkg=${rest%%/*}
-        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ "$pkg" != "evals" ] && [ -d "$d/tests/unit/$pkg" ]; then
+        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ "$pkg" != "evals" ] && [ "$pkg" != "core" ] && [ -d "$d/tests/unit/$pkg" ]; then
           test_dirs="${test_dirs}${d}/tests/unit/${pkg}"$'\n'
           break
         fi
