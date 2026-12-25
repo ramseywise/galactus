@@ -675,9 +675,7 @@ class ScopedStores:
         for doc_id in sorted(set(doc_ids)):
             for company, did, name, value, confidence, low in run("field_rows", (doc_id,)):
                 if name in wanted:
-                    rows.append(
-                        FieldRow(did, name, value, float(confidence), bool(low), company)
-                    )
+                    rows.append(FieldRow(did, name, value, float(confidence), bool(low), company))
         rows.sort(key=lambda r: (r.doc_id, r.name))
         return rows
 

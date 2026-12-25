@@ -340,7 +340,9 @@ def format_report(comparison: Comparison, *, dry_run: bool) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compare prompt variants on the eval cases.")
-    parser.add_argument("--dry-run", action="store_true", help="Scripted model; no network, no spend.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Scripted model; no network, no spend."
+    )
     parser.add_argument("--json", action="store_true", help="Emit JSON.")
     parser.add_argument("--variants", nargs="+", default=list(VARIANTS))
     args = parser.parse_args(argv)

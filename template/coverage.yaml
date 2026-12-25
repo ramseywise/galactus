@@ -646,14 +646,12 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/support.py', symbol: check_support, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/propensity.py', symbol: PropensityTable, where: template}
 - note: generative-ai/05-rl/09-test-time-search-and-training
-  status: lacking
-  slice: R2
-  note_text: "No best-of-n search: one sample per call, no candidate scoring against a validator, no quality-against-cost report by n."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
+  status: partial
+  note_text: "best_of_n is a generic helper in the template generation harness, and the reference run measures it offline on a seeded scripted model with stipulated breach rates; no live run has measured real gain, tokens are a chars/4 estimate, the rank ignores grounding, and n is not wired into the API"
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/search.py", symbol: best_of_n, where: template}
+  - {path: runs/ai/marketing-comms/src/search.py, symbol: BestOfNLLM, where: run}
+  - {path: runs/ai/marketing-comms/evals/search_eval.py, symbol: sweep, where: run}
 - note: generative-ai/05-rl/07-reward-design-and-tool-calling
   status: partial
   note_text: "Sparse and gated dense reward exist and are tested on a toy environment; weights are stipulated, not fitted, and no scaffolded agent is scored."
@@ -728,10 +726,10 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
 - note: data-science/02-deep-learning/05b-transformer-encoders
-  status: partial
-  note_text: "A text-in encoder fine-tune with a wall-clock budget exists and is unit-tested on a tiny random model; no real-data result yet."
+  status: implemented
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/text_encoder.py', symbol: TorchTextClassifier, where: template}
+  - {path: 'runs/ml/text-encoder/run.py', symbol: main, where: run}
 - note: data-science/02-deep-learning/06-neural-text-models
   status: lacking
   slice: D2
@@ -741,11 +739,11 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
 - note: data-science/03-nlp/02-text-classification
-  status: partial
-  note_text: "TF-IDF plus logistic baseline, text dedupe and paired bootstrap exist and are unit-tested; no real-data run yet."
+  status: implemented
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/text/baseline.py', symbol: make_tfidf_baseline, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/text/compare.py', symbol: paired_bootstrap, where: template}
+  - {path: 'runs/ml/text-encoder/run.py', symbol: main, where: run}
 - note: ai-engineering/07-inference-engineering/08c-quantization-and-low-precision
   status: partial
   note_text: "Dynamic int8 on one encoder with a latency and size table; no static quantisation, no bitsandbytes or low-bit work."
