@@ -12,6 +12,11 @@ REPO_ROOT = HERE.parent.parent
 CASES_PATH = HERE / "cases.jsonl"
 DEFAULT_COURSE_ROOT = REPO_ROOT.parent / "learn-ai-engineering"
 
+# File names of a D1 run (also defined in eval_sidecar; repeated here so this module stays a leaf).
+LEDGER_NAME = "ledger.jsonl"
+TRANSCRIPT_SUFFIX = ".transcript.txt"
+SIDECAR_SUFFIX = ".sidecar.json"
+
 CATEGORIES = frozenset({"rag", "evals", "agent_loops", "guardrails"})
 
 
@@ -75,7 +80,15 @@ def load_outputs(
             outputs[case.case_id] = text
         else:
             missing.append(case.case_id)
-    expected = {f"{c.case_id}.md" for c in cases}
+    # A D1 run directory also holds, per case, a transcript and a sidecar, and (at the run
+    # root) the ledger. A misnamed file is still reported.
+    expected = {LEDGER_NAME}
+    for case in cases:
+        expected |= {
+            f"{case.case_id}.md",
+            f"{case.case_id}{TRANSCRIPT_SUFFIX}",
+            f"{case.case_id}{SIDECAR_SUFFIX}",
+        }
     unexpected = sorted(
         p.name for p in outputs_dir.iterdir() if p.is_file() and p.name not in expected
     )

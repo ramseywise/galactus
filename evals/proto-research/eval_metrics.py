@@ -406,3 +406,22 @@ def extract_claims(output: str) -> list[Claim]:
                     Claim(f"{len(claims) + 1:02d}-{digest}", sentence, block.text, tuple(citations))
                 )
     return claims
+
+
+UNRESOLVED_COURSE = "UNRESOLVED_COURSE"
+
+
+def classify_claim_sources(claim: Claim, course_root: Path) -> str | None:
+    """UNRESOLVED_COURSE when any citation names a course path that does not resolve, else None.
+
+    The judge is never asked: the path the output named does not exist, so there is nothing to
+    grade against and a CANNOT_GRADE would hide that it is a bad path (FA-012).
+    """
+    for citation in claim.citations:
+        if citation.kind != "local":
+            continue
+        if not (citation.ref.startswith("course/") or "learn-ai-engineering/" in citation.ref):
+            continue
+        if resolve_local(citation.ref, (course_root,), course_root) is None:
+            return UNRESOLVED_COURSE
+    return None

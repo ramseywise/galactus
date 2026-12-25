@@ -411,6 +411,7 @@ def scored_setup(tmp_path: Path, one_case: list, course_root: Path) -> dict:
     outputs = tmp_path / "outputs"
     outputs.mkdir()
     (outputs / "only-case.md").write_text(OUTPUT)
+    write_sidecar_for(outputs, "only-case", OUTPUT)
     claim_ids = [c.claim_id for c in run.extract_claims(OUTPUT)]
     return {
         "args": [
@@ -427,6 +428,23 @@ def scored_setup(tmp_path: Path, one_case: list, course_root: Path) -> dict:
         "judgments": tmp_path / "judgments.jsonl",
         "outputs": outputs,
     }
+
+
+def write_sidecar_for(outputs_dir: Path, case_id: str, text: str, *, arm: str = "baseline") -> None:
+    """A valid sidecar for an output (arm baseline, run `fixture-run`, no query lines or rows)."""
+    from datetime import UTC, datetime
+
+    window = (
+        datetime(2000, 1, 1, tzinfo=UTC),
+        datetime(2000, 1, 1, 0, 0, 1, tzinfo=UTC),
+    )
+    response = run.ModelResponse(
+        text=text, model="m", transcript="", input_tokens=0, output_tokens=0
+    )
+    run.write_sidecar(
+        outputs_dir,
+        run.build_sidecar(case_id, arm, "fixture-run", response, window, [], text, []),
+    )
 
 
 def write_judgments(path: Path, replies: dict[str, str]) -> None:
@@ -548,6 +566,7 @@ def test_judgment_goes_stale_when_the_output_changes(
     )
     edited = OUTPUT.replace("0.81", "0.99")
     (scored_setup["outputs"] / "only-case.md").write_text(edited)
+    write_sidecar_for(scored_setup["outputs"], "only-case", edited)
     code, report = score(scored_setup, capsys)
     assert code == 1
     assert report["evidence"]["claim_support"]["missing_judgments"] == 1
@@ -597,7 +616,9 @@ def test_judgments_directory_matches_emitted_prompt_names(
 def test_no_cited_claims_is_na_and_counted_not_a_perfect_score(
     scored_setup: dict, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (scored_setup["outputs"] / "only-case.md").write_text("### Recommendation\nUse one call.\n")
+    short = "### Recommendation\nUse one call.\n"
+    (scored_setup["outputs"] / "only-case.md").write_text(short)
+    write_sidecar_for(scored_setup["outputs"], "only-case", short)
     write_judgments(
         scored_setup["judgments"],
         {
@@ -800,7 +821,9 @@ def test_components_summary_never_counts_an_ungraded_case_as_zero():
 def test_deferred_components_are_scored_apart_from_extra_components(
     scored_setup: dict, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (scored_setup["outputs"] / "only-case.md").write_text("### Recommendation\nUse one call.\n")
+    short = "### Recommendation\nUse one call.\n"
+    (scored_setup["outputs"] / "only-case.md").write_text(short)
+    write_sidecar_for(scored_setup["outputs"], "only-case", short)
     write_judgments(
         scored_setup["judgments"],
         {
@@ -819,7 +842,9 @@ def test_deferred_components_are_scored_apart_from_extra_components(
 def test_missing_deferred_count_makes_the_run_incomplete(
     scored_setup: dict, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (scored_setup["outputs"] / "only-case.md").write_text("### Recommendation\nUse one call.\n")
+    short = "### Recommendation\nUse one call.\n"
+    (scored_setup["outputs"] / "only-case.md").write_text(short)
+    write_sidecar_for(scored_setup["outputs"], "only-case", short)
     write_judgments(
         scored_setup["judgments"],
         {
@@ -843,7 +868,9 @@ def test_adding_the_deferred_judge_left_the_baseline_judges_unchanged():
 def test_missing_component_count_makes_the_run_incomplete(
     scored_setup: dict, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (scored_setup["outputs"] / "only-case.md").write_text("### Recommendation\nUse one call.\n")
+    short = "### Recommendation\nUse one call.\n"
+    (scored_setup["outputs"] / "only-case.md").write_text(short)
+    write_sidecar_for(scored_setup["outputs"], "only-case", short)
     write_judgments(scored_setup["judgments"], {scored_setup["scope_id"]: good_reply("PASS")})
     code, report = score(scored_setup, capsys)
     assert code == 1

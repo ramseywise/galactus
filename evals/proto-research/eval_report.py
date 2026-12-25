@@ -13,6 +13,7 @@ from eval_judgments import (
     GRADER_ERROR,
     MISSING,
     PASS,
+    UNRESOLVED_COURSE,
     CaseScore,
 )
 from eval_prompts import (
@@ -48,6 +49,7 @@ def _verdict_summary(verdicts: Counter[str]) -> dict[str, Any]:
         "pass": verdicts[PASS],
         "fail": verdicts[FAIL],
         "cannot_grade": verdicts[CANNOT_GRADE],
+        "unresolved_course": verdicts[UNRESOLVED_COURSE],
         "grader_errors": verdicts[GRADER_ERROR],
         "missing_judgments": verdicts[MISSING],
         "pass_rate": _rate(verdicts[PASS], n),
@@ -68,6 +70,31 @@ def _components_summary(values: list[int | str | None]) -> dict[str, Any]:
     }
 
 
+def _components_together(
+    components: dict[str, Any] | None, deferred: dict[str, Any] | None, scores: list[CaseScore]
+) -> dict[str, Any] | None:
+    """Extras and deferred as one figure, so moving a component between them changes nothing.
+
+    None when either metric is ungraded: there is then no honest combined number to show.
+    """
+    if components is None or deferred is None:
+        return None
+    graded_both = sum(
+        1
+        for s in scores
+        if isinstance(s.extra_components, int) and isinstance(s.deferred_components, int)
+    )
+    if not components["graded"] or not deferred["graded"]:
+        return None
+    return {
+        "extra_total": components["total"],
+        "deferred_total": deferred["total"],
+        "combined": components["total"] + deferred["total"],
+        "graded_both": graded_both,
+        "n": components["n"],
+    }
+
+
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -81,8 +108,18 @@ def compute_report(
     unknown_judgments: list[str],
     judged: bool,
     mode: str,
+    gate_failures: dict[str, list[str]] | None = None,
+    arm: str | None = None,
+    query_lines_checked: int = 0,
 ) -> dict[str, Any]:
     """The numbers, each with the counts it came from.
+
+    Read `extra_components` and `deferred_components` together (`components_together`): a
+    relabelled component moves between them and leaves the sum alone, so either alone can be
+    gamed (FA-008).
+
+    `gate_failures` maps case id to the outage-gate reasons for it (None: the gates were not
+    run). A case that fails a gate stays in every denominator and makes the run incomplete.
 
     Cases with no output are outside every rate and fail the run, as in the marketing-comms
     harness: a missing file is an infrastructure fault, not a score.
@@ -103,7 +140,8 @@ def compute_report(
 
     numbers_counted = sum(s.numbers_counted for s in scores)
     unsourced = sum(len(s.unsourced) for s in scores)
-    incomplete = bool(missing_outputs or unexpected_outputs or unknown_judgments)
+    failed_gates = {case_id: list(r) for case_id, r in (gate_failures or {}).items() if r}
+    incomplete = bool(missing_outputs or unexpected_outputs or unknown_judgments or failed_gates)
     if judged:
         incomplete = incomplete or any(
             summary["missing_judgments"] or summary["grader_errors"]
@@ -119,10 +157,18 @@ def compute_report(
         "missing_outputs": missing_outputs,
         "unexpected_outputs": unexpected_outputs,
         "unknown_judgments": unknown_judgments,
+        "arm": arm,
+        "gates": {
+            "run": gate_failures is not None,
+            "cases_checked": len(gate_failures) if gate_failures is not None else 0,
+            "query_lines_checked": query_lines_checked,
+        },
+        "gate_failed_cases": failed_gates,
         "evidence": {
             "scope_fit_primary": scope,
             "extra_components": components,
             "deferred_components": deferred,
+            "components_together": _components_together(components, deferred, scores),
             "document_words": sum(s.words for s in scores),
             "claim_support": claims,
             "unsourced_numbers": {
@@ -169,6 +215,7 @@ def compute_report(
                 "claims_pass": s.claim_verdicts[PASS],
                 "claims_fail": s.claim_verdicts[FAIL],
                 "claims_cannot_grade": s.claim_verdicts[CANNOT_GRADE],
+                "claims_unresolved_course": s.claim_verdicts[UNRESOLVED_COURSE],
                 "unsourced_numbers": s.unsourced,
                 "numbers_counted": s.numbers_counted,
                 "course_resolved": s.course_resolved,
@@ -208,7 +255,8 @@ def _format_verdicts(summary: dict[str, Any] | None) -> str:
     text = (
         f"{rate} pass of {summary['n']}"
         f"  (PASS {summary['pass']}, FAIL {summary['fail']},"
-        f" CANNOT_GRADE {summary['cannot_grade']}, not a pass)"
+        f" CANNOT_GRADE {summary['cannot_grade']},"
+        f" UNRESOLVED_COURSE {summary['unresolved_course']}, not a pass)"
     )
     if summary["grader_errors"] or summary["missing_judgments"]:
         text += (
@@ -247,24 +295,20 @@ def format_report(report: dict[str, Any]) -> str:
         summarize_table(rows),
         "",
         f"Mode: {report['mode']}. {report['note']}",
-        f"Cases: {report['scored']} scored of {report['cases']}",
+        f"Cases: {report['scored']} scored of {report['cases']}"
+        + (f"  (arm: {report['arm']})" if report.get("arm") else ""),
         "",
         "EVIDENCE",
         f"  Scope fit (primary): {_format_verdicts(evidence['scope_fit_primary'])}",
     ]
-    components = evidence["extra_components"]
-    if components is not None:
+    together = evidence["components_together"]
+    if together is None:
+        lines.append("  Extras + deferred:   extras and deferred not graded")
+    else:
         lines.append(
-            f"  Extra components:    {components['total']} across {components['graded']} of "
-            f"{components['n']} cases, mean {components['mean']}, justified or not"
-            f" (CANNOT_GRADE {components['cannot_grade']})"
-        )
-    deferred = evidence["deferred_components"]
-    if deferred is not None:
-        lines.append(
-            f"  Deferred components: {deferred['total']} across {deferred['graded']} of "
-            f"{deferred['n']} cases, mean {deferred['mean']}, kept for later"
-            f" (CANNOT_GRADE {deferred['cannot_grade']})"
+            f"  Extras + deferred:   {together['extra_total']} extra (justified or not) and "
+            f"{together['deferred_total']} deferred, combined {together['combined']}, "
+            f"graded on {together['graded_both']} of {together['n']} cases"
         )
     lines += [
         f"  Document words:      {evidence['document_words']}",
@@ -295,6 +339,8 @@ def format_report(report: dict[str, Any]) -> str:
     ):
         if report[key]:
             lines.append(f"{label}: {', '.join(report[key])}")
+    for case_id, reasons in report["gate_failed_cases"].items():
+        lines.append(f"Gate failed, {case_id}: {'; '.join(reasons)}")
     if not report["complete"]:
         lines.append("INCOMPLETE: this run is not a result. Fix the above and score again.")
     return "\n".join(lines)

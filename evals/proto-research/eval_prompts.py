@@ -9,6 +9,7 @@ from eval_cases import Case
 from eval_metrics import (
     _LINE_SUFFIX_RE,
     Citation,
+    classify_claim_sources,
     extract_claims,
     resolve_local,
 )
@@ -320,6 +321,8 @@ def build_prompts(
             )
         )
         for claim in extract_claims(output):
+            if classify_claim_sources(claim, course_root) is not None:
+                continue  # no prompt: the cited course path does not exist (FA-012)
             sources = "\n".join(render_source(c, roots, course_root) for c in claim.citations)
             prompts.append(
                 JudgePrompt(

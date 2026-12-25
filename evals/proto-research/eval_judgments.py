@@ -10,6 +10,8 @@ from pathlib import Path
 
 from eval_cases import Case
 from eval_metrics import (
+    UNRESOLVED_COURSE,
+    classify_claim_sources,
     course_citations,
     extract_claims,
     practice_paths,
@@ -115,6 +117,7 @@ class CaseScore:
     course_resolved: list[str] = field(default_factory=list)
     course_unresolved: list[str] = field(default_factory=list)
     practice: list[str] = field(default_factory=list)
+    gate_failures: list[str] = field(default_factory=list)
 
 
 def _verdict(prompt_id: str, replies: dict[str, str]) -> str:
@@ -148,6 +151,9 @@ def score_case(
         score.extra_components = _count(components_prompt_id(case.case_id), replies)
         score.deferred_components = _count(deferred_prompt_id(case.case_id), replies)
         score.claim_verdicts = Counter(
-            _verdict(claim_prompt_id(case.case_id, c.claim_id), replies) for c in claims
+            UNRESOLVED_COURSE
+            if classify_claim_sources(c, course_root)
+            else _verdict(claim_prompt_id(case.case_id, c.claim_id), replies)
+            for c in claims
         )
     return score

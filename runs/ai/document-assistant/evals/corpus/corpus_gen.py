@@ -311,10 +311,7 @@ def perturb_company(seed: int, cid: str, docs: list[dict], counterparties: list[
 def tenancy_for(docs: list[dict]) -> dict:
     contracts = sorted((d for d in docs if d["type"] == "contract"), key=lambda d: d["doc_id"])
     planted = sorted(
-        c["clause_id"]
-        for d in contracts
-        for c in d["clauses"]
-        if c["topic"] == "termination"
+        c["clause_id"] for d in contracts for c in d["clauses"] if c["topic"] == "termination"
     )
     first = contracts[0]
     return {
@@ -340,8 +337,7 @@ def render_invoice(doc: dict) -> str:
     values = [f["invoice_number"], f["supplier"], f["issue_date"], f["due_date"], f["currency"]]
     lines = [wording.DOC_TITLES["invoice"]]
     lines += [
-        f"{label}: {value}"
-        for label, value in zip(wording.LABELS["invoice"], values, strict=True)
+        f"{label}: {value}" for label, value in zip(wording.LABELS["invoice"], values, strict=True)
     ]
     lines.append("")
     lines += [item_line(item) for item in f["line_items"]]
@@ -355,8 +351,7 @@ def render_receipt(doc: dict) -> str:
     values = [f["merchant"], f["date"], f["currency"], f["paid_by"]]
     lines = [wording.DOC_TITLES["receipt"]]
     lines += [
-        f"{label}: {value}"
-        for label, value in zip(wording.LABELS["receipt"], values, strict=True)
+        f"{label}: {value}" for label, value in zip(wording.LABELS["receipt"], values, strict=True)
     ]
     lines.append("")
     lines += [item_line(item) for item in f["line_items"]]
@@ -370,8 +365,7 @@ def render_contract(doc: dict) -> str:
     values = [f["contract_id"], doc["counterparty"], f["signed_by"], f["effective_date"]]
     lines = [wording.DOC_TITLES["contract"]]
     lines += [
-        f"{label}: {value}"
-        for label, value in zip(wording.LABELS["contract"], values, strict=True)
+        f"{label}: {value}" for label, value in zip(wording.LABELS["contract"], values, strict=True)
     ]
     for clause in doc["clauses"]:
         lines += ["", f"[{clause['clause_id']}] {clause['title']}", clause["text"]]
