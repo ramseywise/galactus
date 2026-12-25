@@ -18,6 +18,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import corpus_names
+import hard_questions
 import wording_en
 import wording_fr
 
@@ -400,10 +401,12 @@ def build_all(seed: int, perturb: str | None) -> dict[str, str]:
     documents: list[dict] = []
     questions: list[dict] = []
     tenancy: dict[str, dict] = {}
+    docs_by_company: dict[str, list[dict]] = {}
     for cid in COMPANY_IDS:
         docs, rows, counterparties = build_company(seed, cid)
         if cid == perturb:
             perturb_company(seed, cid, docs, counterparties)
+        docs_by_company[cid] = docs
         documents += docs
         questions += rows
         tenancy[cid] = tenancy_for(docs)
@@ -411,6 +414,12 @@ def build_all(seed: int, perturb: str | None) -> dict[str, str]:
     files["gold/documents.json"] = dump_json(documents)
     files["gold/questions.json"] = dump_json(questions)
     files["gold/tenancy.json"] = dump_json(tenancy)
+    hard: list[dict] = []
+    for cid in COMPANY_IDS:
+        hard += hard_questions.make_hard_questions(seed, cid, docs_by_company[cid])
+    files["gold/questions_hard.json"] = dump_json(
+        {"counts": hard_questions.counts(hard), "rows": hard}
+    )
     return files
 
 

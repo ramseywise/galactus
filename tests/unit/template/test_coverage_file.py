@@ -382,3 +382,40 @@ def test_corrected_row_status(note, status):
     assert note in found, f"row missing: {note}"
     assert found[note]["status"] == status
     assert str(found[note].get("note_text", "")).strip(), "a corrected row says why"
+
+
+def test_every_status_present():
+    """All four statuses appear in the real file, so none of the four code paths is untested by data."""
+    rows, _ = load(DEFAULT_FILE)
+    assert {r["status"] for r in rows} == {"implemented", "used", "partial", "lacking"}
+
+
+# --- unchecked callers and run fields -------------------------------------------------------
+
+
+def _used_row(by):
+    return used(used_by=by)
+
+
+def test_used_by_under_absent_run_root_is_unchecked_not_a_violation(utree):
+    tree = utree
+    r = _used_row("runs/ml/credit/src/run.py")
+    assert check([r], tree) == []
+    msgs = unchecked_here([r], tree)
+    assert len(msgs) == 1 and has(msgs, NOTE, "used_by")
+    assert "(unchecked here)" in render_table([r], tree)
+
+
+def test_run_field_under_absent_run_root_is_unchecked_not_a_violation(tree):
+    r = row(run="runs/ml/credit")
+    assert check([r], tree) == []
+    msgs = unchecked_here([r], tree)
+    assert len(msgs) == 1 and has(msgs, NOTE, "run")
+
+
+def test_used_by_with_present_run_root_still_runs_r4(utree):
+    tree = utree
+    write(tree, "runs/ml/credit/src/run.py", "nothing relevant\n")
+    r = _used_row("runs/ml/credit/src/run.py")
+    assert has(check([r], tree), "R4", "does not mention")
+    assert unchecked_here([r], tree) == []

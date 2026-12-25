@@ -16,7 +16,7 @@ Row shape (all paths repo-root-relative):
         # `pattern:` (a regex) replaces `symbol:` for an assignment or a re-export
       used_by: template/.../caller.py.jinja   # required for `used`; must mention the symbol
       used_pattern: "regex"                   # a `used` row whose symbol is under 6 characters
-      run: runs/ai/order-voice                # optional, must exist (unchecked if the run is absent)
+      run: runs/ai/order-voice                # optional, must exist (unchecked here if its run root is absent)
       note_text: "what the code does today"   # required for `partial`
       slice: A2                               # required for `lacking`
       absent: [{glob: "template/**/*.py.jinja", pattern: 'interrupt\\('}]   # required for `lacking`
@@ -30,9 +30,9 @@ text matches, not `ast` or rendering, because most evidence files are `.jinja`. 
 symbol or a caller mentioned only in a comment, or inside a Jinja branch that never renders,
 passes.
 
-A `where: run` item whose run root (first three path segments, e.g. `runs/ai/order-voice`) is
-absent from the checkout is not checked; the row is reported as `unchecked here` (see
-`unchecked_here`). Runs that are git-ignored are not in a clone.
+A `where: run` item, a `used_by` or a `run:` whose run root (first three path segments, e.g.
+`runs/ai/order-voice`) is absent from the checkout is not checked; the row is reported as
+`unchecked here` (see `unchecked_here`), once per such field. Runs that are git-ignored are not in a clone.
 """
 
 from __future__ import annotations
@@ -354,14 +354,35 @@ def check(rows: list[Row], root: Path) -> list[str]:
     return out
 
 
+def _unchecked_fields(row: Row, root: Path) -> list[str]:
+    """Which of a row's fields point into a run that is absent here: evidence, used_by, run."""
+    out = []
+    if any(_item_unchecked(i, root) for i in _items(row)):
+        out.append("evidence")
+    for field in ("used_by", "run"):
+        value = row.get(field)
+        if isinstance(value, str) and value and _run_missing(value, root):
+            out.append(field)
+    return out
+
+
 def unchecked_here(rows: list[Row], root: Path) -> list[str]:
-    """Notes with a `where: run` item whose run is absent from this checkout (not checked)."""
+    """Messages for rows with an evidence item, `used_by` or `run` in a run absent from here.
+
+    An evidence item gives the bare note; `used_by` and `run` each give `<note>: <field> ...`.
+    None of these is a violation: the check could not run, and says so.
+    """
     root = Path(root)
-    return [
-        _label(row)
-        for row in rows
-        if isinstance(row, dict) and any(_item_unchecked(i, root) for i in _items(row))
-    ]
+    out: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for field in _unchecked_fields(row, root):
+            if field == "evidence":
+                out.append(_label(row))
+            else:
+                out.append(f"{_label(row)}: `{field}` {row[field]} is under an absent run root")
+    return out
 
 
 # --- printer -------------------------------------------------------------------------------
@@ -388,7 +409,6 @@ def render_table(rows: list[Row], root: Path | None = None) -> str:
     for row in rows:
         parts = _label(row).split("/")
         modules.setdefault("/".join(parts[:2]), []).append(row)
-    unchecked = set(unchecked_here(rows, root)) if root is not None else set()
     lines: list[str] = []
     for module in sorted(modules):
         lines.append(module)
@@ -401,7 +421,7 @@ def render_table(rows: list[Row], root: Path | None = None) -> str:
                 items = _items(row)
                 langs = ",".join(dict.fromkeys(_lang(i["path"]) for i in items))
                 detail = f"{items[0]['path']} [{langs}]" if items else "(no evidence)"
-            tail = "  (unchecked here)" if _label(row) in unchecked else ""
+            tail = "  (unchecked here)" if root is not None and _unchecked_fields(row, root) else ""
             lines.append(f"  {status:<11} {title}  {detail}{tail}")
         lines.append("")
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in STATUSES}

@@ -414,3 +414,484 @@ rows:
   - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: categorical_psi, where: template}
   - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: compute_drift, where: template}
   - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: retrain_recommended, where: template}
+- note: ai-engineering/01-prompt-engineering/08-evaluating-prompts
+  status: partial
+  note_text: "Slice A3 gap, recorded as partial because a config exists: promptfoo.config.yaml.jinja has exactly three `type: contains` asserts (lines 33, 38, 43) against the Python rag_agent /chat endpoint, not the TypeScript agent. It is opt-in (include_promptfoo, Makefile target only) and not in CI. No model-graded assert and no judge-agreement check."
+  evidence:
+  - {path: "template/_scaffold/promptfoo.config.yaml.jinja", pattern: "type: contains", where: template}
+- note: data-engineering/07-architecture-and-governance/02-access-control-pii-gdpr
+  status: partial
+  note_text: "Slice M5 gap, recorded as partial because access control exists: get_current_user_id verifies JWTs (HS256, RS256, ES256) and fails closed with 503. Absent: PII column tagging with an access rule, and any GDPR mechanism (erasure, retention); redact_interaction in the eval pipeline redacts by sensitivity but is not column tagging."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/middleware/auth.py.jinja", symbol: get_current_user_id, where: template}
+- note: generative-ai/02-rag-retrieval/05-chunking-query-parsing-and-reranking
+  status: lacking
+  slice: A1
+  note_text: "No chunker, query parser or reranker anywhere in the scaffold: the corpus pipeline indexes whole articles and the retrievers return their own order."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py.jinja", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
+- note: generative-ai/02-rag-retrieval/03b-metadata-filters-hybrid-search-and-evaluating-a-retriever
+  status: lacking
+  slice: A1
+  note_text: "Retriever eval has hit_rate and mean_reciprocal_rank only: no recall@k, no nDCG, and no fusion step over the BM25 and dense retrievers (the hybrid-search row records the side-by-side retrievers)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
+- note: generative-ai/02-rag-retrieval/07-rag-in-production
+  status: lacking
+  slice: A1
+  note_text: "The retrieval stage records no latency of its own and no cost; production monitoring of the retriever is not scaffolded (spans.py.jinja times agent calls, not the retrieve step)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "(?i)latency|perf_counter|time\\.monotonic|retrieve_ms"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "(?i)latency|perf_counter|time\\.monotonic|retrieve_ms"}
+- note: ai-engineering/07-inference-engineering/08b-serving-encoders-and-vision-models
+  status: lacking
+  slice: A1
+  note_text: "The scaffold loads a sentence-embedding model but serves no reranker or fine-tuned encoder and times neither, so no latency table exists for either (the A1 and D2 latency rows)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
+- note: generative-ai/08-eval/06-evaluating-agents
+  status: lacking
+  slice: A2
+  note_text: "Graders score the answer and retrieval; none compares the tool calls or their order (no trajectory grader). The librarian scan lists this note as partial for the answer-level graders already recorded under graders."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)trajectory|expected_tool|tool_sequence|tool_call_order"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)trajectory|expected_tool|tool_sequence|tool_call_order"}
+- note: generative-ai/08-eval/06b-components-trials-and-cost
+  status: lacking
+  slice: A2
+  note_text: "Each case is run once: no repeated trials, no spread across trials, no cost per trial."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)n_trials|num_trials|repeated_trials|pass_at_k|cost_per_trial|trial_count"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)n_trials|num_trials|repeated_trials|pass_at_k|cost_per_trial|trial_count"}
+- note: ai-engineering/05-graph-engineering/04-durable-execution-and-interrupts
+  status: lacking
+  slice: A4
+  note_text: "A checkpointer exists (checkpointer.py, get_checkpointer) so state persists, but no node pauses for a human: no interrupt() and no resume path in the LangGraph agent."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "\\binterrupt\\(|Command\\(\\s*resume|interrupt_before|interrupt_after"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "\\binterrupt\\(|Command\\(\\s*resume|interrupt_before|interrupt_after"}
+- note: ai-engineering/02-context-engineering/06-memory
+  status: lacking
+  slice: A5
+  note_text: "No long-term memory store, write policy or recall policy; only per-thread checkpoint state and the in-window history compaction recorded under compression."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "BaseStore|InMemoryStore|PostgresStore|class\\s+\\w*Memory(?:Store)?\\b|def\\s+(?:remember|recall)\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "BaseStore|InMemoryStore|PostgresStore|class\\s+\\w*Memory(?:Store)?\\b|def\\s+(?:remember|recall)\\w*"}
+- note: generative-ai/04-agentic-frameworks/03-long-term-memory-with-langgraph
+  status: lacking
+  slice: A5
+  note_text: "No LangGraph Store is passed to compile() and no node reads or writes memory across threads."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "store\\s*=\\s*|\\.aput\\(|\\.asearch\\(|\\.put\\(\\s*\\(?namespace|BaseStore"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "store\\s*=\\s*|\\.aput\\(|\\.asearch\\(|\\.put\\(\\s*\\(?namespace|BaseStore"}
+- note: ai-engineering/09-safety-and-security/04-tool-and-execution-sandboxing
+  status: lacking
+  slice: A6
+  note_text: "Tools run in the agent process with no allow-list, per-call timeout or working-directory jail (the execution-boundaries row records the same gap)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)tool_allowlist|allowed_tools|ALLOWED_TOOLS|asyncio\\.wait_for\\(|RLIMIT_|chroot|os\\.chdir\\("}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)tool_allowlist|allowed_tools|ALLOWED_TOOLS|asyncio\\.wait_for\\(|RLIMIT_|chroot|os\\.chdir\\("}
+- note: ai-engineering/03-harness-engineering/03b-mcp-write-safety-and-async-tools
+  status: lacking
+  slice: A6
+  note_text: "The MCP clients load tools as given: no read-only or write classification, no approval gate before a write tool, no idempotency key."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "(?i)read_only|readonlyhint|requires_approval|approval_required|dry_run|idempotency_key"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "(?i)read_only|readonlyhint|requires_approval|approval_required|dry_run|idempotency_key"}
+- note: generative-ai/06-observability/06-cost-and-latency-dashboards
+  status: lacking
+  slice: A7
+  note_text: "The HTML eval report has no cost, token or latency panel; record_cost has no caller, so no cost reaches any report."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/reports/**/*.py", pattern: "(?i)cost|token|latency"}
+- note: generative-ai/07-agentic-applications/06-application-patterns
+  status: lacking
+  slice: A8
+  note_text: "No explicit application-shape choice in the scaffold: no supervisor-with-handoffs topology and no voice surface behind a copier option."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "(?i)create_supervisor|supervisor|transfer_to_|Command\\(\\s*goto"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "(?i)create_supervisor|supervisor|transfer_to_|Command\\(\\s*goto"}
+- note: ai-engineering/08-multimodal-engineering/04-speech-and-voice-agents
+  status: lacking
+  slice: A8
+  note_text: "No audio in or out: no transcription, no speech synthesis, no streaming audio session in the scaffold (order-voice's VoiceAgent takes text turns only)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)transcrib|speech_to_text|whisper|text_to_speech|audio_stream"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)transcrib|speech_to_text|whisper|text_to_speech|audio_stream"}
+- note: ai-engineering/07-inference-engineering/07-prefill-decode-kv-cache
+  status: lacking
+  slice: A9
+  note_text: "cache_breakpoint marks the prefix but nothing records the cache-hit rate per call, and no time-to-first-token or tokens-per-second is measured."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "cache_read_input_tokens|cache_creation_input_tokens|cache_hit_rate|time_to_first_token|\\bttft\\b"}
+- note: ai-engineering/07-inference-engineering/08-adaptive-inference
+  status: lacking
+  slice: A9
+  note_text: "No model cascade seam: one model per agent, no cheap-first escalation on low confidence or a failed check."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)model_cascade|cascade|cheap_model|fallback_model"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)model_cascade|cascade|cheap_model|fallback_model"}
+- note: ai-engineering/07-inference-engineering/06-serving-at-scale
+  status: lacking
+  slice: A9
+  note_text: "No concurrency limit, backpressure or batch path for offline evals."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
+- note: data-science/01-classical-ml/09-training-and-tuning
+  status: lacking
+  slice: M1
+  note_text: "Models are fit with their default or hand-set parameters; no hyperparameter search inside the out-of-fold loop and no trial budget."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "RandomizedSearchCV|GridSearchCV|HalvingGridSearchCV|BayesSearchCV|\\boptuna\\b"}
+- note: data-science/01-classical-ml/12-reading-the-errors
+  status: lacking
+  slice: M2
+  note_text: "A confusion matrix exists; no error slice table (errors by segment, or worst slices)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/evaluation/**/*.py", pattern: "(?i)error_slice|slice_table|worst_slices|def\\s+\\w*slice\\w*(?:error|table|metric)\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/reporting/**/*.py", pattern: "(?i)error_slice|slice_table|worst_slices|def\\s+\\w*slice\\w*(?:error|table|metric)\\w*"}
+- note: data-science/01-classical-ml/13-automate-review-or-reject
+  status: lacking
+  slice: M2
+  note_text: "One threshold (choose_threshold) gives a flag or not; no second threshold, no review band and no cost per band."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)review_band|automate_threshold|reject_threshold|lower_threshold|two_threshold|upper_threshold"}
+- note: data-engineering/06-ml-platform/03-batch-and-online-serving
+  status: lacking
+  slice: M3
+  note_text: "ScoringService.score is the seam; there is no batch scoring job and no online endpoint (no FastAPI route or router) wrapped around it. A schema check exists in persistence.assert_schema; the plan to route both paths through it is M3."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)score_batch|predict_batch|batch_score|def\\s+\\w*batch\\w*(?:score|predict)\\w*|APIRouter\\(|FastAPI\\("}
+- note: data-engineering/03-transform-and-orchestrate/02-orchestrate
+  status: lacking
+  slice: M4
+  note_text: "No pipeline runner, schedule or orchestrator in the scaffold; steps run by hand from the Makefile and notebooks."
+  absent:
+  - {glob: "template/_scaffold/**/*.py", pattern: "(?i)\\bdagster\\b|\\bairflow\\b|\\bprefect\\b|APScheduler|schedule\\.every|crontab"}
+  - {glob: "template/_scaffold/**/*.py", pattern: "(?i)\\bdagster\\b|\\bairflow\\b|\\bprefect\\b|APScheduler|schedule\\.every|crontab"}
+  - {glob: "template/_scaffold/**/*.py.jinja", pattern: "(?i)\\bdagster\\b|\\bairflow\\b|\\bprefect\\b|APScheduler|schedule\\.every|crontab"}
+- note: data-engineering/03-transform-and-orchestrate/04-idempotency-and-backfills
+  status: lacking
+  slice: M4
+  note_text: "No partitioned idempotent run and no backfill command. The RAG corpus drop-and-rebuild and hash dedupe are not ML-pipeline backfill."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)backfill|partition_key|partition_date|run_partition"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)backfill|partition_key|partition_date|run_partition"}
+- note: data-engineering/05-quality-and-observability/02-monitors-and-lineage
+  status: lacking
+  slice: M4
+  note_text: "Drift monitors exist (see the drift row) but nothing runs them on a schedule, and no lineage record links outputs to inputs."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)lineage|openlineage"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)lineage|openlineage"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)lineage|openlineage"}
+- note: data-engineering/02-ingest-and-modelling/01-ingest
+  status: lacking
+  slice: M5
+  note_text: "ml/ingest holds only the contract check: no file, API or database reader and no incremental connector. The notebooks are the only file readers."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/ingest/**/*.py", pattern: "read_csv|read_parquet|read_sql|requests\\.|httpx\\.|def\\s+(?:load|read|fetch|ingest)_\\w+|cursor"}
+- note: data-engineering/05-quality-and-observability/04-schema-and-data-migrations
+  status: lacking
+  slice: M5
+  note_text: "One initial migration (0001_tenancy.sql.jinja) and no migration runner or expand-only second step."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/**/*.py", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
+  - {glob: "template/_scaffold/supabase/**/*.sql.jinja", pattern: "(?i)schema_migrations|migrations_applied|ADD COLUMN IF NOT EXISTS"}
+- note: data-engineering/04-warehouse-lakehouse-streaming/04-kafka-and-stream-semantics
+  status: lacking
+  slice: E1
+  note_text: "No stream consumer, offset or replay semantics; E1 writes the queue semantics against SQS and adds a Kafka or Kinesis consumer only if a run needs one."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py.jinja", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
+- note: programming/backend-and-system-design/03-caching-and-queues
+  status: lacking
+  slice: E1
+  note_text: "No queue worker: no queue interface, SQS implementation, visibility timeout or dead-letter handling in the scaffold (runs/ai/order-voice serve.* has them, git-ignored)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py.jinja", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
+- note: generative-ai/05-rl/01c-bandit-algorithms
+  status: lacking
+  slice: R1
+  note_text: "The only bandit is a reserved stub: registry._bandit_reserved raises ReservedModelError (registered, not implemented). No Thompson, UCB or epsilon-greedy policy and no off-policy evaluation."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)thompson|linucb|epsilon_greedy|\\bUCB1?\\b|class\\s+\\w*Bandit\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)thompson|linucb|epsilon_greedy|\\bUCB1?\\b|class\\s+\\w*Bandit\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)thompson|linucb|epsilon_greedy|\\bUCB1?\\b|class\\s+\\w*Bandit\\w*"}
+- note: generative-ai/05-rl/01-rl-foundations
+  status: lacking
+  slice: R1
+  note_text: "No off-policy evaluation (inverse propensity, doubly robust) in the ML toolkit."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)off_policy|inverse_propensity|doubly_robust|importance_weight"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)off_policy|inverse_propensity|doubly_robust|importance_weight"}
+- note: generative-ai/05-rl/09-test-time-search-and-training
+  status: lacking
+  slice: R2
+  note_text: "No best-of-n search: one sample per call, no candidate scoring against a validator, no quality-against-cost report by n."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
+- note: generative-ai/05-rl/07-reward-design-and-tool-calling
+  status: lacking
+  slice: R3
+  note_text: "No reward function for tool-calling episodes."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
+- note: generative-ai/05-rl/07b-rl-for-tool-calling-and-dense-signals
+  status: lacking
+  slice: R3
+  note_text: "No episodes, dense or sparse reward shaping, or policy scoring."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
+- note: generative-ai/05-rl/06-data-and-environments
+  status: lacking
+  slice: R3
+  note_text: "No environment abstraction (reset and step over a fake tool backend); the brief lists it under R1 and R3, this row sits with R3 where the environment is built."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
+- note: generative-ai/05-rl/05b-choosing-sft-rl-or-no-training
+  status: lacking
+  slice: R3
+  note_text: "No fine-tuning dependency or SFT or RL decision record in the scaffold."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)\\bpeft\\b|\\btrl\\b|LoraConfig|SFTTrainer"}
+- note: generative-ai/05-rl/03-preference-optimization
+  status: lacking
+  slice: R4
+  note_text: "No preference optimisation code: no DPO loss or trainer."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)\\bdpo\\b|dpo_loss|DPOTrainer|DPOConfig"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)\\bdpo\\b|dpo_loss|DPOTrainer|DPOConfig"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)\\bdpo\\b|dpo_loss|DPOTrainer|DPOConfig"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)\\bdpo\\b|dpo_loss|DPOTrainer|DPOConfig"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)\\bdpo\\b|dpo_loss|DPOTrainer|DPOConfig"}
+- note: generative-ai/05-rl/02-rlhf-pipeline
+  status: lacking
+  slice: R4
+  note_text: "No preference pairs, reward model or SFT-then-preference pipeline."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)reward_model|RewardModel|preference_pairs|class\\s+\\w*PreferencePair\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)reward_model|RewardModel|preference_pairs|class\\s+\\w*PreferencePair\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)reward_model|RewardModel|preference_pairs|class\\s+\\w*PreferencePair\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)reward_model|RewardModel|preference_pairs|class\\s+\\w*PreferencePair\\w*"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)reward_model|RewardModel|preference_pairs|class\\s+\\w*PreferencePair\\w*"}
+- note: generative-ai/05-rl/12-rlhf-failure-modes
+  status: lacking
+  slice: R4
+  note_text: "No KL penalty, reward-hacking check or length-bias check, because no preference training exists."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
+- note: data-science/02-deep-learning/01-neural-networks-fundamentals
+  status: lacking
+  slice: D1
+  note_text: "No neural network in the ML toolkit or the AI scaffold: no torch import."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "import torch|from torch|nn\\.Module|tensorflow|keras"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "import torch|from torch|nn\\.Module|tensorflow|keras"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "import torch|from torch|nn\\.Module|tensorflow|keras"}
+- note: data-science/02-deep-learning/02-optimisation-and-regularisation
+  status: lacking
+  slice: D1
+  note_text: "No training loop with an optimiser, scheduler, dropout or gradient clipping."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "torch\\.optim|lr_scheduler|clip_grad_norm_|nn\\.Dropout"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "torch\\.optim|lr_scheduler|clip_grad_norm_|nn\\.Dropout"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "torch\\.optim|lr_scheduler|clip_grad_norm_|nn\\.Dropout"}
+- note: data-science/02-deep-learning/05-sequence-models
+  status: lacking
+  slice: D2
+  note_text: "No recurrent or sequence network."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
+- note: data-science/02-deep-learning/05b-transformer-encoders
+  status: lacking
+  slice: D2
+  note_text: "No transformer encoder fine-tuned or loaded as a classifier."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "AutoModelForSequenceClassification|BertModel|DistilBert\\w*|AutoModel\\.from_pretrained"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "AutoModelForSequenceClassification|BertModel|DistilBert\\w*|AutoModel\\.from_pretrained"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "AutoModelForSequenceClassification|BertModel|DistilBert\\w*|AutoModel\\.from_pretrained"}
+- note: data-science/02-deep-learning/06-neural-text-models
+  status: lacking
+  slice: D2
+  note_text: "No neural text model (embedding layer, text CNN)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
+- note: data-science/03-nlp/02-text-classification
+  status: lacking
+  slice: D2
+  note_text: "No text classification baseline in the ML toolkit (no TF-IDF vectoriser)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "TfidfVectorizer|CountVectorizer|HashingVectorizer"}
+- note: ai-engineering/07-inference-engineering/08c-quantization-and-low-precision
+  status: lacking
+  slice: D2
+  note_text: "No quantised model or latency table."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)quantiz|bitsandbytes|torch\\.ao\\b|int8"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)quantiz|bitsandbytes|torch\\.ao\\b|int8"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)quantiz|bitsandbytes|torch\\.ao\\b|int8"}
+- note: data-science/02-deep-learning/04-convolutional-networks
+  status: lacking
+  slice: D3
+  note_text: "No convolutional network."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "nn\\.Conv2d|torchvision|keras\\.layers\\.Conv"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.Conv2d|torchvision|keras\\.layers\\.Conv"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.Conv2d|torchvision|keras\\.layers\\.Conv"}
+- note: data-science/02-deep-learning/04b-vision-in-practice
+  status: lacking
+  slice: D3
+  note_text: "No image data loading or vision model."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "ImageFolder|torchvision\\.models|\\bresnet\\d*\\b|PIL\\.Image|from PIL import"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "ImageFolder|torchvision\\.models|\\bresnet\\d*\\b|PIL\\.Image|from PIL import"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "ImageFolder|torchvision\\.models|\\bresnet\\d*\\b|PIL\\.Image|from PIL import"}
+- note: data-engineering/01-storage-and-compute-foundations/03-row-and-column-stores
+  status: lacking
+  slice: N1
+  note_text: "No columnar storage code (partitioned Parquet or similar) in the scaffold; N1 is a run that shows it."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "partition_cols|pq\\.write_to_dataset|ParquetDataset|pyarrow\\.dataset"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "partition_cols|pq\\.write_to_dataset|ParquetDataset|pyarrow\\.dataset"}
+- note: data-engineering/03-transform-and-orchestrate/01-transform
+  status: lacking
+  slice: N1
+  note_text: "No SQL transform layer (model, view or dbt-style incremental) in the scaffold."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)\\bdbt\\b|sqlmesh|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:MATERIALIZED\\s+)?VIEW|INSERT\\s+INTO\\s+\\w+\\s+SELECT"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)\\bdbt\\b|sqlmesh|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:MATERIALIZED\\s+)?VIEW|INSERT\\s+INTO\\s+\\w+\\s+SELECT"}
+  - {glob: "template/_scaffold/supabase/**/*.sql.jinja", pattern: "(?i)\\bdbt\\b|sqlmesh|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:MATERIALIZED\\s+)?VIEW|INSERT\\s+INTO\\s+\\w+\\s+SELECT"}
+- note: data-engineering/03-transform-and-orchestrate/03-dbt-tests-snapshots-incremental
+  status: lacking
+  slice: N1
+  note_text: "No incremental model or snapshot logic."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)incremental_model|snapshot_table|scd2|slowly_changing|merge_into"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)incremental_model|snapshot_table|scd2|slowly_changing|merge_into"}
+- note: data-engineering/04-warehouse-lakehouse-streaming/01-warehouse-and-store
+  status: lacking
+  slice: N1
+  note_text: "No warehouse or lake store target beyond DuckDB and files."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
+- note: data-analytics/03-experimentation-and-causality/03-experimentation-at-scale
+  status: lacking
+  slice: N4
+  note_text: "ab_test.py has fixed-horizon tests and a sample-size function; no sequential check or variance reduction (CUPED)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/stats_testing/**/*.py", pattern: "(?i)sequential|alpha_spending|obrien|msprt|cuped"}
+- note: data-analytics/03-experimentation-and-causality/05-matching-and-weighting
+  status: lacking
+  slice: N4
+  note_text: "No causal adjustment: no propensity score, matching or inverse-probability weighting."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)def\\s+\\w*propensity\\w*|inverse_probability|\\bIPW\\b|CausalModel"}
+- note: data-analytics/03-experimentation-and-causality/04b-potential-outcomes-and-quasi-experiments
+  status: lacking
+  slice: N4
+  note_text: "No quasi-experimental estimator (difference-in-differences, regression discontinuity, synthetic control)."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)diff_in_diff|difference_in_differences|synthetic_control|regression_discontinuity|instrumental_variable"}
+- note: ai-engineering/09-safety-and-security/05-red-teaming-tools
+  status: lacking
+  slice: N5
+  note_text: "No red-team suite or red-team tool in the eval harness."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)garak|pyrit|redteam|red_team"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)garak|pyrit|redteam|red_team"}
+  - {glob: "template/_scaffold/promptfoo.config.yaml.jinja", pattern: "(?i)garak|pyrit|redteam|red_team"}
+- note: ai-engineering/01-prompt-engineering/10-adversarial-prompting
+  status: lacking
+  slice: N5
+  note_text: "No adversarial case set (injection through tool results, jailbreak prompts) in the eval harness."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)jailbreak|injection_case|adversarial_case|attack_prompt"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)jailbreak|injection_case|adversarial_case|attack_prompt"}
+  - {glob: "template/_scaffold/promptfoo.config.yaml.jinja", pattern: "(?i)jailbreak|injection_case|adversarial_case|attack_prompt"}
+- note: ai-engineering/09-safety-and-security/01-threat-model
+  status: lacking
+  slice: N5
+  note_text: "No threat-model artifact in the scaffold or its docs; this repo has one for its own pipeline (tests/docs/test_pipeline_threat_model.py) but the template does not."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)threat.model|\\bSTRIDE\\b"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)threat.model|\\bSTRIDE\\b"}
+  - {glob: "template/**/*.md.jinja", pattern: "(?i)threat.model|\\bSTRIDE\\b"}
+- note: ai-engineering/09-safety-and-security/07-compliance-and-regulation
+  status: lacking
+  slice: N5
+  note_text: "Redaction exists as a data-protection control; no regulatory mapping (EU AI Act, GDPR record, retention) in code or scaffold docs."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "EU AI Act|\\bHIPAA\\b|\\bSOC ?2\\b|Article\\s+\\d+\\s+GDPR"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "EU AI Act|\\bHIPAA\\b|\\bSOC ?2\\b|Article\\s+\\d+\\s+GDPR"}
+  - {glob: "template/**/*.md.jinja", pattern: "EU AI Act|\\bHIPAA\\b|\\bSOC ?2\\b|Article\\s+\\d+\\s+GDPR"}
+- note: generative-ai/07-agentic-applications/01-internet-search-agent
+  status: lacking
+  slice: X1
+  note_text: "integrations/web_research.py (lines 26-33) delegates to gpt-researcher in one call: no StateGraph, no search-read-answer loop, no caller."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/integrations/web_research.py", pattern: "StateGraph"}
+- note: generative-ai/07-agentic-applications/02-deep-research-bot
+  status: lacking
+  slice: X1
+  note_text: "No plan, search, read, cite pipeline with a budget and a claim-to-source verifier."
+  absent:
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)def\\s+\\w*(?:verify|check)_claims?\\w*|claims?_have_sources|citation_verifier"}
+  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)def\\s+\\w*(?:verify|check)_claims?\\w*|claims?_have_sources|citation_verifier"}

@@ -1426,7 +1426,8 @@ _tasks:
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/graders/citation.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/metrics/retrieval.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/nodes/retrieve.py '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_retrieve.py' }}
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_retrieve.py '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_retrieval_metrics.py' }}
   # terraform/ is an AWS-only IaC skeleton (ECS Fargate + ALB, provider "aws") —
   # sending it to a GCP project would ship the wrong cloud's IaC, which is worse
   # than shipping none. containers/ still ships regardless (Dockerfiles/compose
@@ -1565,7 +1566,8 @@ _tasks:
   - >-
     {{ 'true' if include_core_etl or (not scaffold_full_project) else 'rm -rf '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core' }}
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval' }}
   # llm/ and the agentic lifecycle docs render straight to the destination, not
   # under _scaffold/, so they are gated in _exclude at the top of this file.
   # The per-stage ML notebooks (00–06, plus their _sample_data helper) are the ML

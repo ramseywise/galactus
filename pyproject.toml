@@ -165,6 +165,7 @@ testpaths = [
     "tools/template/tests",
     "tests/docs",
     "runs/ai/document-assistant/tests",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/retrieval",
 ]
 asyncio_mode = "auto"
 markers = [

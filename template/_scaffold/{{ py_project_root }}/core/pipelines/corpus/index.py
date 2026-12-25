@@ -7,15 +7,21 @@ from pathlib import Path
 import duckdb
 
 from core.pipelines.corpus.models import SearchResult
+from core.retrieval.chunk import chunk_rows
 
 log = logging.getLogger(__name__)
 
 
-def build_index(jsonl_path: Path, db_path: str) -> None:
+def build_index(jsonl_path: Path, db_path: str, *, chunk_size: int = 0, overlap: int = 0) -> None:
     """Build a DuckDB full-text-search index from a preprocessed JSONL corpus.
 
-    ``db_path`` may be a filesystem path or ``:memory:``.
+    ``db_path`` may be a filesystem path or ``:memory:``. With ``chunk_size > 0`` each article
+    is split by ``core.retrieval.chunk.chunk_rows`` and every chunk is indexed under the id
+    ``<article id>#<n>``; ``0`` indexes whole articles. A negative ``chunk_size``, or an
+    ``overlap`` that is negative or not smaller than ``chunk_size``, raises ``ValueError``.
     """
+    if chunk_size < 0:
+        raise ValueError(f"chunk_size must not be negative, got {chunk_size}")
     rows = []
     skipped = 0
     for lineno, line in enumerate(jsonl_path.read_text(encoding="utf-8").splitlines(), start=1):
@@ -30,6 +36,9 @@ def build_index(jsonl_path: Path, db_path: str) -> None:
         log.warning(
             "skipped %d malformed line(s) while building index from %s", skipped, jsonl_path
         )
+
+    if chunk_size > 0:
+        rows = chunk_rows(rows, chunk_size, overlap)
 
     with duckdb.connect(db_path) as con:
         con.execute("INSTALL fts")
