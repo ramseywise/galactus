@@ -27,6 +27,7 @@ from document_assistant.config import (
     LiveBudgetExceeded,
     LiveCallsNotApproved,
     PriceUnreadable,
+    ReplyUnusable,
     ScriptExhausted,
     UsageUnreadable,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "LiveCallsNotApproved",
     "PriceUnreadable",
     "RealGateway",
+    "ReplyUnusable",
     "ScriptExhausted",
     "UsageUnreadable",
 ]
@@ -185,6 +187,9 @@ class RealGateway:
             self._spent += worst
             raise UsageUnreadable("usage figures missing or invalid; charged at worst case")
         self._spent += used_in * price_in + used_out * price_out
+        # Charged first: a refused reply was still billed.
+        if getattr(reply, "stop_reason", None) == "max_tokens":
+            raise ReplyUnusable("reply was cut off at max_output_tokens; charged, not returned")
         return self._to_response(reply, used_in + used_out)
 
     @staticmethod
@@ -195,7 +200,10 @@ class RealGateway:
             kind = getattr(block, "type", None)
             if kind == "text":
                 text_parts.append(getattr(block, "text", ""))
-            elif kind == "tool_use" and tool_call is None:
+            elif kind == "tool_use":
+                if tool_call is not None:
+                    # One tool call per reply is all `GatewayResponse` can carry.
+                    raise ReplyUnusable("reply asked for more than one tool; none was run")
                 tool_call = ToolCall(
                     name=getattr(block, "name", ""),
                     arguments=dict(getattr(block, "input", None) or {}),

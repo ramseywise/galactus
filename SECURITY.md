@@ -21,6 +21,7 @@ reports that matter most are:
 - **Review agents or the review engine** (`review/`) treating text from the reviewed code as
   instructions.
 - **A secret or private data in a tracked file.**
+- **The build pipeline's trust boundaries**: see [docs/pipeline-threat-model.md](docs/pipeline-threat-model.md) for which are enforced by a test.
 
 The systems under `runs/` are case studies, not maintained products. Report a problem in one
 as an ordinary issue unless it exposes a secret.

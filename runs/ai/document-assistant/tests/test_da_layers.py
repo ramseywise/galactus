@@ -113,6 +113,7 @@ def test_scan_rejects_negative_fixture(fixture: str) -> None:
 
 
 def test_scan_passes_gateway_importing_tracing() -> None:
+    assert list((FIXTURES / "ok_gateway_imports_tracing" / PACKAGE).glob("*.py"))
     assert scan(FIXTURES / "ok_gateway_imports_tracing") == []
 
 
@@ -123,4 +124,7 @@ def test_scan_fails_a_module_missing_from_the_order_list() -> None:
 
 
 def test_scan_passes_on_the_real_src() -> None:
+    # An empty or missing directory would also scan clean, so prove files were there to read.
+    found = {p.name for p in (REAL_SRC / PACKAGE).glob("*.py")}
+    assert {"config.py", "records.py", "tracing.py", "gateway.py"} <= found
     assert scan(REAL_SRC) == []

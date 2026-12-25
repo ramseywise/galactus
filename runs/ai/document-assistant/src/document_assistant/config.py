@@ -10,10 +10,6 @@ The prices below are placeholders for the spend estimate only. They must be set 
 provider's current price list before the first live call (Open C in the parent plan).
 """
 
-# ruff: noqa: N818
-# The exception names are fixed by the plan and read as states (`LiveCallsNotApproved`), not
-# as faults, so the `Error` suffix N818 asks for is deliberately not used.
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -22,27 +18,34 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 
-class BudgetUnreadable(Exception):
+class BudgetUnreadable(Exception):  # noqa: N818 — name fixed by the plan
     """A cap or limit the spend check needs is missing, non-numeric, non-finite or invalid."""
 
 
-class LiveCallsNotApproved(Exception):
+class LiveCallsNotApproved(Exception):  # noqa: N818 — name fixed by the plan
     """The live cap is 0: no live call has been approved."""
 
 
-class LiveBudgetExceeded(Exception):
+class LiveBudgetExceeded(Exception):  # noqa: N818 — name fixed by the plan
     """The worst-case estimate for this call would take spend over the live cap."""
 
 
-class PriceUnreadable(Exception):
+class PriceUnreadable(Exception):  # noqa: N818 — name fixed by the plan
     """A per-token price is missing or not a finite number greater than 0."""
 
 
-class UsageUnreadable(Exception):
+class UsageUnreadable(Exception):  # noqa: N818 — name fixed by the plan
     """The SDK usage figures are missing or invalid; the call was charged at worst case."""
 
 
-class ScriptExhausted(Exception):
+class ReplyUnusable(Exception):  # noqa: N818 — reads as the state, like the names above
+    """The reply was cut off at the output limit or asked for more than one tool.
+
+    The call was made and charged; the reply is refused, never passed on in part.
+    """
+
+
+class ScriptExhausted(Exception):  # noqa: N818 — name fixed by the plan
     """A fake gateway was asked for more replies than it was scripted with."""
 
 

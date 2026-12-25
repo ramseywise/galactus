@@ -163,6 +163,7 @@ testpaths = [
     "tests/unit/template",
     "tools/template/tests",
     "tests/docs",
+    "runs/ai/document-assistant/tests",
 ]
 asyncio_mode = "auto"
 markers = [
@@ -175,4 +176,4 @@ addopts = "-m 'not slow'"
 # script directory imported as `evals.run` by the case study's `tests/test_evals.py`.
 # `runs/ai/knowledge-graph/src` holds one package, `kg`, so it adds no bare module names.
 pythonpath = [".", "template/_scaffold/{{ py_project_root }}", "src", "tools/template", "runs/ai/marketing-comms/src", "runs/ai/marketing-comms",
-              "runs/ai/knowledge-graph/src", "runs/ai/order-voice/src"]
+              "runs/ai/knowledge-graph/src", "runs/ai/order-voice/src", "runs/ai/document-assistant/src"]

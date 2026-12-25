@@ -15,6 +15,7 @@ from document_assistant.gateway import (
     LiveCallsNotApproved,
     PriceUnreadable,
     RealGateway,
+    ReplyUnusable,
     ScriptExhausted,
     UsageUnreadable,
 )
@@ -262,3 +263,62 @@ def test_fake_gateway_with_an_exhausted_script_raises_script_exhausted() -> None
     with pytest.raises(ScriptExhausted):
         fake.complete(MESSAGES)
     assert len(fake.calls) == 2
+
+
+def test_a_cap_below_one_worst_case_refuses_the_first_call_and_builds_no_client() -> None:
+    gateway = RealGateway(make_config(live_cap_usd=WORST / 2), client_factory=failing_factory)
+    with pytest.raises(LiveBudgetExceeded):
+        gateway.complete(MESSAGES)
+    assert gateway.spent == 0.0
+
+
+def test_system_tools_and_model_reach_the_sdk_call() -> None:
+    factory = StubFactory([reply()])
+    config = make_config()
+    tools = [{"name": "lookup", "input_schema": {"type": "object"}}]
+    RealGateway(config, client_factory=factory).complete(MESSAGES, system="be brief", tools=tools)
+    sent = factory.client.requests[0]
+    assert sent["system"] == "be brief"
+    assert sent["tools"] == tools
+    assert sent["model"] == config.model
+    assert sent["messages"] == MESSAGES
+
+
+def test_no_system_and_no_tools_are_left_out_of_the_sdk_call() -> None:
+    factory = StubFactory([reply()])
+    RealGateway(make_config(), client_factory=factory).complete(MESSAGES)
+    assert "system" not in factory.client.requests[0]
+    assert "tools" not in factory.client.requests[0]
+
+
+def tool_block(name: str = "lookup") -> SimpleNamespace:
+    return SimpleNamespace(type="tool_use", name=name, input={"q": "x"})
+
+
+def test_a_tool_use_block_is_parsed_into_the_tool_call() -> None:
+    good = reply()
+    good.content.append(tool_block())
+    factory = StubFactory([good])
+    out = RealGateway(make_config(), client_factory=factory).complete(MESSAGES)
+    assert out.tool_call is not None
+    assert out.tool_call.name == "lookup"
+    assert out.tool_call.arguments == {"q": "x"}
+    assert out.text == "hello"
+
+
+def test_a_reply_cut_off_at_the_output_limit_is_refused_and_still_charged() -> None:
+    cut = reply()
+    cut.stop_reason = "max_tokens"
+    gateway = RealGateway(make_config(), client_factory=StubFactory([cut]))
+    with pytest.raises(ReplyUnusable):
+        gateway.complete(MESSAGES)
+    assert gateway.spent == pytest.approx(10 * PRICE_IN + 5 * PRICE_OUT)
+
+
+def test_a_reply_asking_for_two_tools_is_refused_and_still_charged() -> None:
+    two = reply()
+    two.content.extend([tool_block("a"), tool_block("b")])
+    gateway = RealGateway(make_config(), client_factory=StubFactory([two]))
+    with pytest.raises(ReplyUnusable):
+        gateway.complete(MESSAGES)
+    assert gateway.spent == pytest.approx(10 * PRICE_IN + 5 * PRICE_OUT)
