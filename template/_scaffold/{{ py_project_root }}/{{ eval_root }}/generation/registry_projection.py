@@ -37,7 +37,9 @@ def to_run_record_metrics(
     """
     projected: dict[str, float | NotApplicable] = {}
     for key, value in metrics.items():
-        if key in NON_FLOAT_KEYS:
+        if key == "total_llm_calls" and value is None:
+            projected[key] = NotApplicable("calls not attributed (concurrent run)")
+        elif key in NON_FLOAT_KEYS:
             projected[key] = float(value)
         elif value is None:
             projected[key] = NotApplicable("no case converged")

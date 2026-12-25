@@ -1047,7 +1047,7 @@ def test_case75_prompt_pin() -> None:
     )
     assert '{"refs": [' in FIELDS_SYSTEM and "Write no prose" in FIELDS_SYSTEM
     assert "placeholder" not in FIELDS_SYSTEM.casefold()
-    assert PROMPT_VERSION == "clause-1+fields-1"
+    assert PROMPT_VERSION == "clause-1+fields-1+computation-1"
 
 
 def test_case76_tool_messages_carry_ids_and_codes_only(

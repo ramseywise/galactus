@@ -239,3 +239,27 @@ def test_collect_batch_passes_batch_id() -> None:
     collect_batch(_client(batches), "batch_42")
     assert batches.retrieved == ["batch_42"]
     assert batches.resulted == ["batch_42"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_secondary_failures_are_noted_not_lost() -> None:
+    barrier = asyncio.Barrier(2)
+
+    async def produce(_case: _Case, _contract: Any, _provider: Any) -> ProducerOutcome:
+        await barrier.wait()  # both slots leave together, so both graders run
+        return _outcome()
+
+    def validate(_output: Any, _contract: Any) -> bool:
+        raise ValueError("grader bug")
+
+    with pytest.raises(ValueError, match="grader bug") as info:
+        await run_all(
+            _cases(2),
+            contract_for=lambda _c: None,
+            produce=produce,
+            validate=validate,
+            is_grounded=lambda _o, _t: True,
+            max_concurrency=2,
+        )
+    notes = getattr(info.value, "__notes__", [])
+    assert any("also failed: ValueError: grader bug" in note for note in notes)

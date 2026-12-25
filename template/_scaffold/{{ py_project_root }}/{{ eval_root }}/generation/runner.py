@@ -163,5 +163,8 @@ async def run_all(
                 group.create_task(_slot(index, case))
     except ExceptionGroup as group_error:
         # Re-raise the original so callers see the same exception type as sequentially.
-        raise group_error.exceptions[0] from None
+        first, *rest = group_error.exceptions
+        for other in rest:
+            first.add_note(f"also failed: {type(other).__name__}: {other}")
+        raise first from None
     return [result for result in results if result is not None]

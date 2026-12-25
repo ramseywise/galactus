@@ -92,3 +92,14 @@ class TestComputeMetrics:
         metrics = compute_metrics(results)
         assert metrics["errors"] == 1
         assert metrics["total_llm_calls"] == 5
+
+    def test_total_llm_calls_is_none_when_any_case_unattributed(self) -> None:
+        results = [
+            _result(case_id="a", llm_calls=None),
+            _result(case_id="b", llm_calls=2),
+        ]
+        assert compute_metrics(results)["total_llm_calls"] is None
+
+    def test_total_llm_calls_is_none_for_a_fully_concurrent_run(self) -> None:
+        results = [_result(case_id="a", llm_calls=None), _result(case_id="b", llm_calls=None)]
+        assert compute_metrics(results)["total_llm_calls"] is None

@@ -18,8 +18,11 @@ class Settings(BaseSettings):
     # slowest and most failure-prone hop in the graph, and the plain-HTTP
     # connectors under integrations/ already pin their own timeouts.
     # The SDK retries 408/409/429/5xx and connection errors with exponential
-    # backoff; do NOT wrap the client in another retry loop. Worst-case
-    # wall-clock is llm_timeout_seconds * (llm_max_retries + 1) — 90s here.
+    # backoff; do NOT wrap the client in another retry loop. The bound
+    # llm_timeout_seconds * (llm_max_retries + 1) (90s here) holds for the
+    # non-streamed sync path only. The streamed agenerate path has a per-chunk
+    # read timeout and no overall wall-clock deadline, and a cascade escalation
+    # adds one more call on top.
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 2
     # 1024 truncates real answers, and a truncated response is wasted spend

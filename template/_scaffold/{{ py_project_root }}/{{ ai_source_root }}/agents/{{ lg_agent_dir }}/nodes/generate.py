@@ -127,6 +127,37 @@ async def _escalate(
     return strong_text
 
 
+async def _final_answer(
+    response: Any,
+    text: str,
+    stall_error: StallDetectedError | None,
+    stall_answer: str | None,
+    system_prompt: list[dict],
+    messages: list[dict[str, Any]],
+    anthropic_tools: list[dict],
+) -> dict[str, Any]:
+    """Settle a non-tool turn: guard-scrub, then escalate at most once, else the cheap answer."""
+    # Guard layer 3 -- scrub before the answer leaves the graph. .text is the safe
+    # value either way. Only ``blocked`` counts as a failed check for the cascade:
+    # a scrub (reasons without blocked) is delivered as is.
+    verdict = check_output(text)
+    reason = escalation_reason(
+        text=text,
+        stop_reason=response.stop_reason,
+        guard_clean=not verdict.blocked,
+        stalled=stall_error is not None,
+    )
+    strong = strong_model()
+    if reason is not None and strong is not None:
+        strong_text = await _escalate(
+            reason, strong, system_prompt, messages, anthropic_tools, verdict.reasons
+        )
+        if strong_text is not None:
+            return {"answer": check_output(strong_text).text}
+    # Cascade off, no trigger, or escalation failed: the cheap answer stands.
+    return {"answer": stall_answer if stall_answer is not None else verdict.text}
+
+
 def _to_anthropic_tool(tool: BaseTool) -> dict:
     # langchain-mcp-adapters sets args_schema to the tool's raw JSON schema dict
     # (MCP tools are JSON-schema-native) rather than a pydantic model — pass it
@@ -188,26 +219,9 @@ async def generate_node(state: State) -> dict:
             if stall_answer is not None:
                 return {"answer": stall_answer}
         else:
-            # Guard layer 3 -- scrub before the answer leaves the graph. .text is
-            # the safe value either way. Only ``blocked`` counts as a failed check
-            # for the cascade: a scrub (reasons without blocked) is delivered as is.
-            verdict = check_output(text)
-            reason = escalation_reason(
-                text=text,
-                stop_reason=response.stop_reason,
-                guard_clean=not verdict.blocked,
-                stalled=stall_error is not None,
+            return await _final_answer(
+                response, text, stall_error, stall_answer, system_prompt, messages, anthropic_tools
             )
-            strong = strong_model()
-            if reason is not None and strong is not None:
-                # At most once per generate_node call: this branch returns.
-                strong_text = await _escalate(
-                    reason, strong, system_prompt, messages, anthropic_tools, verdict.reasons
-                )
-                if strong_text is not None:
-                    return {"answer": check_output(strong_text).text}
-            # Cascade off, no trigger, or escalation failed: the cheap answer stands.
-            return {"answer": stall_answer if stall_answer is not None else verdict.text}
 
         messages.append({"role": "assistant", "content": response.content})
         tool_results = []

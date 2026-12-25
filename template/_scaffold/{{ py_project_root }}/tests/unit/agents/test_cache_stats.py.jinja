@@ -33,3 +33,39 @@ def test_none_cache_fields_read_as_zero() -> None:
 def test_zero_denominator_returns_zero_rate() -> None:
     stats = cache_stats(SimpleNamespace(input_tokens=0))
     assert stats.hit_rate == 0.0
+
+
+class _FakeSpan:
+    def __init__(self) -> None:
+        self.attributes: dict[str, object] = {}
+
+    def set_attribute(self, key: str, value: object) -> None:
+        self.attributes[key] = value
+
+
+def test_record_latency_split_sets_both_attributes() -> None:
+    from observability.spans import record_latency_split
+
+    span = _FakeSpan()
+    record_latency_split(span, 120, 55.5)
+    assert span.attributes == {
+        "gen_ai.response.time_to_first_token_ms": 120,
+        "gen_ai.response.output_tokens_per_second": 55.5,
+    }
+
+
+def test_record_latency_split_skips_none_values() -> None:
+    from observability.spans import record_latency_split
+
+    span = _FakeSpan()
+    record_latency_split(span, None, 10.0)
+    assert span.attributes == {"gen_ai.response.output_tokens_per_second": 10.0}
+    other = _FakeSpan()
+    record_latency_split(other, None, None)
+    assert other.attributes == {}
+
+
+def test_record_latency_split_tolerates_no_span() -> None:
+    from observability.spans import record_latency_split
+
+    record_latency_split(None, 1, 2.0)
