@@ -31,17 +31,48 @@ from document_assistant.gateway import Gateway
 from document_assistant.query.input_checks import (
     MAX_QUESTION_CHARS,
     CapsUnreadable,
+    DocTypeRefused,
     EntityUnresolved,
+    SupplierRefused,
+    detect_doc_type,
+    detect_shape,
+    find_periods,
+    has_fields_trigger,
     read_caps,
     resolve,
+    resolve_supplier,
 )
-from document_assistant.query.output_checks import check_output, parse_reply
-from document_assistant.query.state import QueryResult, QueryState, Source
-from document_assistant.stores import ScopedStores, ScopeUnreadable, StoreUnreadable, tokenise
-from document_assistant.tools import TOOL_SCHEMA_VERSION, TOOL_SCHEMAS, run_tool
+from document_assistant.query.output_checks import (
+    Answer,
+    check_fields_output,
+    check_output,
+    fetched_rows,
+    parse_fields_reply,
+    parse_reply,
+    render_fields_answer,
+)
+from document_assistant.query.state import FieldSource, QueryResult, QueryState, Source
+from document_assistant.stores import (
+    MAX_FIELD_DOCS,
+    ScopedStores,
+    ScopeUnreadable,
+    StoreUnreadable,
+    tokenise,
+)
+from document_assistant.tools import (
+    DETAIL_DOC_TYPE,
+    DETAIL_REPEAT,
+    FIND_DOCUMENTS_SCHEMA,
+    GET_FIELDS_SCHEMA,
+    SEARCH_TEXT_SCHEMA,
+    TOOL_SCHEMA_VERSION,
+    ToolResult,
+    run_tool,
+)
 
 __all__ = [
     "DEFAULT_RECURSION_LIMIT",
+    "FIELDS_SYSTEM",
     "INDEX_VERSION",
     "MAX_REGENERATIONS",
     "NODE_NAMES",
@@ -66,7 +97,7 @@ NODE_NAMES: tuple[str, ...] = (
 )
 DEFAULT_RECURSION_LIMIT: int = 40
 MAX_REGENERATIONS: int = 1
-PROMPT_VERSION: str = "clause-1"
+PROMPT_VERSION: str = "clause-1+fields-1"
 INDEX_VERSION: str = "hashed-1024-v1"
 
 SYSTEM_PROMPT: str = (
@@ -75,6 +106,21 @@ SYSTEM_PROMPT: str = (
     '{"answer": "<your answer>", "quote": "<one stored clause, copied verbatim>"}. '
     "The quote must be the exact text of one clause the tool returned. Say nothing else."
 )
+
+FIELDS_SYSTEM: str = (
+    "You answer questions about one company's stored invoices or receipts, using only the "
+    "tools you are given.\n"
+    "Call find_documents first. Then call get_fields for the documents listed under "
+    '"to mention" in its result, asking for the name field (supplier or merchant), '
+    "total_minor and currency.\n"
+    'Reply with JSON only: {"refs": [<document ids>]}.\n'
+    'Write no prose and no other key. List each document id under "to mention" exactly '
+    "once, exactly as the tool returned it. Code writes the whole answer from stored values.\n"
+    'If you cannot answer from the tool results, reply with {"refs": []}.'
+)
+_NAME_FIELD = {"invoice": "supplier", "receipt": "merchant"}
+_CLAUSE_TOOLS = (SEARCH_TEXT_SCHEMA,)
+_FIELDS_TOOLS = (FIND_DOCUMENTS_SCHEMA, GET_FIELDS_SCHEMA)
 
 _GATEWAY_REFUSALS = (
     LiveCallsNotApproved,
@@ -96,7 +142,7 @@ def _stop(kind: str, reason: str, detail: str = "") -> dict[str, Any]:
 
 def release_answer(state: QueryState) -> dict[str, Any]:
     """Mark the run answered; refuse a state that has no source."""
-    if not state.source:
+    if not (state.fields_source if state.shape == "fields" else state.source):
         raise UnsourcedAnswer("an answer reached release with no source")
     return {"outcome": "answered"}
 
@@ -117,6 +163,41 @@ def _tool_message(result: Any) -> str:
     return f"{result.tool} results:\n" + "\n".join(lines)
 
 
+def _ids_text(ids: list[str]) -> str:
+    ordered = sorted(ids)
+    shown = ", ".join(ordered[:20])
+    return shown if len(ordered) <= 20 else f"{shown}, and {len(ordered) - 20} more"
+
+
+def _fields_message(
+    result: ToolResult, call_args: Any, doc_type: str | None, mention: list[str]
+) -> str:
+    """Ids and short codes only: nothing stored (no name, no figure) reaches the model."""
+    if result.status != "ok":
+        if result.detail == DETAIL_DOC_TYPE:
+            code = "doc_type"
+        elif result.detail == DETAIL_REPEAT:
+            code = "repeat"
+        else:
+            code = "args"
+        return f"{result.tool} error: {code}"
+    if result.tool == "find_documents":
+        return "to mention: " + ", ".join(mention)
+    name_field = _NAME_FIELD.get(doc_type or "", "supplier")
+    by = {(r.doc_id, r.name): r for r in result.fields}
+    ids = call_args.get("doc_ids", []) if isinstance(call_args, dict) else []
+
+    def flag(doc_id: str, name: str) -> str:
+        row = by.get((doc_id, name))
+        return "ok" if row is not None and not row.low_confidence and row.value else "low"
+
+    return "\n".join(
+        f"{d} name:{flag(d, name_field)} total:{flag(d, 'total_minor')} "
+        f"currency:{flag(d, 'currency')}"
+        for d in ids
+    )
+
+
 def build_graph(
     config: Config,
     gateway: Gateway,
@@ -124,13 +205,16 @@ def build_graph(
     clock: Callable[[], float] = time.monotonic,
 ) -> Any:
     """The compiled graph over one store handle (one company) and one gateway."""
-    versions = tracing.TraceVersions(
-        model=config.model,
-        prompt=PROMPT_VERSION,
-        extractor="none",
-        index=INDEX_VERSION,
-        tool_schema=TOOL_SCHEMA_VERSION,
-    )
+    versions = {
+        shape: tracing.TraceVersions(
+            model=config.model,
+            prompt=PROMPT_VERSION,
+            extractor=extractor,
+            index=INDEX_VERSION,
+            tool_schema=TOOL_SCHEMA_VERSION,
+        )
+        for shape, extractor in (("clause", "none"), ("fields", "rules-1"))
+    }
 
     def check_input(state: QueryState) -> dict[str, Any]:
         started = clock()
@@ -143,12 +227,31 @@ def build_graph(
         return {"started": started}
 
     def understand_question(state: QueryState) -> dict[str, Any]:
-        return {
+        shape = state.shape or detect_shape(state.question)
+        update: dict[str, Any] = {
             "question_tokens": tokenise(state.question),
             "messages": [{"role": "user", "content": state.question}],
+            "shape": shape,
         }
+        periods = find_periods(state.question)
+        if shape == "clause":
+            # Defence in depth: a clause-shaped question that carries a period or a fields
+            # trigger releases no clause answer.
+            if periods or has_fields_trigger(state.question):
+                return {**update, **_stop("abstained", "unresolved_period", "fields trigger")}
+            return update
+        if len(periods) != 1:
+            kind = "none" if not periods else "ambiguous"
+            return {**update, **_stop("abstained", "unresolved_period", kind)}
+        try:
+            doc_type = detect_doc_type(state.question)
+        except DocTypeRefused as refused:
+            return {**update, **_stop("abstained", refused.reason, refused.detail)}
+        return {**update, "period": periods[0], "doc_type": doc_type}
 
     def resolve_entities(state: QueryState) -> dict[str, Any]:
+        if state.shape == "fields" or state.stop_kind:
+            return {}  # a stop from understand_question passes through to abstain
         if stores.count_chunks() == 0:
             return _stop("abstained", "no_documents")
         try:
@@ -162,8 +265,12 @@ def build_graph(
         if clock() - (state.started or 0.0) > caps.seconds:
             return _stop("abstained", "cap_time")
         messages = list(state.messages)
-        system = SYSTEM_PROMPT
-        tools = list(TOOL_SCHEMAS)
+        if state.shape == "fields":
+            system = FIELDS_SYSTEM
+            tools = [] if state.regenerations > 0 else list(_FIELDS_TOOLS)
+        else:
+            system = SYSTEM_PROMPT
+            tools = list(_CLAUSE_TOOLS)
         complete = gateway.complete
         try:
             response = complete(messages, system=system, tools=tools)
@@ -196,12 +303,38 @@ def build_graph(
             return _stop("abstained", "cap_calls")
         call = state.pending_tool
         assert call is not None  # the router sends here only with a pending call
-        result = run_tool(call.name, call.arguments, stores, counterparty=state.entity)  # type: ignore[arg-type]
+        fields = state.shape == "fields"
+        offered = ("find_documents", "get_fields") if fields else ("search_text",)
+        if call.name not in offered:
+            result = ToolResult(
+                tool=call.name, status="error", detail=f"tool not offered: {call.name}"
+            )
+        elif call.name == "find_documents" and state.find_done:
+            result = ToolResult(tool=call.name, status="error", detail=DETAIL_REPEAT)
+        else:
+            try:
+                result = run_tool(
+                    call.name,
+                    call.arguments,
+                    stores,
+                    counterparty=state.entity,  # type: ignore[arg-type]
+                    period=state.period,
+                    doc_type=state.doc_type,
+                )
+            except ValueError as error:
+                result = ToolResult(tool=call.name, status="error", detail=str(error))
         delta: dict[str, Any] = {
             "tool_calls": state.tool_calls + 1,
             "pending_tool": None,
             "results": [result],
-            "messages": [{"role": "user", "content": _tool_message(result)}],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": _fields_message(result, call.arguments, state.doc_type, [])
+                    if fields
+                    else _tool_message(result),
+                }
+            ],
         }
         if result.status == "error":
             # A failed search the model recovers from must still show in the trace.
@@ -209,12 +342,108 @@ def build_graph(
                 "tool.error", node="run_tools", tool=call.name, detail=result.detail
             )
             delta["stop_detail"] = result.detail
+        if fields and call.name == "find_documents" and result.status == "ok":
+            delta["find_done"] = True
+            delta.update(_after_find(state, result, delta))
         return delta
+
+    def _after_find(state: QueryState, result: ToolResult, delta: dict[str, Any]) -> dict[str, Any]:
+        assert state.period is not None and state.doc_type is not None
+        ids = [ref.doc_id for ref in result.documents]
+        if result.unplaced:
+            return _stop(
+                "abstained",
+                "unplaced_documents",
+                "documents with no confident date, which could belong to any quarter: "
+                + _ids_text(result.unplaced),
+            )
+        if not ids:
+            return _stop("abstained", "no_documents_in_period", state.period.label)
+        if len(ids) > MAX_FIELD_DOCS:
+            return _stop(
+                "abstained",
+                "too_many_documents",
+                f"{len(ids)} documents in {state.period.label}; the limit is {MAX_FIELD_DOCS}",
+            )
+        name_field = _NAME_FIELD[state.doc_type]
+        try:
+            rows = stores.get_fields(ids, [name_field])
+        except ValueError:
+            return {**_stop("abstained", "unresolved_entity", "name read failed"),
+                    "tool_calls": delta["tool_calls"] + 1}  # fmt: skip
+        names: dict[str, str | None] = dict.fromkeys(ids)
+        for row in rows:
+            if not row.low_confidence and row.value:
+                names[row.doc_id] = row.value
+        counted = {"tool_calls": delta["tool_calls"] + 1}
+        try:
+            resolution = resolve_supplier(state.question, names, name_field)
+        except SupplierRefused as refused:
+            return {**counted, **_stop("abstained", refused.reason, refused.detail)}
+        expected = sorted(resolution.expected_ids)
+        return {
+            **counted,
+            "expected_ids": expected,
+            "entity": resolution.supplier,
+            "messages": [{"role": "user", "content": "to mention: " + ", ".join(expected)}],
+        }
+
+    def check_fields_node(state: QueryState) -> dict[str, Any]:
+        assert state.doc_type is not None and state.period is not None
+        verdict = check_fields_output(
+            reply_text=state.reply_text,
+            results=state.results,
+            expected_ids=state.expected_ids,
+            doc_type=state.doc_type,
+        )
+        if verdict.ok:
+            refs = parse_fields_reply(state.reply_text) or []
+            rows = fetched_rows(state.results)
+            text = render_fields_answer(
+                doc_type=state.doc_type,
+                period=state.period,
+                supplier=state.entity,
+                stored=len(state.expected_ids),
+                doc_ids=refs,
+                rows=rows,
+            )
+            sources = [
+                FieldSource(
+                    doc_id=d,
+                    company=next((r.company for (doc, _), r in rows.items() if doc == d), ""),
+                    field_names=tuple(sorted(n for (doc, n) in rows if doc == d)),
+                )
+                for d in sorted(refs)
+            ]
+            return {
+                "answer": Answer(answer=text, quote=""),
+                "fields_source": sources,
+                "check_reason": None,
+            }
+        reason = verdict.reason or "unknown_check"
+        if state.regenerations < MAX_REGENERATIONS:
+            return {
+                "regenerations": state.regenerations + 1,
+                "check_reason": reason,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Your reply was rejected by the output check: {reason}. "
+                            'Reply again with the JSON form only: {"refs": [...]}, '
+                            "no other key."
+                        ),
+                    }
+                ],
+            }
+        return _stop("abstained", reason, verdict.detail or state.stop_detail)
 
     def check_output_node(state: QueryState) -> dict[str, Any]:
         caps = read_caps(config)
         if clock() - (state.started or 0.0) > caps.seconds:
             return _stop("abstained", "cap_time", state.stop_detail)
+        if state.shape == "fields":
+            return check_fields_node(state)
         verdict = check_output(
             reply_text=state.reply_text,
             results=state.results,
@@ -285,7 +514,7 @@ def build_graph(
 
     def traced(name: str, body: Callable[[QueryState], dict[str, Any]]) -> Any:
         def node(state: QueryState) -> dict[str, Any]:
-            with tracing.span(name, versions):
+            with tracing.span(name, versions[state.shape or "clause"]):
                 return body(state)
 
         return node
@@ -327,8 +556,9 @@ def _from_state(final: dict[str, Any]) -> QueryResult:
             outcome="answered",
             reason=None,
             answer=answer.answer if answer else None,
-            quote=answer.quote if answer else None,
+            quote=None if final.get("shape") == "fields" else (answer.quote if answer else None),
             source=list(final["source"]),
+            fields_source=list(final.get("fields_source", [])),
             **counts,
         )
     return QueryResult(
@@ -362,7 +592,8 @@ def run_query(
     graph = build_graph(config, gateway, stores, clock)
     try:
         final = graph.invoke(
-            QueryState(question=question), config={"recursion_limit": recursion_limit}
+            QueryState(question=question, shape=detect_shape(question)),
+            config={"recursion_limit": recursion_limit},
         )
     except GraphRecursionError:
         return _refused("recursion_limit")

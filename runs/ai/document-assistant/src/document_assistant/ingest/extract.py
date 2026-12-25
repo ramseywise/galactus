@@ -174,9 +174,9 @@ def _extract(doc_type: str, text: str) -> list[FieldValue]:
             minor = None
         else:
             minor = int(match.group(1)) * 100 + int(match.group(2))
-            if items is None:
-                total = _low("total_minor", raw=raw_total, confidence=_BAD_FORMAT)
-            elif minor != sum(int(i["quantity"]) * int(i["unit_minor"]) for i in items):  # type: ignore[call-overload]
+            if items is None or minor != sum(
+                int(i["quantity"]) * int(i["unit_minor"]) for i in items
+            ):
                 total = _low("total_minor", raw=raw_total, confidence=_BAD_FORMAT)
             else:
                 total = _good("total_minor", str(minor), raw_total)

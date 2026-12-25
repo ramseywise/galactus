@@ -1,0 +1,52 @@
+{
+  "status": "partial",
+  "meta": {
+    "source": "newsgroups",
+    "seed": 42,
+    "device": "cpu",
+    "interval_note": "one fine-tuning seed: the intervals cover test-sample noise only, not training variance",
+    "hf_hub_offline": "1",
+    "deadline_minutes": 70.0,
+    "epochs": 3,
+    "max_length": 64,
+    "batch_size": 16,
+    "subsampled_train": false,
+    "label": "20 newsgroups, headers/footers/quotes removed, by-date split"
+  },
+  "data": {
+    "n_classes": 20,
+    "n_train_clean": 10963,
+    "n_train_fit": 9866,
+    "n_val": 1097,
+    "n_test": 7276,
+    "dedupe": {
+      "empty_dropped": 533,
+      "label_conflict_dropped": 23,
+      "dup_train": 26,
+      "dup_test": 12,
+      "cross_dropped": 7,
+      "near_dup_dropped": 6
+    }
+  },
+  "models": {
+    "tfidf": {
+      "status": "ok",
+      "macro_f1": 0.6814979937982708,
+      "ci_low": 0.6814979937982708,
+      "ci_high": 0.6814979937982708,
+      "n_test": 7276,
+      "n_train": 9866,
+      "fit_seconds": 8.032707333972212
+    },
+    "tfidf_full": {
+      "status": "ok",
+      "macro_f1": 0.6857845415445591,
+      "ci_low": 0.6857845415445591,
+      "ci_high": 0.6857845415445591,
+      "n_test": 7276,
+      "n_train": 10963,
+      "fit_seconds": 12.757181374996435,
+      "note": "more data than the encoder; not the comparison"
+    }
+  }
+}

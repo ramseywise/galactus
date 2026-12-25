@@ -8,9 +8,10 @@ a low number.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import permutations
-from typing import Any, Callable, Mapping
+from typing import Any
 
 import numpy as np
 
@@ -38,7 +39,7 @@ def macro_f1(y_true: Any, y_pred: Any, n_classes: int) -> float:
 
 def assert_all_classes_present(y_test: Any, n_classes: int) -> None:
     """Amendment X9: the run fails if a class has no cleaned test row."""
-    missing = sorted(set(range(n_classes)) - set(int(v) for v in np.asarray(y_test)))
+    missing = sorted(set(range(n_classes)) - {int(v) for v in np.asarray(y_test)})
     if missing:
         raise ValueError(f"classes with no cleaned test row: {missing}")
 
@@ -85,7 +86,7 @@ def paired_bootstrap(
             "ci_high": hi,
             "p_better": float((d > 0).mean()),
         }
-    return {"models": models, "differences": diffs, "n_boot": n_boot, "n_test": int(len(yt))}
+    return {"models": models, "differences": diffs, "n_boot": n_boot, "n_test": len(yt)}
 
 
 def check_learning(
@@ -107,7 +108,7 @@ def check_learning(
     majority_f1 = macro_f1(yt, np.full(len(yt), majority), n_classes)
     floor = max(majority_f1, 1.0 / n_classes) + LEARNING_MARGIN
     observed = macro_f1(yt, yp, n_classes)
-    distinct = int(len(np.unique(yp)))
+    distinct = len(np.unique(yp))
     min_distinct = n_classes // 2
     return {
         "passed": bool(distinct >= min_distinct and observed > floor),
@@ -140,7 +141,9 @@ class Deadline:
         return self.remaining() <= 0.0
 
 
-def classify_import(load: Callable[[], Any], absent: tuple[str, ...] = ("torch", "transformers")) -> tuple[str, str | None]:
+def classify_import(
+    load: Callable[[], Any], absent: tuple[str, ...] = ("torch", "transformers")
+) -> tuple[str, str | None]:
     """('ok'|'skipped'|'error', reason). Skipped only when a named package is absent.
 
     Any other failure to import, a RuntimeError from a broken install included, is an
@@ -202,5 +205,9 @@ def validate_summary(summary: Mapping[str, Any]) -> None:
     if scored_n and (len(scored_n) != 1 or (n_test is not None and scored_n != {int(n_test)})):
         raise ValueError(f"scored models disagree on n_test: {sorted(scored_n)} vs data {n_test}")
     a, b = models.get("tfidf", {}), models.get("encoder_float", {})
-    if a.get("status") in SCORED and b.get("status") in SCORED and a.get("n_train") != b.get("n_train"):
+    if (
+        a.get("status") in SCORED
+        and b.get("status") in SCORED
+        and a.get("n_train") != b.get("n_train")
+    ):
         raise ValueError("tfidf and encoder_float were not fitted on the same number of rows")

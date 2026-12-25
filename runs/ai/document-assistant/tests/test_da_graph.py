@@ -37,7 +37,7 @@ from document_assistant.query.session import SessionRefused, open_scoped_stores
 from document_assistant.query.state import QueryResult, QueryState, Source
 from document_assistant.records import CompanyScope, GatewayResponse, ToolCall
 from document_assistant.stores import ScopedStores, StoreWriter
-from document_assistant.tools import TOOL_SCHEMAS
+from document_assistant.tools import SEARCH_TEXT_SCHEMA
 from pydantic import BaseModel
 from structlog.testing import capture_logs
 from test_da_tenancy import (
@@ -466,7 +466,7 @@ def test_case17_correct_run(c1: ScopedStores) -> None:
     assert len(gateway.calls) == 2
     for call in gateway.calls:
         assert call["system"] == SYSTEM_PROMPT
-        assert call["tools"] == list(TOOL_SCHEMAS)
+        assert call["tools"] == [SEARCH_TEXT_SCHEMA]  # the clause shape is offered search_text only
     assert K01_TEXT in json.dumps(gateway.calls[1]["messages"])
     events = [e for e in logs if e["event"].startswith("graph.")]
     order = [

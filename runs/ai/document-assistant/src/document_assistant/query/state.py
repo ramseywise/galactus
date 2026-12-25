@@ -15,9 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from document_assistant.query.output_checks import Answer
 from document_assistant.records import ToolCall
-from document_assistant.tools import ToolResult
+from document_assistant.tools import Period, ToolResult
 
-__all__ = ["QueryResult", "QueryState", "Source"]
+__all__ = ["FieldSource", "QueryResult", "QueryState", "Source"]
 
 Outcome = Literal["answered", "abstained", "refused"]
 
@@ -33,6 +33,16 @@ class Source(BaseModel):
     counterparty: str
 
 
+class FieldSource(BaseModel):
+    """Where one figure of a fields answer came from: a stored document and the fields read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_id: str
+    company: str
+    field_names: tuple[str, ...]
+
+
 class QueryResult(BaseModel):
     """What `run_query` returns. `reason` is None only when the run answered."""
 
@@ -43,6 +53,7 @@ class QueryResult(BaseModel):
     answer: str | None = None
     quote: str | None = None
     source: list[Source] = Field(default_factory=list)
+    fields_source: list[FieldSource] = Field(default_factory=list)
     model_calls: int = 0
     tool_calls: int = 0
     tokens: int = 0
@@ -60,6 +71,12 @@ class QueryState(BaseModel):
     model_calls: int = 0
     tool_calls: int = 0
     regenerations: int = 0
+    shape: Literal["clause", "fields"] | None = None
+    period: Period | None = None
+    doc_type: Literal["invoice", "receipt"] | None = None
+    find_done: bool = False
+    expected_ids: list[str] = Field(default_factory=list)
+    fields_source: list[FieldSource] = Field(default_factory=list)
     entity: str | None = None
     topic_tokens: list[str] = Field(default_factory=list)
     pending_tool: ToolCall | None = None

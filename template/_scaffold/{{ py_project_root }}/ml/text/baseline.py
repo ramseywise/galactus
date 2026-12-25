@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -42,7 +43,9 @@ def assert_no_text_leakage(train_texts: Sequence[str], test_texts: Sequence[str]
     """Raise `TextLeakageError` when any text, exact or normalised, is on both sides."""
     exact = set(train_texts) & set(test_texts)
     if exact:
-        raise TextLeakageError(f"{len(exact)} text(s) appear in both train and test, e.g. {sorted(exact)[0][:60]!r}")
+        raise TextLeakageError(
+            f"{len(exact)} text(s) appear in both train and test, e.g. {sorted(exact)[0][:60]!r}"
+        )
     near = {normalise_text(t) for t in train_texts} & {normalise_text(t) for t in test_texts}
     if near:
         raise TextLeakageError(f"{len(near)} normalised text(s) appear in both train and test")
@@ -71,7 +74,7 @@ def dedupe_and_check(
     sides: list[list[tuple[str, int]]] = []
     for texts, ys in ((train_texts, train_y), (test_texts, test_y)):
         rows = []
-        for t, y in zip(texts, ys):
+        for t, y in zip(texts, ys, strict=True):
             if not normalise_text(t):
                 counts["empty_dropped"] += 1
             else:
@@ -132,6 +135,10 @@ def train_val_split(
     y = np.asarray(y)
     idx = np.arange(len(y))
     _, class_counts = np.unique(y, return_counts=True)
-    stratify: Any = y if class_counts.min() >= 2 and int(len(y) * val_fraction) >= len(class_counts) else None
-    tr, va = train_test_split(idx, test_size=val_fraction, random_state=random_state, stratify=stratify)
+    stratify: Any = (
+        y if class_counts.min() >= 2 and int(len(y) * val_fraction) >= len(class_counts) else None
+    )
+    tr, va = train_test_split(
+        idx, test_size=val_fraction, random_state=random_state, stratify=stratify
+    )
     return np.sort(tr), np.sort(va)

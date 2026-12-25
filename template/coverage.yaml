@@ -738,13 +738,10 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.(?:LSTM|GRU|RNN)\\b"}
 - note: data-science/02-deep-learning/05b-transformer-encoders
-  status: lacking
-  slice: D2
-  note_text: "No transformer encoder fine-tuned or loaded as a classifier."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "AutoModelForSequenceClassification|BertModel|DistilBert\\w*|AutoModel\\.from_pretrained"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "AutoModelForSequenceClassification|BertModel|DistilBert\\w*|AutoModel\\.from_pretrained"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "AutoModelForSequenceClassification|BertModel|DistilBert\\w*|AutoModel\\.from_pretrained"}
+  status: partial
+  note_text: "A text-in encoder fine-tune with a wall-clock budget exists and is unit-tested on a tiny random model; no real-data result yet."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/text_encoder.py', symbol: TorchTextClassifier, where: template}
 - note: data-science/02-deep-learning/06-neural-text-models
   status: lacking
   slice: D2
@@ -754,19 +751,17 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.Embedding|EmbeddingBag|TextCNN"}
 - note: data-science/03-nlp/02-text-classification
-  status: lacking
-  slice: D2
-  note_text: "No text classification baseline in the ML toolkit (no TF-IDF vectoriser)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "TfidfVectorizer|CountVectorizer|HashingVectorizer"}
+  status: partial
+  note_text: "TF-IDF plus logistic baseline, text dedupe and paired bootstrap exist and are unit-tested; no real-data run yet."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/text/baseline.py', symbol: make_tfidf_baseline, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/text/compare.py', symbol: paired_bootstrap, where: template}
 - note: ai-engineering/07-inference-engineering/08c-quantization-and-low-precision
-  status: lacking
-  slice: D2
-  note_text: "No quantised model or latency table."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)quantiz|bitsandbytes|torch\\.ao\\b|int8"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)quantiz|bitsandbytes|torch\\.ao\\b|int8"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)quantiz|bitsandbytes|torch\\.ao\\b|int8"}
+  status: partial
+  note_text: "Dynamic int8 on one encoder with a latency and size table; no static quantisation, no bitsandbytes or low-bit work."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/text_encoder.py', symbol: quantize_dynamic_int8, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/text_encoder.py', symbol: latency_table, where: template}
 - note: data-science/02-deep-learning/04-convolutional-networks
   status: lacking
   slice: D3
