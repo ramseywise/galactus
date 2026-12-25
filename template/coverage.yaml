@@ -128,7 +128,7 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: PostgresVectorIndex, where: template}
 - note: generative-ai/02-rag-retrieval/03-keyword-semantic-and-hybrid-search
   status: partial
-  note_text: Dense search (DuckDBVectorIndex.similarity_search, used by rag_agent retrieve) and BM25 (corpus index.search, used by the LangGraph retrieve node) exist side by side with no fusion step. The librarian row cited get_embeddings, which only returns a model wrapper.
+  note_text: "Dense search (DuckDBVectorIndex.similarity_search) and BM25 (corpus index.search) are fused by reciprocal_rank_fusion or weighted_blend, but only in rag_agent and only behind retrieval_mode=hybrid, which defaults to dense. The comparison picked the blend default on synthetic data against a weak hashed dense arm, so the choice is measured there, not on real documents."
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja', symbol: similarity_search, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/core/pipelines/corpus/index.py', symbol: search, where: template}
@@ -425,32 +425,25 @@ rows:
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/middleware/auth.py.jinja", symbol: get_current_user_id, where: template}
 - note: generative-ai/02-rag-retrieval/05-chunking-query-parsing-and-reranking
-  status: lacking
-  slice: A1
-  note_text: "No chunker, query parser or reranker anywhere in the scaffold: the corpus pipeline indexes whole articles and the retrievers return their own order."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py.jinja", pattern: "RecursiveCharacterTextSplitter|CharacterTextSplitter|SentenceSplitter|def\\s+(?:chunk|split_text|split_into_chunks)\\w*|CrossEncoder|def\\s+rerank\\w*"}
+  status: partial
+  note_text: "A word-boundary chunker (chunk_text, chunk_markdown, chunk_rows) feeds both rag_agent indexes when chunk_size is set, and a reranker seam (Reranker protocol, NoopReranker) sits after fusion. No query parser and no model-based reranker: the seam is filled by a no-op."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/core/retrieval/chunk.py", symbol: chunk_text, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/core/retrieval/rerank.py", symbol: NoopReranker, where: template}
 - note: generative-ai/02-rag-retrieval/03b-metadata-filters-hybrid-search-and-evaluating-a-retriever
-  status: lacking
-  slice: A1
-  note_text: "Retriever eval has hit_rate and mean_reciprocal_rank only: no recall@k, no nDCG, and no fusion step over the BM25 and dense retrievers (the hybrid-search row records the side-by-side retrievers)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)ndcg|recall_at_k|def\\s+\\w*rrf\\w*|reciprocal_rank_fusion"}
+  status: partial
+  note_text: "recall@k, nDCG@k and a paired bootstrap interval score a retriever, and reciprocal-rank and blend fusion merge the BM25 and dense lists; runs/ai/document-assistant compares them on a synthetic hard-question set. No metadata filters exist."
+  run: runs/ai/document-assistant
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/retrieval.py", symbol: recall_at_k, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/retrieval.py", symbol: ndcg_at_k, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/core/retrieval/fusion.py", symbol: reciprocal_rank_fusion, where: template}
+  - {path: runs/ai/document-assistant/evals/retrieval.py, symbol: decide, where: run}
 - note: generative-ai/02-rag-retrieval/07-rag-in-production
-  status: lacking
-  slice: A1
-  note_text: "The retrieval stage records no latency of its own and no cost; production monitoring of the retriever is not scaffolded (spans.py.jinja times agent calls, not the retrieve step)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py", pattern: "(?i)latency|perf_counter|time\\.monotonic|retrieve_ms"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/**/*.py.jinja", pattern: "(?i)latency|perf_counter|time\\.monotonic|retrieve_ms"}
+  status: partial
+  note_text: "retrieve_node times its own retrieval and logs retrieve_ms (both modes) with the lexical and dense hit counts; the document-assistant run reports median and p95 per arm. No cost figure and no dashboard or alert on it."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/nodes/retrieve.py", symbol: retrieve_node, where: template}
 - note: ai-engineering/07-inference-engineering/08b-serving-encoders-and-vision-models
   status: lacking
   slice: A1
@@ -555,11 +548,12 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "Semaphore|max_concurrency|backpressure|message_batches|\\.batches\\."}
 - note: data-science/01-classical-ml/09-training-and-tuning
-  status: lacking
-  slice: M1
-  note_text: "Models are fit with their default or hand-set parameters; no hyperparameter search inside the out-of-fold loop and no trial budget."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "RandomizedSearchCV|GridSearchCV|HalvingGridSearchCV|BayesSearchCV|\\boptuna\\b"}
+  status: used
+  used_by: runs/ml/credit/src/run.py
+  used_pattern: "tune_trials"
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/selection/tuning.py', symbol: tuned_out_of_fold, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/selection/registry.py', symbol: get_search_space, where: template}
 - note: data-science/01-classical-ml/12-reading-the-errors
   status: lacking
   slice: M2

@@ -1490,7 +1490,7 @@ _tasks:
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
-  - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent' }}"
+  - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py' }}"
   # observability/ (step 3′) is agentic-only — an ml-only or non-agent project
   # has no LLM calls to trace. Removed from staging (not the final path), same
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root

@@ -5,6 +5,7 @@ from __future__ import annotations
 from itertools import pairwise
 
 import pytest
+
 from core.retrieval.chunk import chunk_markdown, chunk_rows, chunk_text
 
 WORDS = " ".join(f"word{n:02d}" for n in range(40))

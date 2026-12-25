@@ -66,6 +66,7 @@ sys.path.insert(0, str(_TOOLKIT))
 sys.path.append(_HERE)
 
 from ml.evaluation.splitting import RANDOM_STATE, make_splitter  # noqa: E402
+from ml.workflows.base import DEFAULT_TIE_TOLERANCE  # noqa: E402
 from ml.workflows.classification import run_classification  # noqa: E402
 
 import credit_synthetic  # noqa: E402
@@ -112,6 +113,17 @@ COST_FP: float | None = None
 COST_FN: float | None = None
 
 
+def _trials(text: str) -> int:
+    """argparse type: a positive trial count, so a bad value is a parser error."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an integer: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> Path | None:
     """Run the comparison. Returns the record path, or `None` for the stand-in."""
     parser = argparse.ArgumentParser(
@@ -128,6 +140,18 @@ def main(argv: list[str] | None = None) -> Path | None:
         f"dry run: {','.join(DRY_RUN_MODELS)})",
     )
     parser.add_argument("--n-splits", type=int, default=5)
+    parser.add_argument(
+        "--tune", action="store_true", help="add a tuned row per model (nested search)"
+    )
+    parser.add_argument(
+        "--tune-trials",
+        type=_trials,
+        default=20,
+        help="candidates per search, per outer fold (default: 20)",
+    )
+    parser.add_argument(
+        "--tune-jobs", type=int, default=1, help="parallel workers for the search (default: 1)"
+    )
     args = parser.parse_args(argv)
     if args.dry_run and args.frame == "standin":
         parser.error("--dry-run uses the synthetic UCI twin; it cannot be combined with standin")
@@ -183,6 +207,9 @@ def main(argv: list[str] | None = None) -> Path | None:
         cost_fp=COST_FP,
         cost_fn=COST_FN,
         seed=RANDOM_STATE,
+        tune=args.tune,
+        tune_trials=args.tune_trials,
+        tune_jobs=args.tune_jobs,
     )
     result.assert_no_transform_outside_pipeline()
 
@@ -207,6 +234,8 @@ def main(argv: list[str] | None = None) -> Path | None:
         dry_run=args.dry_run,
         cost_fp=COST_FP,
         cost_fn=COST_FN,
+        tune=args.tune,
+        tune_trials=args.tune_trials,
     )
     written = persist(
         record,
@@ -247,6 +276,8 @@ def report(result, *, frame: str = "uci") -> None:
     for name, why in result.skipped.items():
         print(f"{name:<16}{'skipped':>18}  {why}")
 
+    report_tuning(result)
+
     baseline, best = result.baseline, result.best
     print()
     if baseline and best:
@@ -276,6 +307,33 @@ def report(result, *, frame: str = "uci") -> None:
         print("data:          SYNTHETIC — no score here is a finding")
     else:
         print("label horizon: not stated for the stand-in; no score here is a finding")
+
+
+def report_tuning(result) -> None:
+    """Tuned versus untuned PR-AUC on the same folds, with the budget that bought it.
+    Every number comes from the result objects."""
+    by_name = {m.name: m for m in result.models}
+    tuned = [m for m in result.models if m.tuning is not None]
+    if not tuned:
+        return
+    print(
+        f"\n{'tuned vs untuned':<24}{'untuned':>9}{'tuned':>9}{'diff':>9}  beats untuned by > noise"
+    )
+    print("-" * 72)
+    for row in tuned:
+        base = by_name.get(row.name.removesuffix("_tuned"))
+        if base is None:
+            continue
+        before, after = base.metrics.average_precision, row.metrics.average_precision
+        diff = after - before
+        verdict = "yes" if diff > DEFAULT_TIE_TOLERANCE else "no"
+        print(f"{base.name:<24}{before:>9.3f}{after:>9.3f}{diff:>+9.4f}  {verdict}")
+    first = tuned[0].tuning
+    total = sum(m.tuning.n_fits for m in tuned)
+    print(
+        f"budget: {first.n_trials} trials x {first.inner_splits} inner folds per outer fold, "
+        f"scored by {first.scoring}; {total} fits across {len(tuned)} tuned models"
+    )
 
 
 if __name__ == "__main__":

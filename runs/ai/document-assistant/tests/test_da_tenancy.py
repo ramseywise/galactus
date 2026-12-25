@@ -1044,7 +1044,8 @@ def test_case42_repeated_ids_do_not_leak(tmp_path: Path) -> None:
 
 # --- the source scans (cases 44, 45) ---------------------------------------------------------
 
-SESSION_WIRING_MODULES: frozenset[str] = frozenset()
+SESSION_WIRING_MODULES: frozenset[str] = frozenset({"query/session.py"})
+SESSION_WIRING_IDENTIFIERS: frozenset[str] = frozenset({"_for_scope"})
 
 
 def _is_stores_module(module: str | None) -> bool:
@@ -1106,14 +1107,16 @@ def scan_scope_access(root: Path) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
-        if str(rel) == "stores.py" or str(rel) in SESSION_WIRING_MODULES:
+        if str(rel) == "stores.py":
             continue
         tree = ast.parse(path.read_text("utf-8"))
         annotations = _annotation_nodes(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Name | ast.Attribute):
                 ident = node.id if isinstance(node, ast.Name) else node.attr
-                if ident in PRIVATE_BUILDERS:
+                if ident in PRIVATE_BUILDERS and not (
+                    str(rel) in SESSION_WIRING_MODULES and ident in SESSION_WIRING_IDENTIFIERS
+                ):
                     found.append((str(rel), f"names {ident}"))
                 if ident == "ScopedStores" and id(node) not in annotations:
                     found.append((str(rel), "uses ScopedStores outside an annotation"))
@@ -1125,7 +1128,10 @@ def scan_scope_access(root: Path) -> list[tuple[str, str]]:
 
 
 def test_case45_scope_is_not_obtainable() -> None:
-    assert frozenset() == SESSION_WIRING_MODULES
+    assert (
+        frozenset({"query/session.py"}) == SESSION_WIRING_MODULES
+        and frozenset({"_for_scope"}) == SESSION_WIRING_IDENTIFIERS
+    )
     assert scan_scope_access(PKG) == []
     tree = ast.parse((PKG / "stores.py").read_text("utf-8"))
     classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}

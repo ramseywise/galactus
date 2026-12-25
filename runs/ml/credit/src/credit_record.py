@@ -26,6 +26,8 @@ def assemble_credit_record(
     dry_run: bool,
     cost_fp: float | None,
     cost_fn: float | None,
+    tune: bool = False,
+    tune_trials: int | None = None,
 ) -> RunRecord:
     """`fitted_df` is the frame exactly as handed to `run_classification`; the costs are
     the ones handed to it too, so the record cannot say "withheld" over a run that
@@ -41,6 +43,8 @@ def assemble_credit_record(
         "calibrate": True,
         "n_splits": n_splits,
         "dry_run": dry_run,
+        "tune": tune,
+        "tune_trials": tune_trials if tune else None,
         "data": "synthetic:raw_frame" if dry_run else provenance(),
         "identifier_columns": IDENTIFIER_COLUMNS,
         "leakage_columns": LEAKAGE_COLUMNS,

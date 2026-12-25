@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 PACKAGE = "document_assistant"
-ORDER = ["config", "records", "tracing", "gateway", "stores", "ingest", "tools", "query"]
+ORDER = ["config", "records", "tracing", "gateway", "stores", "ingest", "tools", "query", "cli"]
 FORBIDDEN_ROOT = "evals"
 
 HERE = Path(__file__).parent

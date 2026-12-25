@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 
 import pytest
+
 from evals.metrics.retrieval import ndcg_at_k, paired_bootstrap_ci, recall_at_k
 
 

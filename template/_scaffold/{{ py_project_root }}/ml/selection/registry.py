@@ -70,6 +70,8 @@ class ModelSpec:
     an `include` list, and never skipped for a missing optional dep."""
     optional_dep: str | None = None
     """Import name of the package this spec needs; None means always available."""
+    search_space: Callable[[], dict[str, Any]] | None = None
+    """Factory for this model's tuning space; keys are pipeline-qualified (`model__C`)."""
     notes: str = ""
 
     @property
@@ -217,6 +219,39 @@ def _bandit_reserved(**_kw: Any) -> Any:
     )
 
 
+# ── tuning spaces ────────────────────────────────────────────────────────────
+# Factories, so scipy stays a lazy import like the model factories. Keys carry the
+# pipeline step prefix (`model__`) because the search runs on the whole pipeline.
+
+
+def _logistic_space() -> dict[str, Any]:
+    from scipy.stats import loguniform
+
+    return {"model__C": loguniform(1e-3, 1e2)}
+
+
+def _random_forest_space() -> dict[str, Any]:
+    from scipy.stats import randint
+
+    return {
+        "model__n_estimators": [100, 200, 300],
+        "model__max_depth": [None, 6, 10, 16],
+        "model__min_samples_leaf": randint(1, 20),
+        "model__max_features": ["sqrt", 0.3, 0.5],
+    }
+
+
+def _catboost_space() -> dict[str, Any]:
+    from scipy.stats import loguniform
+
+    return {
+        "model__depth": [4, 6, 8],
+        "model__learning_rate": loguniform(0.02, 0.3),
+        "model__l2_leaf_reg": loguniform(1, 10),
+        "model__iterations": [100, 200, 300],
+    }
+
+
 # ── the matrix ───────────────────────────────────────────────────────────────
 
 _SPECS: tuple[ModelSpec, ...] = (
@@ -227,6 +262,7 @@ _SPECS: tuple[ModelSpec, ...] = (
         outputs=("binary", "multiclass"),
         factory=_logistic,
         is_baseline=True,
+        search_space=_logistic_space,
         notes="Explainability floor. If boosting cannot beat it meaningfully, "
         "that is a finding about feature quality, not a failed run.",
     ),
@@ -235,6 +271,7 @@ _SPECS: tuple[ModelSpec, ...] = (
         family="classification",
         outputs=("binary", "multiclass"),
         factory=_random_forest_clf,
+        search_space=_random_forest_space,
     ),
     ModelSpec(
         name="catboost",
@@ -243,6 +280,7 @@ _SPECS: tuple[ModelSpec, ...] = (
         factory=_catboost_clf,
         supports_categorical=True,
         optional_dep="catboost",
+        search_space=_catboost_space,
         notes="Native categorical handling and ordered boosting — strongest on "
         "mixed-type, categorical-heavy tabular data.",
     ),
@@ -406,3 +444,9 @@ def get_spec(name: str) -> ModelSpec:
         if spec.name == name:
             return spec
     raise KeyError(f"Unknown model {name!r}. Registered: {sorted(s.name for s in REGISTRY.specs)}")
+
+
+def get_search_space(name: str) -> dict[str, Any] | None:
+    """The tuning space for a registered model, or None when it has none."""
+    factory = get_spec(name).search_space
+    return factory() if factory is not None else None

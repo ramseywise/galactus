@@ -55,6 +55,18 @@ class TransformLeakageError(RuntimeError):
 
 
 @dataclass
+class TuningReport:
+    """What a nested search spent and chose; every number comes from the search itself."""
+
+    n_trials: int
+    inner_splits: int
+    scoring: str
+    fold_best_params: list[dict[str, Any]]
+    final_params: dict[str, Any]
+    n_fits: int
+
+
+@dataclass
 class ModelResult:
     """One fitted model and everything measured about it."""
 
@@ -67,6 +79,7 @@ class ModelResult:
     threshold: ThresholdResult | None = None
     fit_seconds: float = 0.0
     notes: str = ""
+    tuning: TuningReport | None = None
 
 
 @dataclass

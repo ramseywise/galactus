@@ -39,6 +39,12 @@ def ingest() -> None:
 
     n = build_vector_index(PROCESSED_PATH)
     print(f"Embedded {n} articles into the {settings.vector_backend} backend")
+    if settings.retrieval_mode == "hybrid":
+        Path(settings.rag_lexical_db_path).parent.mkdir(parents=True, exist_ok=True)
+        build_index(PROCESSED_PATH, settings.rag_lexical_db_path, chunk_size=settings.chunk_size)
+        print(f"Built the lexical index at {settings.rag_lexical_db_path}")
+    if settings.chunk_size > 0:
+        print("chunk_size is set: delete the store file(s) before changing chunk_size.")
 
 
 {% endif %}def main() -> None:

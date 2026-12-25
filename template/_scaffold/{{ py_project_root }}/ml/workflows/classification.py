@@ -37,10 +37,11 @@ from ml.evaluation.metrics import classification_metrics, pr_curve, roc_curve_po
 from ml.evaluation.splitting import RANDOM_STATE, SplitPlan, make_splitter, split_columns
 from ml.evaluation.threshold import choose_threshold_out_of_fold
 from ml.sampling.resample import build_sampler
-from ml.selection.registry import get_models, get_spec
+from ml.selection.registry import get_models, get_search_space, get_spec
+from ml.selection.tuning import TuningConfig, search_scoring, tuned_full_fit, tuned_out_of_fold
 from ml.transform.columns import infer_column_types
 from ml.transform.encoders import build_transformer
-from ml.workflows.base import ModelResult, RunResult, _score, build_pipeline
+from ml.workflows.base import ModelResult, RunResult, TuningReport, _score, build_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,10 @@ def run_classification(
     cost_fp: float | None = None,
     cost_fn: float | None = None,
     seed: int = RANDOM_STATE,
+    tune: bool = False,
+    tune_trials: int = 20,
+    tune_inner_splits: int = 3,
+    tune_jobs: int = 1,
 ) -> RunResult:
     """Fit and compare every available classifier on `df`.
 
@@ -76,6 +81,13 @@ def run_classification(
     threshold to each binary result. Without them the models are scored but no
     operating point is recommended, which is the honest default — a threshold
     without a cost matrix is a guess wearing a number.
+
+    `tune=True` adds, beside each model that has a search space, a `<name>_tuned`
+    row: a seeded random search of `tune_trials` candidates run inside every outer
+    training fold, scored on `tune_inner_splits` inner folds, over the same outer
+    folds the untuned row used. It costs about `(K+1) x (T x I + 1)` fits per tuned
+    model against `2K+1` for the untuned one, so it is off by default. The tuned
+    row is never the baseline and is not calibrated.
     """
     if target not in df.columns:
         raise KeyError(f"target {target!r} is not a column in the frame: {list(df.columns)}")
@@ -131,32 +143,47 @@ def run_classification(
     results: list[ModelResult] = []
     skipped: dict[str, str] = {}
 
+    tuning_cfg = TuningConfig(
+        n_trials=tune_trials,
+        inner_splits=tune_inner_splits,
+        scoring=search_scoring(is_binary=is_binary),
+        n_jobs=tune_jobs,
+    )
+
     for name, estimator in specs.items():
+        fit_kwargs: dict[str, Any] = {
+            "name": name,
+            "estimator": estimator,
+            "transformer": transformer,
+            "x": x,
+            "y": y,
+            "frame": df,
+            "split_plan": split_plan,
+            "sampling": sampling,
+            "plan": plan,
+            "classes": classes,
+            "is_binary": is_binary,
+            "imbalanced": imbalanced,
+            "positive_label": positive_label,
+            "calibrate": calibrate,
+            "cost_fp": cost_fp,
+            "cost_fn": cost_fn,
+            "seed": seed,
+        }
         try:
-            result = _fit_one(
-                name=name,
-                estimator=estimator,
-                transformer=transformer,
-                x=x,
-                y=y,
-                frame=df,
-                split_plan=split_plan,
-                sampling=sampling,
-                plan=plan,
-                classes=classes,
-                is_binary=is_binary,
-                imbalanced=imbalanced,
-                positive_label=positive_label,
-                calibrate=calibrate,
-                cost_fp=cost_fp,
-                cost_fn=cost_fn,
-                seed=seed,
-            )
+            result = _fit_one(**fit_kwargs)
         except Exception as exc:
             logger.warning("model %s failed and was skipped: %s", name, exc)
             skipped[name] = f"{type(exc).__name__}: {exc}"
             continue
         results.append(result)
+
+        if tune and get_search_space(name) is not None:
+            try:
+                results.append(_fit_one(**fit_kwargs, tuning=tuning_cfg))  # f"{name}_tuned"
+            except Exception as exc:
+                logger.warning("model %s_tuned failed and was skipped: %s", name, exc)
+                skipped[f"{name}_tuned"] = f"{type(exc).__name__}: {exc}"
 
     results.sort(key=_score, reverse=True)
 
@@ -195,10 +222,19 @@ def _fit_one(
     cost_fp: float | None,
     cost_fn: float | None,
     seed: int,
+    tuning: TuningConfig | None = None,
 ) -> ModelResult:
-    """Cross-validate one model and assemble its `ModelResult`."""
+    """Cross-validate one model and assemble its `ModelResult`.
+
+    With `tuning`, the out-of-fold predictions come from a search run inside each
+    outer training fold (see `ml.selection.tuning`), the row is named
+    `<name>_tuned`, is never the baseline, and is not calibrated.
+    """
     spec = get_spec(name)
     started = time.perf_counter()
+    space = get_search_space(name) if tuning is not None else None
+    if tuning is not None and space is None:
+        raise ValueError(f"model {name!r} has no search space to tune")
 
     sampler = _make_sampler(sampling, plan=plan, x=x, seed=seed)
     # clone() so the registry's instance is never fitted — a shared fitted
@@ -209,12 +245,30 @@ def _fit_one(
     # `x` no longer carries them. The yielded indices are positional and the two
     # frames share row order, so they stay valid against `x`.
     cv = list(split_plan.split(x, y, frame=frame))
-    y_pred = cross_val_predict(pipeline, x, y, cv=cv, method="predict")
+    tuned_oof = None
+    if tuning is not None:
+        logger.info("tuning %s: %d trials, scoring=%s", name, tuning.n_trials, tuning.scoring)
+        tuned_oof = tuned_out_of_fold(
+            pipeline=pipeline,
+            space=space,
+            x=x,
+            y=y,
+            frame=frame,
+            outer_cv=cv,
+            split_plan=split_plan,
+            cfg=tuning,
+            seed=seed,
+            proba=hasattr(estimator, "predict_proba"),
+            binary=is_binary,
+        )
+        y_pred, y_prob = tuned_oof.y_pred, tuned_oof.y_prob
+    else:
+        y_pred = cross_val_predict(pipeline, x, y, cv=cv, method="predict")
 
-    y_prob = None
-    if hasattr(estimator, "predict_proba"):
-        probabilities = cross_val_predict(pipeline, x, y, cv=cv, method="predict_proba")
-        y_prob = probabilities[:, -1] if is_binary else probabilities
+        y_prob = None
+        if hasattr(estimator, "predict_proba"):
+            probabilities = cross_val_predict(pipeline, x, y, cv=cv, method="predict_proba")
+            y_prob = probabilities[:, -1] if is_binary else probabilities
 
     metrics = classification_metrics(
         y,
@@ -232,7 +286,7 @@ def _fit_one(
         curves["pr"] = pr_curve(y, y_prob, positive_label=positive_label)
         curves["roc"] = roc_curve_points(y, y_prob, positive_label=positive_label)
 
-        if calibrate:
+        if calibrate and tuning is None:
             calibration = _calibrate(
                 pipeline=pipeline,
                 x=x,
@@ -260,18 +314,39 @@ def _fit_one(
 
     # Fit on the full frame last: the metrics above are out-of-fold, and the
     # returned estimator is the one to persist and serve.
-    pipeline.fit(x, y)
+    report = None
+    if tuning is not None and tuned_oof is not None:
+        pipeline, final_params, final_fits = tuned_full_fit(
+            pipeline, space, x, y, frame, split_plan, tuning, seed
+        )
+        report = TuningReport(
+            n_trials=tuning.n_trials,
+            inner_splits=tuning.inner_splits,
+            scoring=tuning.scoring,
+            fold_best_params=tuned_oof.fold_best_params,
+            final_params=final_params,
+            n_fits=tuned_oof.n_fits + final_fits,
+        )
+        logger.info(
+            "tuned %s: %d fits in %.1fs",
+            name,
+            report.n_fits,
+            time.perf_counter() - started,
+        )
+    else:
+        pipeline.fit(x, y)
 
     return ModelResult(
-        name=name,
+        name=f"{name}_tuned" if tuning is not None else name,
         estimator=pipeline,
         metrics=metrics,
-        is_baseline=spec.is_baseline,
+        is_baseline=spec.is_baseline and tuning is None,
         curves=curves,
         calibration=calibration,
         threshold=threshold,
         fit_seconds=time.perf_counter() - started,
         notes=spec.notes,
+        tuning=report,
     )
 
 

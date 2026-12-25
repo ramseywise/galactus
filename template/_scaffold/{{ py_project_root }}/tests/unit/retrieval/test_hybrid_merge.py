@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from core.retrieval.hybrid import merge_results
 from core.retrieval.rerank import Candidate, NoopReranker
 

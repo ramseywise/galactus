@@ -1,0 +1,182 @@
+{%- if include_rag_agent -%}
+"""rag_agent retrieve_node in dense and hybrid mode, against a real DuckDB FTS index and a
+real DuckDB vector store, with a fake hashing embedder (no model download)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+import re
+from pathlib import Path
+
+import pytest
+
+from agents.rag_agent import build_index as rag_build
+from agents.rag_agent import vectorstore
+from agents.rag_agent.nodes import retrieve as retrieve_module
+from agents.rag_agent.settings import settings
+from core.pipelines.corpus.index import build_index as build_lexical_index
+
+DIM = 64
+
+ARTICLES = [
+    {
+        "id": "needle",
+        "title": "Zebra handling",
+        "category": "g",
+        "text": "zebra zebra zebra " + " ".join(f"filler{i}" for i in range(12)),
+    },
+    *[
+        {
+            "id": f"d{i}",
+            "title": f"Crossing {i}",
+            "category": "g",
+            "text": "crossing policy rules for every crossing and the crossing policy "
+            + " ".join(f"pad{j}" for j in range(i * 3)),
+        }
+        for i in range(1, 7)
+    ],
+    {"id": "other", "title": "Other", "category": "g", "text": "invoices and refunds"},
+]
+QUERY = "zebra crossing policy"
+
+
+def _vec(text: str) -> list[float]:
+    v = [0.0] * DIM
+    for tok in re.findall(r"[a-z0-9]+", text.lower()):
+        v[int(hashlib.sha256(tok.encode()).hexdigest(), 16) % DIM] += 1.0
+    norm = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / norm for x in v]
+
+
+class FakeEmbeddings:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [_vec(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return _vec(text)
+
+
+@pytest.fixture
+def stores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    jsonl = tmp_path / "articles.jsonl"
+    jsonl.write_text("\n".join(json.dumps(a) for a in ARTICLES), encoding="utf-8")
+    paths = {
+        "jsonl": jsonl,
+        "vector": tmp_path / "vec.duckdb",
+        "lexical": tmp_path / "lex.duckdb",
+    }
+    monkeypatch.setattr(vectorstore, "get_embeddings", lambda: FakeEmbeddings())
+    monkeypatch.setattr(settings, "vector_backend", "duckdb")
+    monkeypatch.setattr(settings, "rag_vectordb_path", str(paths["vector"]))
+    monkeypatch.setattr(settings, "rag_lexical_db_path", str(paths["lexical"]))
+    monkeypatch.setattr(settings, "retrieval_top_k", 2)
+    monkeypatch.setattr(settings, "retrieval_pool_k", 4)
+    monkeypatch.setattr(settings, "chunk_size", 0)
+    monkeypatch.setattr(settings, "retrieval_mode", "dense")
+    vectorstore.get_vector_index.cache_clear()
+    yield paths
+    vectorstore.get_vector_index.cache_clear()
+
+
+def _ingest(paths: dict[str, Path], *, lexical: bool = True) -> None:
+    rag_build.build_index(paths["jsonl"])
+    if lexical:
+        build_lexical_index(paths["jsonl"], str(paths["lexical"]), chunk_size=settings.chunk_size)
+
+
+def _ids(result: dict) -> list[str]:
+    return [s.id for s in result["sources"]]
+
+
+def test_dense_mode_ignores_the_lexical_index(stores, monkeypatch) -> None:
+    _ingest(stores, lexical=False)
+    result = retrieve_module.retrieve_node({"message": QUERY})
+    assert "needle" not in _ids(result)
+    assert not stores["lexical"].exists()
+
+
+def test_hybrid_returns_an_id_the_lexical_side_ranks_first(stores, monkeypatch) -> None:
+    _ingest(stores)
+    monkeypatch.setattr(settings, "retrieval_top_k", 4)
+    dense_ids = _ids(retrieve_module.retrieve_node({"message": QUERY}))
+    monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
+    result = retrieve_module.retrieve_node({"message": QUERY})
+    assert "needle" not in dense_ids
+    assert "needle" in _ids(result)
+
+
+def test_hybrid_confidence_is_the_dense_top_score(stores, monkeypatch) -> None:
+    _ingest(stores)
+    dense = retrieve_module.retrieve_node({"message": QUERY})
+    monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
+    hybrid = retrieve_module.retrieve_node({"message": QUERY})
+    assert hybrid["confidence"] == pytest.approx(dense["confidence"])
+    assert hybrid["confidence"] > 0
+
+
+def test_missing_lexical_file_raises_and_leaves_no_file(stores, monkeypatch) -> None:
+    _ingest(stores, lexical=False)
+    monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
+    with pytest.raises(RuntimeError) as exc:
+        retrieve_module.retrieve_node({"message": QUERY})
+    assert "retrieval_mode=hybrid" in str(exc.value)
+    assert "make rag-ingest" in str(exc.value)
+    assert not stores["lexical"].exists()
+
+
+def test_query_with_no_lexical_match_returns_dense_results(stores, monkeypatch, caplog) -> None:
+    _ingest(stores)
+    query = "the and for"  # stop words: no lexical match, but the fake embedder still scores them
+    dense_ids = _ids(retrieve_module.retrieve_node({"message": query}))
+    monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
+    with caplog.at_level(logging.INFO, logger=retrieve_module.log.name):
+        result = retrieve_module.retrieve_node({"message": query})
+    assert set(_ids(result)) == set(dense_ids)
+    assert any(getattr(r, "lexical_hits", None) == 0 for r in caplog.records)
+
+
+def test_dense_empty_and_lexical_non_empty_gives_zero_confidence(stores, monkeypatch) -> None:
+    # Lexical index built, vector store left empty.
+    build_lexical_index(stores["jsonl"], str(stores["lexical"]))
+    monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
+    result = retrieve_module.retrieve_node({"message": QUERY})
+    assert result["confidence"] == 0.0
+    assert result["sources"]
+
+
+def test_chunked_build_gives_the_same_id_set_in_both_indexes(stores, monkeypatch) -> None:
+    import duckdb
+
+    monkeypatch.setattr(settings, "chunk_size", 40)
+    _ingest(stores)
+    with duckdb.connect(str(stores["lexical"])) as con:
+        lexical_ids = {r[0] for r in con.execute("SELECT id FROM articles").fetchall()}
+    with duckdb.connect(str(stores["vector"])) as con:
+        vector_ids = {r[0] for r in con.execute("SELECT id FROM rag_chunks").fetchall()}
+    assert lexical_ids == vector_ids
+    assert len(lexical_ids) > len(ARTICLES)
+    assert all("#" in i for i in lexical_ids)
+
+
+def test_build_index_without_chunking_keeps_article_ids(stores) -> None:
+    n = rag_build.build_index(stores["jsonl"])
+    assert n == len(ARTICLES)
+    ids = {r[0] for r in vectorstore.get_vector_index().similarity_search(QUERY, k=10)}
+    assert ids <= {a["id"] for a in ARTICLES}
+
+
+def test_retrieve_ms_is_logged_in_both_modes(stores, monkeypatch, caplog) -> None:
+    _ingest(stores)
+    for mode in ("dense", "hybrid"):
+        monkeypatch.setattr(settings, "retrieval_mode", mode)
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger=retrieve_module.log.name):
+            retrieve_module.retrieve_node({"message": QUERY})
+        values = [r.retrieve_ms for r in caplog.records if hasattr(r, "retrieve_ms")]
+        assert len(values) == 1
+        assert isinstance(values[0], float)
+        assert values[0] >= 0.0
+{%- endif %}

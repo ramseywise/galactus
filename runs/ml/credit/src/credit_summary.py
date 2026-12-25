@@ -7,6 +7,17 @@ renamed field fails here and does not reach the summary as a silent null.
 from __future__ import annotations
 
 
+def _tuning_block(tuning) -> dict:
+    return {
+        "n_trials": tuning.n_trials,
+        "inner_splits": tuning.inner_splits,
+        "scoring": tuning.scoring,
+        "n_fits": tuning.n_fits,
+        "final_params": tuning.final_params,
+        "fold_best_params": tuning.fold_best_params,
+    }
+
+
 def summarise(result, *, frame: dict[str, object], n_positives: int) -> dict:
     """`frame` is the provenance block, so the numbers never travel without their source."""
     plan = result.split_plan
@@ -39,7 +50,20 @@ def summarise(result, *, frame: dict[str, object], n_positives: int) -> dict:
                 "brier_before": model.calibration.brier_before,
                 "brier_after": model.calibration.brier_after,
             }
+        if model.tuning is not None:
+            entry["tuned"] = True
+            entry["tuning"] = _tuning_block(model.tuning)
         summary["models"].append(entry)
+
+    tuned = [m for m in result.models if m.tuning is not None]
+    if tuned:
+        first = tuned[0].tuning
+        summary["tuning"] = {
+            "n_trials": first.n_trials,
+            "inner_splits": first.inner_splits,
+            "scoring": first.scoring,
+            "n_fits": sum(m.tuning.n_fits for m in tuned),
+        }
 
     if result.baseline is not None and result.best is not None:
         summary["verdict"] = {
