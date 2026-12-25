@@ -36,6 +36,15 @@ def test_totals_and_hit_rate() -> None:
     assert s.cost_usd_total == 2.0 and s.n_unpriced == 0
 
 
+def test_totals_cover_only_interactions_with_usage() -> None:
+    rows = [_i(f"u{n}", model="known", input_tokens=10, output_tokens=1) for n in range(3)]
+    rows += [_i(f"n{n}") for n in range(97)]
+    s = summarize_usage(rows, cost_fn=_cost)
+    assert s is not None
+    assert (s.n_with_usage, s.n_interactions) == (3, 100)
+    assert s.input_tokens == 30
+
+
 def test_nearest_rank_small_n() -> None:
     assert nearest_rank([], 0.5) is None
     assert nearest_rank([7.0], 0.95) == 7.0

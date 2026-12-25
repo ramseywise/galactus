@@ -108,6 +108,7 @@ def summarize_usage(
     return UsageSummary(
         rows=rows,
         n_with_usage=n,
+        n_interactions=len(interactions),
         input_tokens=t_in,
         output_tokens=total("output_tokens"),
         cache_read_tokens=t_read,

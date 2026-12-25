@@ -8,6 +8,7 @@ surface only.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -257,12 +258,27 @@ def _row(**interaction_overrides: object) -> dict[str, object]:
     return {"interaction": _interaction(**interaction_overrides).model_dump(), "grades": []}
 
 
+def _verdict(html: str) -> str:
+    match = re.search(r'<div class="verdict (pass|fail)">(PASS|FAIL)</div>', html)
+    assert match is not None
+    return match.group(2)
+
+
 def test_report_without_usage_says_so_and_verdict_unchanged() -> None:
     report = build_report([_row()])
     assert report.usage is None
     html = render_html(report)
     assert "no usage recorded" in html
-    assert "PASS" in html or "FAIL" in html
+    with_usage = render_html(
+        build_report([_row(model="m", input_tokens=10, output_tokens=5, ttft_ms=100.0)])
+    )
+    assert _verdict(html) == _verdict(with_usage)
+
+
+def test_report_panel_discloses_excluded_interactions() -> None:
+    rows = [_row(model="m", input_tokens=10, output_tokens=5), _row(), _row()]
+    html = render_html(build_report(rows))
+    assert "1 of 3 interactions carry usage" in html
 
 
 def test_report_panel_unknown_model_reads_no_price() -> None:

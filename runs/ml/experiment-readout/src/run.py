@@ -31,7 +31,7 @@ from ml.stats_testing.power import achieved_power_mean, required_sample_size_pro
 from ml.stats_testing.sequential import obrien_fleming_bounds, sequential_decision, srm_check  # noqa: E402
 
 # Frozen tolerances (plan, 2026-12-25). A miss is reported, not retuned.
-TOL = {"cuped": 0.03, "ipw": 0.05, "match": 0.07, "did": 0.3, "rdd": 0.4}
+TOL = {"cuped": 0.03, "ipw": 0.05, "match": 0.07, "rdd": 0.4}  # did: interval coverage, see gates()
 MDE = rd.TRUE_RANDOMISED
 MIN_POWER = 0.80
 STOPPED_EARLY_NOTE = (
@@ -129,7 +129,13 @@ def gates(readout: dict) -> dict[str, bool]:
         elif name == "ipw (hidden confounder)":
             out[name] = k == "effect" and abs(s["effect"] - s["truth"]) > 0.10
         elif name == "did":
-            out[name] = k == "effect" and abs(s["effect"] - s["truth"]) <= TOL["did"]
+            # Decision 2026-12-25 (Ramsey: "go with your recos"): the fixed 0.3 point
+            # tolerance failed 7 of 20 seeds in the seed sweep (pass rate 0.65), because
+            # 0.3 is about one standard error of DiD on this panel. The estimator's claim
+            # is its clustered 95% interval (coverage 0.938 over 194 reps in the unit
+            # test), so the gate checks that the interval covers the truth.
+            lo, hi = s.get("ci") or (float("nan"), float("nan"))
+            out[name] = k == "effect" and lo <= s["truth"] <= hi
         elif name == "rdd":
             out[name] = k == "effect" and abs(s["effect"] - s["truth"]) <= TOL["rdd"]
     return out

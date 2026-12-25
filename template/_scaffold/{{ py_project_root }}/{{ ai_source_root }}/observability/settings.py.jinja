@@ -9,7 +9,7 @@ class ObservabilitySettings(BaseSettings):
     its calls with the same tracer). Same convention as
     integrations/settings.py.jinja's IntegrationSettings."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # Scaffolded default; swap providers with -d observability_provider=… at
     # copier update time, or override per-environment here.

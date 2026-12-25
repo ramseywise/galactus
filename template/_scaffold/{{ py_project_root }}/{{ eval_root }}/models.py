@@ -94,6 +94,7 @@ class Percentile(BaseModel):
 class UsageSummary(BaseModel):
     rows: list[UsageRow]
     n_with_usage: int
+    n_interactions: int = 0  # all interactions given, with or without usage
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0

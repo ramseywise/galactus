@@ -10,7 +10,7 @@ class AuthSettings(BaseSettings):
     agent's FastAPI app can depend on get_current_user_id). Same convention
     as integrations/settings.py.jinja's IntegrationSettings."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # Required unless auth_disabled is set: with supabase_url empty,
     # get_current_user_id answers 503 rather than letting every caller in.

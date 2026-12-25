@@ -747,13 +747,10 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/text_encoder.py', symbol: quantize_dynamic_int8, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/text_encoder.py', symbol: latency_table, where: template}
 - note: data-science/02-deep-learning/04-convolutional-networks
-  status: lacking
-  slice: D3
-  note_text: "No convolutional network."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "nn\\.Conv2d|torchvision|keras\\.layers\\.Conv"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "nn\\.Conv2d|torchvision|keras\\.layers\\.Conv"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "nn\\.Conv2d|torchvision|keras\\.layers\\.Conv"}
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/vision_cnn.py', symbol: ConvDocClassifier, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/tests/unit/ml/deep/test_ml_vision_cnn.py', symbol: test_conv_classifier_beats_constant_floor, where: template}
 - note: data-science/02-deep-learning/04b-vision-in-practice
   status: lacking
   slice: D3

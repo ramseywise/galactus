@@ -34,6 +34,7 @@ class MLSettings(BaseSettings):
         env_file=".env",
         env_prefix="ML_",
         extra="ignore",
+        hide_input_in_errors=True,
         protected_namespaces=(),
     )
 
@@ -100,6 +101,7 @@ class ServeSettings(BaseSettings):
         env_file=".env",
         env_prefix="ML_SERVE_",
         extra="ignore",
+        hide_input_in_errors=True,
         protected_namespaces=(),
     )
 
@@ -141,6 +143,7 @@ class IngestSettings(BaseSettings):
         env_file=".env",
         env_prefix="ML_INGEST_",
         extra="ignore",
+        hide_input_in_errors=True,
         protected_namespaces=(),
     )
 

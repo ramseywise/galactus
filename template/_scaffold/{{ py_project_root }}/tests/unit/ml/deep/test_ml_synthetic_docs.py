@@ -110,3 +110,13 @@ def test_difficulty_scaling_rules():
     assert d.shared_header_prob == pytest.approx(0.75)
     assert isinstance(d.position_jitter, int) and d.position_jitter == 10
     assert sd.scale_difficulty(base, 4.0).shared_header_prob == 0.9  # capped
+
+
+def test_difficulty_frozen_constants_are_pinned():
+    # An edit to either value must be justified in the plan (calibration record, amendment C4).
+    assert sd.DEFAULT_DIFFICULTY == sd.Difficulty(60.0, 15.0, 2.5, 10, 0.75)
+    assert sd.DEFAULT_DIFFICULTY == sd.CALIBRATION_CANDIDATES[-1]
+    assert sd.difficulty_fingerprint() == FINGERPRINT
+
+
+FINGERPRINT = "37510cd3ed1e6c65730885503d96d7e9f3728c6f"

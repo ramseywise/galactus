@@ -62,7 +62,9 @@ CALIBRATION_CANDIDATES: tuple[Difficulty, ...] = tuple(
 )
 
 # Frozen by calibration (HOG + logistic regression only); see the plan's Execute log.
-DEFAULT_DIFFICULTY = BASE_DIFFICULTY
+DEFAULT_DIFFICULTY = Difficulty(
+    noise_sigma=60.0, max_rotation_deg=15.0, blur_sigma=2.5, position_jitter=10, shared_header_prob=0.75
+)  # candidate k=2.5: min HOG+LR macro-F1 over bases 900-902 is 0.845, the closest to 0.75 in 0.60-0.90
 
 
 def difficulty_fingerprint() -> str:

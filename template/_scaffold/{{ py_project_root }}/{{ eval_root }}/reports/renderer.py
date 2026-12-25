@@ -116,6 +116,8 @@ def _usage_panel(usage: UsageSummary | None) -> str:
         f"<p>Tokens: input {usage.input_tokens:,} · output {usage.output_tokens:,} · "
         f"cache read {usage.cache_read_tokens:,} · cache creation {usage.cache_creation_tokens:,} · "
         f"cache-hit rate {rate} · total {total} · {priced} of {usage.n_with_usage} rows priced</p>\n"
+        f"<p>{usage.n_with_usage} of {usage.n_interactions} interactions carry usage; "
+        "totals and percentiles cover only those.</p>\n"
         f"<p>TTFT p50 {_pct_text(usage.ttft_p50, 'ms', '{:.0f}')} · "
         f"p95 {_pct_text(usage.ttft_p95, 'ms', '{:.0f}')} · "
         f"tokens/s p50 {_pct_text(usage.tps_p50, '', '{:.1f}')} · "

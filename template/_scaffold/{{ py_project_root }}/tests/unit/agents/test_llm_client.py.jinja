@@ -369,11 +369,13 @@ async def test_agenerate_records_cost_once_and_publishes_usage(
 
 @pytest.mark.asyncio
 async def test_agenerate_failure_leaves_no_usage(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(llm_module, "record_cost", lambda *_a, **_k: None)
+    cost_calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(llm_module, "record_cost", lambda *a, **_k: cost_calls.append(a))
     fake = _FakeStream(_ok_response())
     monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
     await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
     assert llm_module.last_usage() != {}
+    assert len(cost_calls) == 1
 
     failing = _FakeStream(_ok_response(), deltas=(), raise_after=RuntimeError("boom"))
     monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(failing))
@@ -381,3 +383,5 @@ async def test_agenerate_failure_leaves_no_usage(monkeypatch: pytest.MonkeyPatch
         await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
 
     assert llm_module.last_usage() == {}
+    assert len(cost_calls) == 1  # the failed call recorded no cost
+    assert len(cost_calls) == 1  # the failed call recorded no cost
