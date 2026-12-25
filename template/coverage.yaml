@@ -595,7 +595,7 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/lineage.py', symbol: write_lineage, where: template}
 - note: data-engineering/02-ingest-and-modelling/01-ingest
   status: partial
-  note_text: "CSV, Parquet and DB-API readers run the contract check, and read_incremental proposes a watermark that the caller commits after its own write (at-least-once; single writer, no lock, late commits and hard deletes unhandled). No API reader (needs a stored approval). Parquet path unverified without pyarrow: it is not a declared dependency and its round-trip test skips where pyarrow is absent. The DB reader is tested on sqlite3 and a fake %s cursor, never a live Postgres."
+  note_text: "CSV, Parquet and DB-API readers run the contract check, and read_incremental proposes a watermark that the caller commits after its own write (at-least-once; single writer, no lock, late commits and hard deletes unhandled). No API reader (needs a stored approval). Parquet needs pyarrow, declared under include_ml (approved 2026-12-25); its round-trip test skips where pyarrow is absent. The DB reader is tested on sqlite3 and a fake %s cursor, never a live Postgres."
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_csv_checked, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_sql_checked, where: template}
@@ -752,44 +752,34 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/vision_cnn.py', symbol: ConvDocClassifier, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/tests/unit/ml/deep/test_ml_vision_cnn.py', symbol: test_conv_classifier_beats_constant_floor, where: template}
 - note: data-science/02-deep-learning/04b-vision-in-practice
-  status: lacking
-  slice: D3
-  note_text: "No image data loading or vision model."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "ImageFolder|torchvision\\.models|\\bresnet\\d*\\b|PIL\\.Image|from PIL import"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "ImageFolder|torchvision\\.models|\\bresnet\\d*\\b|PIL\\.Image|from PIL import"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "ImageFolder|torchvision\\.models|\\bresnet\\d*\\b|PIL\\.Image|from PIL import"}
+  status: partial
+  note_text: "Folder loader of .npy arrays (no image-file decoding) and train-only in-house augmentation; no pretrained backbone, frozen or fine-tune transfer, which needs torchvision and a weight download."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/synthetic_docs.py', symbol: FolderImageDataset, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/synthetic_docs.py', symbol: augment_batch, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/tests/unit/ml/deep/test_ml_synthetic_docs.py', symbol: test_folder_dataset_roundtrip_and_train_only_augmentation, where: template}
 - note: data-engineering/01-storage-and-compute-foundations/03-row-and-column-stores
-  status: lacking
-  slice: N1
-  note_text: "No columnar storage code (partitioned Parquet or similar) in the scaffold; N1 is a run that shows it."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "partition_cols|pq\\.write_to_dataset|ParquetDataset|pyarrow\\.dataset"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "partition_cols|pq\\.write_to_dataset|ParquetDataset|pyarrow\\.dataset"}
+  status: implemented
+  note_text: "A run (runs/ml/columnar-transforms) writes hive-partitioned Parquet with DuckDB and reads scan counters (files read of total, projected columns) from EXPLAIN ANALYZE; scan_stats raises on a missing counter."
+  evidence:
+  - {path: 'runs/ml/columnar-transforms/src/columnar.py', symbol: scan_stats, where: run}
 - note: data-engineering/03-transform-and-orchestrate/01-transform
-  status: lacking
-  slice: N1
-  note_text: "No SQL transform layer (model, view or dbt-style incremental) in the scaffold."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)\\bdbt\\b|sqlmesh|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:MATERIALIZED\\s+)?VIEW|INSERT\\s+INTO\\s+\\w+\\s+SELECT"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)\\bdbt\\b|sqlmesh|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:MATERIALIZED\\s+)?VIEW|INSERT\\s+INTO\\s+\\w+\\s+SELECT"}
-  - {glob: "template/_scaffold/supabase/**/*.sql.jinja", pattern: "(?i)\\bdbt\\b|sqlmesh|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:MATERIALIZED\\s+)?VIEW|INSERT\\s+INTO\\s+\\w+\\s+SELECT"}
+  status: implemented
+  note_text: "A run layers staging and model views on DuckDB in filename order and tests them with dbt-style not_null, unique, relationships and accepted_values checks that return offending rows (accepted_values flags NULL unless allowed). The dbt tool itself is not used."
+  evidence:
+  - {path: 'runs/ml/columnar-transforms/src/sqlmodels.py', symbol: run_models, where: run}
+  - {path: 'runs/ml/columnar-transforms/src/checks.py', symbol: relationships, where: run}
 - note: data-engineering/03-transform-and-orchestrate/03-dbt-tests-snapshots-incremental
-  status: lacking
-  slice: N1
-  note_text: "No incremental model or snapshot logic."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)incremental_model|snapshot_table|scd2|slowly_changing|merge_into"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)incremental_model|snapshot_table|scd2|slowly_changing|merge_into"}
+  status: partial
+  note_text: "Built: an incremental MERGE model keyed on batch arrival, tested equal to an independent full rebuild and idempotent on replay, and a two-statement transactional SCD2 snapshot. The tests are hand-rolled, not dbt singular or unit tests; no dbt DAG and no source freshness."
+  evidence:
+  - {path: 'runs/ml/columnar-transforms/src/sqlmodels.py', symbol: incremental_load, where: run}
+  - {path: 'runs/ml/columnar-transforms/src/snapshot.py', symbol: snapshot_table, where: run}
 - note: data-engineering/04-warehouse-lakehouse-streaming/01-warehouse-and-store
-  status: lacking
-  slice: N1
-  note_text: "No warehouse or lake store target beyond DuckDB and files."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)bigquery|snowflake|redshift|\\bdelta\\b.?lake|iceberg"}
+  status: partial
+  note_text: "Parquet layout shown with DuckDB scan counters on one synthetic dataset. File size mixes layout with compression, and no row-store scan was measured. No cloud warehouse, transaction-log table format or streaming."
+  evidence:
+  - {path: 'runs/ml/columnar-transforms/src/columnar.py', symbol: write_parquet, where: run}
 - note: data-analytics/03-experimentation-and-causality/03-experimentation-at-scale
   status: implemented
   note_text: "Built: CUPED, O'Brien-Fleming group-sequential bounds, SRM check, power for means and proportions. Not built: mSPRT, ratio-metric delta method, repeated confidence intervals. OEC choice, novelty and interference effects stay conceptual."

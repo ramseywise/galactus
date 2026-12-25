@@ -1343,3 +1343,70 @@ def test_review_in003_tool_reasons_pass_through_the_graph(
     )
     assert (result.outcome, result.reason) == ("abstained", row["reason"])
     assert result.computation_source == []
+
+
+# --- the command line answers all three shapes (review IN-002) ---------------------------------
+
+
+def cli_ask(
+    capsys: Any, db: Path, company: str, question: str, script: list[GatewayResponse]
+) -> tuple[int, str, str]:
+    from document_assistant import cli
+
+    code = cli.main(
+        ["--db", str(db), "--company", company, question], gateway=FakeGateway(list(script))
+    )
+    got = capsys.readouterr()
+    # the run log shares stdout in tests; the answer is the lines the command itself wrote
+    kept = [ln for ln in got.out.splitlines() if ln.startswith(("answer:", "quote:", "source:"))]
+    return code, "\n".join(kept), got.err
+
+
+def test_review_in002_cli_answers_a_workbook_question(ingested_seed0: Any, capsys: Any) -> None:
+    row = first_answerable()
+    code, out, err = cli_ask(
+        capsys, ingested_seed0.db, row["company"], row["question"], sheet_script(row)
+    )
+    assert code == 0, err
+    lines = out.splitlines()
+    call = row["calls"][0]["arguments"]
+    assert lines[0].startswith("answer: ") and len(lines) == 2  # no quote line
+    assert lines[1].startswith(f"source: {call['table']} company={row['company']} op={call['op']} ")
+    assert f"columns={call['column']} rows=" in lines[1]
+
+
+def test_review_in002_cli_answers_a_fields_question(
+    corpus_seed0: Path, ingested_seed0: Any, capsys: Any
+) -> None:
+    stage = _load("da_evals_fields_stage", "fields_stage.py")
+    docs = json.loads((corpus_seed0 / "gold" / "documents.json").read_text("utf-8"))
+    row = next(r for r in stage.build_rows(docs) if r.kind == "answerable")
+    year, q = row.quarter.split("-Q")
+    stores = open_scoped_stores(ingested_seed0.db, CompanyScope(company=row.company))
+    found = stores.find_documents(
+        "invoice", f"{year}-{stage.QUARTER_START[int(q)]}", f"{year}-{stage.QUARTER_END[int(q)]}"
+    )
+    ids = [ref.doc_id for ref in found.in_period]
+    assert ids
+    code, out, err = cli_ask(
+        capsys, ingested_seed0.db, row.company, row.question, stage.script_for(ids, ids)
+    )
+    assert code == 0, err
+    lines = out.splitlines()
+    assert lines[0].startswith("answer: ") and not any(ln.startswith("quote:") for ln in lines)
+    sources = [ln for ln in lines if ln.startswith("source: ")]
+    assert {ln.split()[1] for ln in sources} == set(ids)
+    assert all(f"company={row.company} fields=" in ln for ln in sources)
+
+
+def test_review_in002_cli_refuses_when_the_workbooks_cannot_be_opened(
+    ingested_seed0: Any, tmp_path: Path, capsys: Any
+) -> None:
+    import shutil
+
+    db = tmp_path / "da.sqlite"
+    shutil.copy(ingested_seed0.db, db)
+    (tmp_path / "ingest_report.json").write_text("{not json")
+    row = first_answerable()
+    code, out, err = cli_ask(capsys, db, row["company"], row["question"], [])
+    assert (code, out) == (4, "") and err.strip() == "refused: scope_unreadable"

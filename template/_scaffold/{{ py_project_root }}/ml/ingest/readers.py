@@ -21,7 +21,8 @@ Rules every reader follows:
   (`?` for sqlite3, `%s` for psycopg).
 
 There is no HTTP/API reader: external ingest needs a stored approval (contract 2).
-Parquet needs `pyarrow`, which is not a declared dependency of this project.
+Parquet needs `pyarrow`, declared under `include_ml`; it is imported lazily so a
+stripped install still reads CSV.
 """
 
 from __future__ import annotations
@@ -97,7 +98,7 @@ def read_parquet_checked(
         import pyarrow  # noqa: F401
     except ImportError as exc:
         raise IngestRefused(
-            "Parquet needs pyarrow; it is not a declared dependency of this project"
+            "Parquet needs pyarrow (declared under include_ml); install it with: uv sync"
         ) from exc
     path = Path(path)
     _check_size(path, max_bytes)
