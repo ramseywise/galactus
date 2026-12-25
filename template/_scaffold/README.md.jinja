@@ -47,7 +47,7 @@ Try the TS agent (Vercel AI SDK) with `make ts-install && make ts-dev`, then
 ```
 {{ project_slug }}/
 {%- if primary_chat_agent in ["lg_agent", "both"] %}
-├── {{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/   Chat agent (LangGraph): guardrail -> retrieve -> generate (BM25)
+├── {{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/   Chat agent (LangGraph): {% if agent_topology == 'supervisor' %}guardrail -> router -> lookup / compose workers (supervisor topology){% else %}guardrail -> retrieve -> generate (BM25){% endif %}
 {%- endif %}
 {%- if include_rag_agent %}
 ├── {{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/  Working example: embedding-based retrieval, standalone service

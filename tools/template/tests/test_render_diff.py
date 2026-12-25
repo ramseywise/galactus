@@ -1,7 +1,7 @@
 """render_diff: the save/check logic with the copier render replaced by a stub, then the
 three functions that touch copier and git (`render_profile`, `render_all`, `tree_meta`).
 
-Only the last test needs copier, and it skips without it; the full seven-profile renders
+Only the last test needs copier, and it skips without it; the full eight-profile renders
 run under `make render-baseline` and `make render-diff`.
 """
 

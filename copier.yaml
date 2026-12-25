@@ -731,6 +731,30 @@ ts_agent_framework:
   # today so this is a direct passthrough); else the A3-derived expression.
   when: false
 
+# Agent topology: how the LangGraph chat agent is shaped. single (default) is
+# today's fixed chain. supervisor renders a router plus two workers with a handoff cap
+# (agents/<lg_agent_dir>/supervisor/). Derived and `when: false`, like the other tier-3
+# choices here; opt in with -d agent_topology=supervisor (/add-capability agent-topology).
+# Not recorded in .copier-answers.yml (when: false), so pass it again on `copier update`.
+# Named agent_topology, not topology: frontend_backend_topology below is deployment shape.
+agent_topology:
+  type: str
+  help: >-
+    single (default) is one agent. supervisor adds a router that hands each turn to one of
+    two workers with different tool grants, with a handoff cap. LangGraph Python only. Choose
+    it for the reasons in .claude/specs/agent-architecture.md section 5 (different tools or
+    trust levels, context that does not fit), not by default: a single agent with
+    verification is the baseline.
+  choices:
+    single: "single"
+    supervisor: "supervisor"
+  default: single
+  when: false
+  validator: >-
+    {% if agent_topology != 'single' and primary_chat_agent != 'lg_agent' %}agent_topology={{ agent_topology }}
+    needs primary_chat_agent=lg_agent (LangGraph Python); got primary_chat_agent={{ primary_chat_agent }}.
+    ADK and TypeScript agents are single-topology only.{% endif %}
+
 # Orthogonal to ts_agent_framework — that toggle is about whether the *agent
 # loop* lives in TS (single-service, no separate Python backend needed).
 # frontend_backend_topology is about *deployment shape*: does the TS side
@@ -1489,6 +1513,9 @@ _tasks:
   # fails at import with ModuleNotFoundError (lint hides this: ruff can't resolve
   # the missing module, so it silently reclassifies the import as third-party).
   - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent in ['lg_agent', 'both'] else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/smoke/test_verification_loop.py' }}"
+  # agent_topology=single drops the supervisor package and its test (staging paths only);
+  # supervisor keeps both. See agent_topology above.
+  - "{{ 'true' if (not scaffold_full_project) or agent_topology == 'supervisor' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/supervisor ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_supervisor.py' }}"
   - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent in ['adk_agent', 'both'] else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ adk_agent_dir }}"
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL

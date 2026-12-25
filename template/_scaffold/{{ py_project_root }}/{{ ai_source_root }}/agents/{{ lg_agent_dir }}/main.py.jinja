@@ -42,6 +42,16 @@ try:
 except ImportError:
     pass  # include_n8n_webhook=false — integrations/ wasn't scaffolded
 
+{%- if agent_topology == 'supervisor' %}
+
+
+async def _no_session_scope() -> None:
+    """No auth middleware was scaffolded, so there is no session to take a tenant scope
+    from. The supervisor's retrieval tool then refuses (tenant_unreadable): it never
+    searches unscoped."""
+    return None
+{% endif %}
+
 try:
     from fastapi.middleware.cors import CORSMiddleware
 
@@ -60,9 +70,17 @@ try:
     # nothing executes (AIT-51). With Supabase unconfigured it answers 503, or
     # serves DEV_USER_ID when AUTH_DISABLED=1 (local dev).
     chat_auth: list = [Depends(get_current_user_id)]
+{%- if agent_topology == 'supervisor' %}
+    # Tenant scope comes from the authenticated session (the JWT sub claim), never from
+    # the request body or a model argument (agent-safety.md section 4).
+    chat_scope = get_current_user_id
+{%- endif %}
 except ImportError:
     # frontend_backend_topology != split_service — middleware/ wasn't scaffolded
     chat_auth = []
+{%- if agent_topology == 'supervisor' %}
+    chat_scope = _no_session_scope
+{%- endif %}
 
 
 @app.get("/health")
@@ -71,9 +89,17 @@ async def health() -> dict:
 
 
 @app.post("/chat", response_model=ChatResponse, dependencies=chat_auth)
+{%- if agent_topology == 'supervisor' %}
+async def chat(request: ChatRequest, tenant_id: str | None = Depends(chat_scope)) -> ChatResponse:
+    assert _graph is not None
+    config: RunnableConfig = {
+        "configurable": {"thread_id": request.thread_id, "tenant_id": tenant_id}
+    }
+{%- else %}
 async def chat(request: ChatRequest) -> ChatResponse:
     assert _graph is not None
     config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
+{%- endif %}
     with invoke_agent_span(
         agent_id="{{ lg_agent_dir }}",
         session_id=request.thread_id,

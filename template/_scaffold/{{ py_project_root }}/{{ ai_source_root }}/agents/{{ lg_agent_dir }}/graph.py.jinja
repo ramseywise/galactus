@@ -1,4 +1,10 @@
-{% if has_corpus_pipeline -%}
+{% if agent_topology == 'supervisor' -%}
+from __future__ import annotations
+
+from .supervisor.graph import build_graph
+
+__all__ = ["build_graph"]
+{%- elif has_corpus_pipeline -%}
 from __future__ import annotations
 
 from typing import Literal

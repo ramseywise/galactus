@@ -323,6 +323,37 @@ in the database rather than the application layer.
 
 ---
 
+## agent-topology
+
+**Label:** Supervisor agent topology (`agent_topology=supervisor`)
+
+| Field | Value |
+|-------|-------|
+| sets | `agent_topology=supervisor` |
+| requires | `primary_chat_agent=lg_agent`; `scaffold_full_project=true` |
+| conflicts_with | `primary_chat_agent` in `[adk_agent, both, none]` (the render fails: ADK and TypeScript agents are single-topology only) |
+| companion_questions | none |
+| adds | `{py_project_root}/{ai_source_root}/agents/{lg_agent_dir}/supervisor/` (router, two workers with different tool grants, handoff cap, code-owned stop rules) and `tests/unit/agents/test_supervisor.py`; `graph.py` builds the supervisor graph |
+
+Two things to tell the user before running it:
+
+1. `agent_topology` is `when: false`, so it is **not recorded in
+   `.copier-answers.yml`**. A later `copier update` without
+   `-d agent_topology=supervisor` renders `single` and removes `supervisor/` and
+   its test. Copier refuses to update a dirty project, so the removal shows up as a
+   git diff to review, not a silent loss.
+2. The router is model-driven and its parse rate has not been measured on a live
+   model; `terminal_reason` separates `bad_handoff` from a chosen `abstain` so the
+   rate can be counted. A live count costs money and is the user's decision. The
+   shipped retriever returns no passages, so the topology abstains on every turn
+   until one is wired.
+
+Add it only for the reasons in `.claude/specs/agent-architecture.md` section 5
+(different tools or trust levels, context that does not fit). A single agent with
+verification is the baseline.
+
+---
+
 ## Notes for `/add-capability` detection
 
 When evaluating whether a capability is addable, read `.copier-answers.yml`

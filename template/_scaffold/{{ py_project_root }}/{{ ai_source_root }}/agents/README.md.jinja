@@ -9,7 +9,29 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
 - `{{ lg_agent_dir }}/` — the user-facing chat agent (LangGraph): graph +
   nodes (`retrieve` → `generate` → `guardrail`), checkpointer-backed
   conversation state, BM25 retrieval over the `core/pipelines/corpus/` index, MCP tool wiring
-  via `model/mcp.py`.
+  via `model/mcp.py`.{% if agent_topology == 'supervisor' %}
+  Topology is `supervisor` (`agent_topology=supervisor`): `graph.py` builds the
+  graph in `supervisor/` instead: a router node hands each turn to a `lookup` or a
+  `compose` worker with different tool grants, up to a handoff cap, and every stop
+  (blocked input, cap, bad handoff, model error, no evidence, no answer, refused tool,
+  retriever failure) is decided in code and ends in an abstain, never an exception.
+  The input guardrail is the first node (the single graph's, reused). Retrieval is
+  scoped by the authenticated session: `main.py` passes the signed-in user id as
+  `tenant_id` when `middleware/` is scaffolded; with no auth middleware there is no
+  scope to read, so the retrieval tool refuses (`tool_refused`) rather than search
+  unscoped. `terminal_reason` values: `input_blocked`, `handoff_cap`, `bad_handoff`,
+  `chosen_abstain`, `model_error`, `no_evidence`, `no_answer`, `tool_refused`,
+  `tool_error`, `finished`. It is a model-driven router:
+  its parse rate has not been measured on a live model (`terminal_reason`
+  `bad_handoff` is counted apart from a chosen `abstain`, so you can count it). The
+  shipped retriever returns no passages, so every turn abstains with `no_evidence`
+  until you pass a real one to `build_graph(retriever=...)`; retrieved passages are
+  not checked for whether they support the answer. Use it only when workers need
+  different tools or trust levels (`.claude/specs/agent-architecture.md` section 5);
+  a single agent with verification is the baseline. `copier update` without
+  `-d agent_topology=supervisor` renders `single` and removes `supervisor/` and its
+  test; copier refuses a dirty project, so the removal appears as a git diff to
+  review.{% endif %}
 {% endif -%}
 {% if primary_chat_agent in ["adk_agent", "both"] -%}
 - `{{ adk_agent_dir }}/` — {% if primary_chat_agent == "both" %}the same assistant role built on Google ADK (comparison implementation){% else %}the user-facing chat agent (Google ADK){% endif %}:

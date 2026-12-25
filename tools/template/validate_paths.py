@@ -774,6 +774,37 @@ RENDER_MATRIX = [
         ],
         "absent_paths": ["_scaffold", "infrastructure/terraform"],
     },
+    {
+        # Opt-in agent topology: the LangGraph agent is the supervisor graph. The default
+        # rows above assert nothing of it renders.
+        "label": "python supervisor topology",
+        "flags": [
+            "-d",
+            "project_name=TestProject",
+            "-d",
+            "scaffold_full_project=true",
+            "-d",
+            "primary_backend_language=python",
+            "-d",
+            "primary_chat_agent=lg_agent",
+            "-d",
+            "agent_topology=supervisor",
+            "-d",
+            "include_agent_reference_library=false",
+            "-d",
+            "global_skills_source=none",
+            "-d",
+            "enable_macos_notifications=false",
+        ],
+        "expect_paths": [
+            "backend/src/agents/assistant/supervisor/graph.py",
+            "backend/src/agents/assistant/supervisor/handoff.py",
+            "backend/src/agents/assistant/supervisor/tools.py",
+            "backend/src/agents/assistant/supervisor/state.py",
+            "tests/unit/agents/test_supervisor.py",
+        ],
+        "absent_paths": ["infra"],
+    },
 ]
 
 

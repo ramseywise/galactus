@@ -509,12 +509,12 @@ rows:
   absent:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/reports/**/*.py", pattern: "(?i)cost|token|latency"}
 - note: generative-ai/07-agentic-applications/06-application-patterns
-  status: lacking
-  slice: A8
-  note_text: "No explicit application-shape choice in the scaffold: no supervisor-with-handoffs topology and no voice surface behind a copier option."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "(?i)create_supervisor|supervisor|transfer_to_|Command\\(\\s*goto"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "(?i)create_supervisor|supervisor|transfer_to_|Command\\(\\s*goto"}
+  status: partial
+  note_text: "A supervisor with a handoff cap exists behind agent_topology=supervisor for the LangGraph agent only (router, two workers with different tool grants, code-owned stop rules; the shipped retriever returns no passages, so it abstains until one is wired). The chatbot confirm-before-write, collaborative-editing and ambient patterns the note teaches, and a voice surface behind a copier option, are not built (A8b)."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/supervisor/graph.py', symbol: build_graph, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/supervisor/handoff.py', symbol: Handoff, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/supervisor/tools.py', symbol: run_tool, where: template}
 - note: ai-engineering/08-multimodal-engineering/04-speech-and-voice-agents
   status: lacking
   slice: A8
