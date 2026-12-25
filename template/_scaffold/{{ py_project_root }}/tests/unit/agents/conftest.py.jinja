@@ -27,7 +27,7 @@ def wired_vectordb(indexed_db: str, monkeypatch: pytest.MonkeyPatch) -> str:
     """
     monkeypatch.setattr(settings, "vectordb_path", indexed_db)
     return indexed_db
-{%- else %}
+{%- else %}{{ "\n" if include_approval_gate }}
 # lg_agent is corpus-free in this render — the fixture that points its settings
 # at a temp index exists only when the corpus demo layer is scaffolded.
 {%- endif %}

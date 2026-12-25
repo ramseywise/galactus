@@ -9,18 +9,16 @@ from typing import ClassVar
 import numpy as np
 import pandas as pd
 import pytest
+from ml.selection.registry import _optional_import
 from sklearn.base import clone
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
-
-from ml.selection.registry import _optional_import
 
 _reason = _optional_import("ml.deep.torch_mlp")
 if _reason is not None:
     pytest.skip(_reason, allow_module_level=True)
 
 import torch  # noqa: E402
-
 from ml.deep import torch_mlp  # noqa: E402
 from ml.deep.torch_mlp import TorchMLPClassifier, remove_checkpoints  # noqa: E402
 from ml.transform.columns import infer_column_types  # noqa: E402

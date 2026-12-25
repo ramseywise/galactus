@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from ml.causal.guards import (
     PostTreatmentCovariateError,
     UndeclaredCovariateTimingError,

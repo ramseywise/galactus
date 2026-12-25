@@ -10,7 +10,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-
 from ml.ingest import DataContractError, check_contract, infer_contract
 from ml.schemas import ColumnContract, DataContract
 
@@ -130,3 +129,18 @@ def test_inferred_contract_round_trips(frame):
     assert check_contract(frame, inferred).ok
     assert inferred.target == "target"
     assert {c.name for c in inferred.columns} == set(frame.columns)
+
+
+def test_a_lossy_coercion_is_not_a_pass():
+    """astype() truncates 2.7 to 2 and turns the string 'false' into True; neither is lossless."""
+    contract = DataContract(
+        columns=(
+            ColumnContract(name="n", dtype="int64"),
+            ColumnContract(name="flag", dtype="bool"),
+        )
+    )
+    lossy = pd.DataFrame({"n": [1.0, 2.7], "flag": ["false", "no"]})
+    assert set(check_contract(lossy, contract).wrong_dtype) == {"n", "flag"}
+
+    lossless = pd.DataFrame({"n": [1.0, 2.0], "flag": [True, False]})
+    assert check_contract(lossless, contract).wrong_dtype == {}

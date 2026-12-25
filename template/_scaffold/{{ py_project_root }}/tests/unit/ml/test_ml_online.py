@@ -204,3 +204,24 @@ def test_every_route_is_guarded_and_refuses_an_unauthenticated_request(client):
     for route in routes:
         reply = client.request(next(iter(route.methods)), route.path, json={"rows": [ROW]})
         assert reply.status_code in (401, 503)
+
+
+def test_scoring_runs_off_the_event_loop(client, monkeypatch):
+    import asyncio
+
+    from ml.api.predict import ScoringService
+
+    seen = []
+    real = ScoringService.score
+
+    def spy(self, frame):
+        try:
+            asyncio.get_running_loop()
+            seen.append("on the event loop")
+        except RuntimeError:
+            seen.append("off the event loop")
+        return real(self, frame)
+
+    monkeypatch.setattr(ScoringService, "score", spy)
+    assert _post(client).status_code == 200
+    assert seen == ["off the event loop"]

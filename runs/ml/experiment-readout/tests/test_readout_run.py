@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 import readout_data as rd
 
 
@@ -71,3 +70,10 @@ def test_cli_writes_readout_and_sweep(readout_run, tmp_path):
     assert payload["seed_sweep"]["n_seeds"] == 2
     assert set(payload["seed_sweep"]["pass_rate"]) == set(payload["gates"])
     assert "Appendix: seed sweep" in (tmp_path / "readout.md").read_text()
+
+
+def test_did_gate_fails_when_the_interval_excludes_the_truth(readout_run):
+    section = {"name": "did", "kind": "effect", "effect": 1.0, "truth": 2.0, "ci": (0.5, 1.5)}
+    assert readout_run.gates({"sections": [section]}) == {"did": False}
+    covering = {**section, "ci": (1.5, 2.5)}
+    assert readout_run.gates({"sections": [covering]}) == {"did": True}

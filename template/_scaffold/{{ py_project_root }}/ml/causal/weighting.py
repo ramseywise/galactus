@@ -34,12 +34,14 @@ MIN_ESS_FRACTION = 0.25
 MAX_WEIGHT_SHARE = 0.10
 MIN_MATCHED_TREATED_SHARE = 0.80
 CALIPER_SD = 0.2
+MIN_BOOT_SUCCESS = 0.80  # bootstrap replicates that must yield an estimate before a CI is reported
 
 RULE_SMD = f"max SMD after adjustment > {MAX_SMD_AFTER}"
 RULE_OVERLAP = f"poor overlap: >{MAX_OUTSIDE_SHARE:.0%} of units outside [{PS_BAND[0]}, {PS_BAND[1]}]"
 RULE_ESS = f"effective n < {MIN_ESS_FRACTION:.0%} of arm size"
 RULE_WEIGHT = f"extreme weight: one unit holds > {MAX_WEIGHT_SHARE:.0%} of total weight"
 RULE_MATCH = "matching dropped >20% of treated"
+RULE_BOOT = f"bootstrap unstable: <{MIN_BOOT_SUCCESS:.0%} of replicates had both arms"
 
 
 def _sigmoid(z: np.ndarray) -> np.ndarray:
@@ -160,7 +162,7 @@ def overlap_report(
         ess_control=_ess(weights[b & pos]),
         n_treated=n_t,
         n_control=n_c,
-        max_weight_share=float(weights.max() / weights.sum()),
+        max_weight_share=float(weights.max() / weights.sum()) if weights.sum() > 0 else 1.0,
     )
 
 
@@ -210,12 +212,18 @@ def ipw_ate(
 
     def once(idx: np.ndarray) -> float:
         ti, yi = t[idx], y[idx]
+        if ti.min() == ti.max():  # a resample with an empty arm has no effect to estimate
+            return float("nan")
         ps = np.clip(_sigmoid(_fit_logit(x[idx], ti.astype(float))), 0.01, 0.99)
         return _weighted_effect(yi, ti, ipw_weights(ps, ti))
 
     est = once(np.arange(len(t)))
     rng = np.random.default_rng(seed)
     boots = [once(rng.integers(0, len(t), len(t))) for _ in range(n_boot)]
+    boots = [b for b in boots if np.isfinite(b)]
+    if len(boots) < max(2, MIN_BOOT_SUCCESS * n_boot):
+        nan = float("nan")
+        return est, (nan, nan), nan  # too few valid replicates: no CI; adjust_effect abstains
     se = float(np.std(boots, ddof=1))
     return est, (est - 1.96 * se, est + 1.96 * se), se
 
@@ -229,6 +237,8 @@ def _match_weights(ps: np.ndarray, t: np.ndarray, caliper_sd: float = CALIPER_SD
     lg = np.log(ps / (1 - ps))
     caliper = caliper_sd * lg.std()
     ti, ci = np.flatnonzero(t == 1), np.flatnonzero(t == 0)
+    if len(ti) == 0 or len(ci) == 0:
+        return np.zeros(len(t)), 0.0  # an empty arm has nothing to match: abstain, not IndexError
     order = ci[np.argsort(lg[ci])]
     sorted_lg = lg[order]
     pos = np.searchsorted(sorted_lg, lg[ti])
@@ -302,9 +312,13 @@ def adjust_effect(
     if failed:
         return CausalResult(f"{method}", estimand, None, None, "; ".join(failed), assumptions, checks, details, naive)
     if method == "ipw":
-        eff, ci, _ = ipw_ate(df, treat, outcome, cols, {c: "pre" for c in cols}, n_boot, seed)
+        eff, ci, se = ipw_ate(df, treat, outcome, cols, dict.fromkeys(cols, "pre"), n_boot, seed)
+        if not np.isfinite(se):
+            return CausalResult(
+                method, estimand, None, None, RULE_BOOT, assumptions, {**checks, RULE_BOOT: False}, details, naive
+            )
     else:
-        eff, _, _ = match_nearest(df, treat, outcome, cols, {c: "pre" for c in cols})
+        eff, _, _ = match_nearest(df, treat, outcome, cols, dict.fromkeys(cols, "pre"))
         rng = np.random.default_rng(seed)
         boots = []
         for _ in range(n_boot):
@@ -314,6 +328,10 @@ def adjust_effect(
             bw, bshare = _match_weights(bps, bt)
             if bshare > 0:
                 boots.append(_weighted_effect(by, bt, bw))
+        if len(boots) < max(2, MIN_BOOT_SUCCESS * n_boot):
+            return CausalResult(
+                method, estimand, None, None, RULE_BOOT, assumptions, {**checks, RULE_BOOT: False}, details, naive
+            )
         se = float(np.std(boots, ddof=1))
         ci = (eff - 1.96 * se, eff + 1.96 * se)
     return CausalResult(method, estimand, float(eff), (float(ci[0]), float(ci[1])), None, assumptions, checks, details, naive)

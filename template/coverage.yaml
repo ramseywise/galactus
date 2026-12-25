@@ -473,12 +473,14 @@ rows:
   - {path: runs/ai/order-voice/src/order_voice/evals/agent_trials_run.py, symbol: main, where: run}
   run: runs/ai/order-voice
 - note: ai-engineering/05-graph-engineering/04-durable-execution-and-interrupts
-  status: lacking
-  slice: A4
-  note_text: "A checkpointer exists (checkpointer.py, get_checkpointer) so state persists, but no node pauses for a human: no interrupt() and no resume path in the LangGraph agent."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "\\binterrupt\\(|Command\\(\\s*resume|interrupt_before|interrupt_after"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "\\binterrupt\\(|Command\\(\\s*resume|interrupt_before|interrupt_after"}
+  status: partial
+  note_text: "Opt-in (include_approval_gate, default off; needs the lg_agent chat graph, one agent and split_service). The send step waits on interrupt() until an approver who is not the requester decides through POST /chat/resume; the paused run and the approval record live in SQLite and survive a restart. First decision is final, approvals expire after 900s with no cleanup job, and a crash between consume and send fails closed (reports approval_denied, never a second send). The gated action is a stand-in that writes one keyed row, not a real external call. AUTH_DISABLED means no approver, so every approval is refused. No rate limiter on /chat/resume. Gate off, the graph has no interrupt and the checkpointer is the in-memory default."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/approval.py', symbol: await_approval_node, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/approvals.py', symbol: evaluate, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/approvals.py', symbol: ApprovalStore, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/checkpointer.py.jinja', symbol: aget_checkpointer, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/main.py.jinja', symbol: chat_resume, where: template}
 - note: ai-engineering/02-context-engineering/06-memory
   status: lacking
   slice: A5

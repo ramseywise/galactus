@@ -9,8 +9,6 @@ cutoff) and never certified. Not built: synthetic control, instrumental variable
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import numpy as np
 import pandas as pd
 
@@ -27,6 +25,7 @@ REASON_FEW_CLUSTERS = f"too few clusters (<{MIN_CLUSTERS})"
 REASON_PRETREND = "pre-trend not shown to be flat (90% CI of slope outside equivalence bound)"
 REASON_BANDWIDTH = "bandwidth-unstable"
 REASON_SORTING = "possible sorting at cutoff"
+REASON_PLACEBO_THIN = "too few observations around the placebo cutoff"
 
 
 def pre_trend_test(
@@ -87,6 +86,12 @@ def diff_in_diff(
         _g=panel[treat].astype(float),
         _y=panel[outcome].astype(float),
     )
+    # statsmodels would drop NaN rows silently; drop them here and say how many.
+    model_cols = ["_y", "_g", "_post", cluster]
+    n_before = len(d)
+    d = d.dropna(subset=model_cols)
+    details["n_rows_dropped_nan"] = n_before - len(d)
+    details["n_rows_used"] = len(d)
     formula = "_y ~ _g + _post + _g:_post"
     clustered = smf.ols(formula, data=d).fit(cov_type="cluster", cov_kwds={"groups": d[cluster]}, use_t=True)
     naive = smf.ols(formula, data=d).fit()
@@ -170,6 +175,11 @@ def placebo_cutoff_check(
     fake = float(sub[running].median())
     h = bandwidth or RDD_BANDWIDTH_SD * float(df[running].std())
     est, se, n = _local_linear(sub[running].to_numpy(float), sub[outcome].to_numpy(float), fake, h)
+    if np.isnan(est) or np.isnan(se):
+        return CausalResult(
+            "rdd-placebo", "LATE at cutoff", None, None, REASON_PLACEBO_THIN, (),
+            {REASON_PLACEBO_THIN: False}, {"fake_cutoff": fake, "n_in_window": n},
+        )
     return CausalResult(
         "rdd-placebo", "LATE at cutoff", est, (est - 1.96 * se, est + 1.96 * se), None, (),
         {}, {"fake_cutoff": fake, "n_in_window": n},

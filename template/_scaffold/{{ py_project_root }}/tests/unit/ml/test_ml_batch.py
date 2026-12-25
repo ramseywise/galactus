@@ -127,6 +127,20 @@ def test_an_empty_partition_is_refused_and_writes_nothing(service, tmp_path):
     assert not (tmp_path / "scores").exists()
 
 
+def test_an_empty_rerun_marks_the_stale_status_refused(service, tmp_path):
+    path = _run(service, tmp_path)
+    with pytest.raises(EmptyPartitionError):
+        _run(service, tmp_path, frame=_frame().iloc[0:0])
+    assert json.loads((path.parent / "_status.json").read_text())["status"] == "refused"
+
+
+def test_a_missing_passthrough_rerun_marks_the_stale_status_refused(service, tmp_path):
+    path = _run(service, tmp_path)
+    with pytest.raises(SchemaMismatchError):
+        _run(service, tmp_path, frame=_frame().drop(columns=["note"]))
+    assert json.loads((path.parent / "_status.json").read_text())["status"] == "refused"
+
+
 def test_an_all_null_nullable_column_refuses_in_batch(train, tmp_path):
     train = train.assign(b=lambda d: d["b"].astype(float).where(d.index > 0))
     meta = ModelMetadata(

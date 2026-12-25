@@ -227,7 +227,7 @@ def run_classification(
         }
         try:
             result = _fit_one(**fit_kwargs)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failing model is skipped and recorded
             logger.warning("model %s failed and was skipped: %s", name, exc)
             skipped[name] = f"{type(exc).__name__}: {exc}"
             continue
@@ -236,7 +236,7 @@ def run_classification(
         if tuning_cfg is not None and get_search_space(name) is not None:
             try:
                 results.append(_fit_one(**fit_kwargs, tuning=tuning_cfg))  # f"{name}_tuned"
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - a failing tuned model is skipped and recorded
                 logger.warning("model %s_tuned failed and was skipped: %s", name, exc)
                 skipped[f"{name}_tuned"] = f"{type(exc).__name__}: {exc}"
 
@@ -497,7 +497,7 @@ def _calibrate(*, pipeline: Any, x: pd.DataFrame, y: pd.Series, cv: list, raw_pr
     try:
         calibrated = calibrate_classifier(clone(pipeline), method=method, cv=3)
         adjusted = cross_val_predict(calibrated, x, y, cv=cv, method="predict_proba")[:, -1]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - calibration is optional; logged, uncalibrated probabilities reported
         logger.warning("calibration failed, reporting uncalibrated probabilities: %s", exc)
         return None
 

@@ -9,26 +9,46 @@ scientists doing discovery-to-delivery work, not agent evaluation).
 
 ```
 ml/
-├── regression/           Logistic regression + RFE feature selection,
-│                         coefficient-significance tables and plots
-├── timeseries/            ARIMA/SARIMA forecasting with explicit assumption
-│                         checking (stationarity, autocorrelation, normality),
-│                         plus the preprocessing primitives it needs
-├── stats_testing/          A/B test statistics: power analysis, proportion
-│                         CIs, Mann-Whitney U, bootstrap Cliff's delta
+├── ingest/               Data contract: dtype, null and row-count checks before anything is assumed
+├── transform/            Column-type inference and the ColumnTransformer builder
+├── sampling/             Imbalance strategies and outlier handling, fold-safe
 ├── feature_engineering/  Lag/rolling/EWM/calendar/Fourier feature builders,
-│                         plus mutual-information/correlation/permutation
-│                         importance
+│                         plus mutual-information/correlation/permutation importance
+├── selection/            Registry of what can be fitted, per family and output
+├── evaluation/           Splitting, metrics, calibration, the decision rule
 ├── model_comparison/     Baseline model comparison (logistic regression vs.
 │                         random forest vs. LightGBM) on identical CV folds
-├── clustering/            Soft clustering via Gaussian Mixture Models
-└── markov/               Discrete-time Markov chains: fit, stationary, absorbing
-                          analysis, removal-effect journey attribution
+├── regression/           Logistic regression + RFE feature selection,
+│                         coefficient-significance tables and plots
+├── timeseries/           ARIMA/SARIMA forecasting with explicit assumption checking
+├── clustering/           Soft clustering via Gaussian Mixture Models
+├── text/                 TF-IDF text-classification baseline and leakage-safe split guard
+├── deep/                 Optional torch MLP / text encoder (under `include_deep_learning`)
+├── workflows/            Frame in, scored comparison out, one function per family
+├── reporting/            A run result as one self-contained HTML file
+├── stats_testing/        A/B statistics: power, proportion CIs, Mann-Whitney U,
+│                         Cliff's delta, CUPED, sequential tests
+├── causal/               Weighting (IPW, matching), DiD, RDD; each returns an estimate or an abstention
+├── policy/               Offline bandit policies and off-policy value estimators
+├── markov/               Discrete-time Markov chains: fit, stationary, absorbing
+│                         analysis, removal-effect journey attribution
+├── api/                  Scoring service, batch partition scoring, online endpoint, skew guard
+├── monitoring/           Drift detection against a reference sample
+└── pipeline/             Per-date runner around batch scoring and drift (see below)
+config.py, persistence.py, schemas.py   shared settings, model artifacts, contract schemas
 ```
 
-Each module is self-contained — import only what you need
-(`from ml.model_comparison.compare import compare_classifiers`). None of
-these modules import from each other or from `{{ py_project_root }}/{{ ai_source_root }}/agents/`.
+Most packages are self-contained: import only what you need
+(`from ml.model_comparison.compare import compare_classifiers`). The cross-package
+imports run one way, from the later stage to the earlier:
+
+- `workflows` -> `evaluation`, `sampling`, `selection`, `transform`; `reporting` -> `evaluation`, `workflows`
+- `selection` -> `evaluation`, `deep`; `deep` -> `text`; `transform` -> `model_comparison`
+- `api` -> `ingest`, `config`, `persistence`, `schemas`; `ingest` -> `config`, `schemas`
+- `pipeline` -> `api`, `monitoring`
+- `stats_testing` (CUPED) -> `causal`
+
+Nothing under `ml/` imports from `{{ py_project_root }}/{{ ai_source_root }}/agents/`.
 
 ## Pipeline runner (`ml/pipeline/`)
 

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+import checks
 import duckdb
 import pytest
-
-import checks
 from sqlmodels import SQL_DIR, run_models
 
 

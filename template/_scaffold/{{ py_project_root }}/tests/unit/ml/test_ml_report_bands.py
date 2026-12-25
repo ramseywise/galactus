@@ -7,12 +7,11 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.datasets import load_breast_cancer
-
 from ml.evaluation.band import choose_band
 from ml.evaluation.errors import error_slice_table, score_deciles
 from ml.reporting.html import render_report
 from ml.workflows.classification import run_classification
+from sklearn.datasets import load_breast_cancer
 
 
 def _folds(n, k=5):

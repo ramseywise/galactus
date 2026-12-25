@@ -31,7 +31,7 @@ def required_sample_size_proportions(
         ratio=1.0,
         alternative="two-sided",
     )
-    return int(math.ceil(n))
+    return math.ceil(n)
 
 
 def achieved_power_proportions(n_per_arm: int, p0: float, p1: float, alpha: float = 0.05) -> float:

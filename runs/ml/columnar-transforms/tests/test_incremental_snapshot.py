@@ -4,9 +4,8 @@ from datetime import datetime, timedelta
 
 import duckdb
 import pytest
-
-from sqlmodels import ensure_incremental_tables, incremental_load
 from snapshot import snapshot_table
+from sqlmodels import ensure_incremental_tables, incremental_load
 
 T0 = datetime(2024, 1, 1, 12, 0)
 

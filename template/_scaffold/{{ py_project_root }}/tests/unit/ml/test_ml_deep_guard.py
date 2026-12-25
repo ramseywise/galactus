@@ -11,11 +11,10 @@ import sys
 import types
 
 import pytest
-from sklearn.datasets import load_breast_cancer
-
 from ml.selection import registry
 from ml.selection.registry import _importable, _optional_import, get_models
 from ml.workflows import run_classification
+from sklearn.datasets import load_breast_cancer
 
 
 @pytest.fixture(autouse=True)

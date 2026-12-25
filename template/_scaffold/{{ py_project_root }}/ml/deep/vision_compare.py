@@ -195,7 +195,7 @@ def render_report(result: dict[str, Any]) -> str:
         f1 = f"{s['mean']:.3f} +- {s['std']:.3f}" if s else "n/a"
 
         def avg(k: str) -> float:
-            v = [r[k] for r in rs if r.get(k) is not None]
+            v = [r[k] for r in rs if r.get(k) is not None]  # noqa: B023 - called within the same loop iteration
             return float(np.mean(v)) if v else float("nan")
 
         status = ", ".join(f"{r['seed']}:{r['status']}" for r in rs)

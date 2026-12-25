@@ -79,7 +79,7 @@ def run_clustering(
                     n_clusters=n_clusters,
                 )
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failing model is skipped and recorded
             logger.warning("model %s failed and was skipped: %s", name, exc)
             skipped[name] = f"{type(exc).__name__}: {exc}"
 

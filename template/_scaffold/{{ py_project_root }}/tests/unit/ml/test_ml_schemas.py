@@ -8,8 +8,6 @@ test here asserts a rejection rather than an acceptance.
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
-
 from ml.schemas import (
     ColumnPlan,
     MetricValue,
@@ -20,6 +18,7 @@ from ml.schemas import (
     SplitSpec,
     ThresholdPolicy,
 )
+from pydantic import ValidationError
 
 
 def test_a_stage_contract_rejects_unknown_keys():

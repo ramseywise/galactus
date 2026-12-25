@@ -8,7 +8,6 @@ import sqlite3
 import numpy as np
 import pandas as pd
 import pytest
-
 from ml.ingest import (
     DataContractError,
     WatermarkCorruptError,
@@ -78,7 +77,7 @@ def test_new_rows_read_exactly_once(conn, store):
 
 def test_failed_downstream_rereads_batch(conn, store):
     def run():
-        batch = read_incremental(_reader(conn), "id", store, CONTRACT)
+        read_incremental(_reader(conn), "id", store, CONTRACT)
         raise RuntimeError("downstream write failed")  # before commit
 
     with pytest.raises(RuntimeError):

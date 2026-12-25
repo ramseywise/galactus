@@ -66,7 +66,7 @@ def sequential_decision(z_stats: Sequence[float], bounds: Sequence[float]) -> Se
     """First look whose |z| reaches its boundary, else continue."""
     if len(z_stats) > len(bounds):
         raise ValueError(f"{len(z_stats)} looks given but only {len(bounds)} planned")
-    for k, (z, b) in enumerate(zip(z_stats, bounds), start=1):
+    for k, (z, b) in enumerate(zip(z_stats, bounds, strict=False), start=1):
         if abs(z) >= b:
             return SequentialDecision("stop", k, k < len(bounds))
     return SequentialDecision("continue", None, False)

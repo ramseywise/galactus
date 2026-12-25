@@ -62,12 +62,21 @@ class MannWhitneyResult:
     significant: bool  # at alpha=0.05
 
 
+def _no_nan(x: np.ndarray, name: str) -> np.ndarray:
+    """Refuse NaN: a NaN p-value reads as `significant=False`, i.e. a null result."""
+    arr = np.asarray(x, dtype=float)
+    if np.isnan(arr).any():
+        raise ValueError(f"sample {name!r} contains NaN; drop or impute before testing")
+    return arr
+
+
 def mann_whitney_test(a: np.ndarray, b: np.ndarray) -> MannWhitneyResult:
     """Two-sided Mann-Whitney U test — a non-parametric alternative to the
     t-test, appropriate for skewed or ordinal metrics (e.g. response times,
     ratings) where normality can't be assumed."""
     from scipy.stats import mannwhitneyu
 
+    a, b = _no_nan(a, "a"), _no_nan(b, "b")
     result = mannwhitneyu(a, b, alternative="two-sided")
     # scipy's stub types this return value too generically to expose
     # .statistic/.pvalue — real attributes at runtime (SignificanceResult).
@@ -80,8 +89,7 @@ def cliffs_delta(a: np.ndarray, b: np.ndarray) -> float:
     """Cliff's delta: a rank-based, distribution-free effect size in [-1, 1].
     0 means the two groups are stochastically identical; |delta| close to 1
     means one group's values are almost always larger than the other's."""
-    a = np.asarray(a)
-    b = np.asarray(b)
+    a, b = _no_nan(a, "a"), _no_nan(b, "b")
     # Vectorized: for each element of a, count how many of b it exceeds/is
     # exceeded by, summed — equivalent to the naive O(n*m) double loop but
     # using numpy broadcasting instead of a Python-level loop per element.

@@ -124,7 +124,7 @@ def check_arima_assumptions(
                     f"Non-normal residuals (JB p={jb_pval:.3f}). "
                     "Prediction intervals are approximate — use bootstrap PI."
                 )
-        except Exception:
+        except Exception:  # noqa: BLE001 - diagnostic is optional; warn and skip
             warnings.append("Could not fit diagnostic AR(1) — skipping residual tests")
     except ImportError:
         warnings.append("statsmodels/scipy not available — skipping residual diagnostics")
@@ -324,7 +324,7 @@ class ARIMAForecaster:
             p, d, q = self.order
             model = StatsARIMA(values, order=(p, d, q), exog=exog).fit()
             return ("statsmodels", model)
-        except Exception:
+        except Exception:  # noqa: BLE001 - statsmodels may fail any way; fall back to the naive forecast
             return ("naive", values.copy())
 
     def _generate_forecast(

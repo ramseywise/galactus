@@ -7,7 +7,6 @@ import sys
 
 import pandas as pd
 import pytest
-
 from ml.config import IngestSettings
 from ml.ingest import (
     DataContractError,
@@ -149,7 +148,7 @@ def test_sql_format_paramstyle_passes_text_and_params_through(monkeypatch, tmp_p
         def execute(self, q, p):
             executed.append((q, p))
 
-        _rows = [(1, 1.0)]
+        _rows = [(1, 1.0)]  # noqa: RUF012 - test double
 
         def fetchmany(self, n):
             out, self._rows = self._rows, []

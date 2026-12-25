@@ -51,7 +51,7 @@ def scale_difficulty(base: Difficulty, k: float) -> Difficulty:
         noise_sigma=base.noise_sigma * k,
         max_rotation_deg=base.max_rotation_deg * k,
         blur_sigma=base.blur_sigma * k,
-        position_jitter=int(round(base.position_jitter * k)),
+        position_jitter=round(base.position_jitter * k),
         shared_header_prob=min(HEADER_PROB_CAP, base.shared_header_prob * k),
     )
 
@@ -101,8 +101,8 @@ class _Pen:
 
     def fill(self, x0: float, y0: float, x1: float, y1: float, value: float | None = None) -> None:
         s, n = self.s, self.size
-        xa, xb = sorted((int(round(x0 * s)), int(round(x1 * s))))
-        ya, yb = sorted((int(round(y0 * s)), int(round(y1 * s))))
+        xa, xb = sorted((round(x0 * s), round(x1 * s)))
+        ya, yb = sorted((round(y0 * s), round(y1 * s)))
         xa, ya, xb, yb = max(xa, 0), max(ya, 0), min(max(xb, xa + 1), n), min(max(yb, ya + 1), n)
         if xa < n and ya < n and xb > 0 and yb > 0:
             self.c[ya:yb, xa:xb] = self.ink if value is None else value

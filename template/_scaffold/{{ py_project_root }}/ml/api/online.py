@@ -32,6 +32,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from ml.api.auth import require_token
 from ml.api.predict import ScoringService
@@ -116,7 +117,9 @@ def create_app(model_path: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=f"missing column(s): {incomplete[:10]}")
 
         try:
-            decisions = service.score(pd.DataFrame(parsed.rows, columns=features))
+            decisions = await run_in_threadpool(
+                service.score, pd.DataFrame(parsed.rows, columns=features)
+            )
         except SchemaMismatchError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return ScoreReply(

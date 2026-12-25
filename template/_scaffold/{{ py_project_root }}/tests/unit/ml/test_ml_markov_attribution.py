@@ -13,7 +13,6 @@ import dataclasses
 
 import numpy as np
 import pytest
-
 from ml.markov import Attribution, MarkovChain, Refusal, removal_effects
 
 RAW_A = 1 - 0.10 / 0.43

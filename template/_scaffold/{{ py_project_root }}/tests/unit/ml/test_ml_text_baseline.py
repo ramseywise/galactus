@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from sklearn.metrics import f1_score
-
 from ml.text import data as text_data
 from ml.text.baseline import (
     TextLeakageError,
@@ -16,6 +14,7 @@ from ml.text.baseline import (
     train_val_split,
 )
 from ml.text.compare import macro_f1
+from sklearn.metrics import f1_score
 
 
 def _toy(n_per_class: int = 30, seed: int = 0):

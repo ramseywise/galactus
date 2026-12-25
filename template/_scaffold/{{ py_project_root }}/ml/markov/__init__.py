@@ -16,8 +16,8 @@ from .attribution import Attribution, removal_effects
 from .chain import Abstain, MarkovChain, Refusal, Stationary
 
 __all__ = [
-    "Abstain",
     "AbsorbingAnalysis",
+    "Abstain",
     "Attribution",
     "MarkovChain",
     "Refusal",

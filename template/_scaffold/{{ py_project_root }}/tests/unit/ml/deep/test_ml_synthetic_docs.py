@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from ml.deep import synthetic_docs as sd
 
 
@@ -69,7 +68,7 @@ def test_folder_dataset_roundtrip_and_train_only_augmentation(tmp_path):
     ds = sd.FolderImageDataset(tmp_path)
     assert list(ds.classes_) == sorted(sd.CLASSES)
     assert len(ds) == 24
-    img, label = ds[0]
+    img, _label = ds[0]
     assert img.dtype == np.uint8 and img.shape == X.shape[1:]
     X2, y2 = ds.load_all()
     # same multiset of (class name, image) pairs as what was written
@@ -114,8 +113,8 @@ def test_difficulty_scaling_rules():
 
 def test_difficulty_frozen_constants_are_pinned():
     # An edit to either value must be justified in the plan (calibration record, amendment C4).
-    assert sd.DEFAULT_DIFFICULTY == sd.Difficulty(60.0, 15.0, 2.5, 10, 0.75)
-    assert sd.DEFAULT_DIFFICULTY == sd.CALIBRATION_CANDIDATES[-1]
+    assert sd.Difficulty(60.0, 15.0, 2.5, 10, 0.75) == sd.DEFAULT_DIFFICULTY
+    assert sd.CALIBRATION_CANDIDATES[-1] == sd.DEFAULT_DIFFICULTY
     assert sd.difficulty_fingerprint() == FINGERPRINT
 
 

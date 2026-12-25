@@ -3,10 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold
-from sklearn.pipeline import Pipeline
-
 from ml.transform import (
     ColumnPlan,
     TabularPreprocessor,
@@ -14,6 +10,9 @@ from ml.transform import (
     build_transformer,
     infer_column_types,
 )
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+from sklearn.pipeline import Pipeline
 
 RANDOM_STATE = 42
 

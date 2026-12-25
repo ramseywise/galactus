@@ -9,6 +9,7 @@ nothing is silently mapped, made uniform or returned as NaN/-inf.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -106,7 +107,7 @@ class MarkovChain:
         k = len(names)
         counts = np.zeros((k, k))
         for seq in seqs:
-            for a, b in zip(seq[:-1], seq[1:]):
+            for a, b in itertools.pairwise(seq):
                 counts[index[a], index[b]] += 1
 
         support = counts > 0
@@ -241,7 +242,7 @@ class MarkovChain:
             if p0 <= 0:
                 return Abstain(f"zero initial probability for {seq[0]!r}")
             total += math.log(p0)
-        for a, b in zip(seq[:-1], seq[1:]):
+        for a, b in itertools.pairwise(seq):
             p = self.transition_matrix[self._index[a], self._index[b]]
             if p <= 0:
                 return Abstain(f"zero-probability transition {a}->{b} (unobserved at alpha=0)")

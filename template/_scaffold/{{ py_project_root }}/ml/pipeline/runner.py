@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import shutil
 import time
@@ -36,6 +37,8 @@ from ml.pipeline.core import (
     code_version as compute_code_version,
 )
 from ml.pipeline.lineage import mark_stale, write_failed_lineage, write_lineage
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -145,8 +148,15 @@ def run_partition(
         if failed_at is not None:
             for later in steps[failed_at + 1 :]:
                 record.steps.append({"step": later.name, "status": "not_run", "reason": None})
-                with contextlib.suppress(Exception):
+                try:
                     mark_stale(ctx, partition, later)
+                except OSError as exc:
+                    # the run is already failed (exit 3); say the stale marker is missing too
+                    logger.warning("could not mark %s stale: %s", later.name, exc)
+                    record.error = (
+                        f"{record.error}; could not mark {later.name} stale: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
             record.status = "failed"
         else:
             record.status = "ok_with_skips" if record.skipped_steps else "ok"

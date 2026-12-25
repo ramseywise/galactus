@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-
 from ml.causal.guards import PostTreatmentCovariateError, UndeclaredCovariateTimingError
 from ml.stats_testing.cuped import cuped_adjust
 

@@ -40,7 +40,7 @@ from ml.schemas import DataContract
 _FETCH_SIZE = 1000
 
 
-class IngestRefused(RuntimeError):
+class IngestRefused(RuntimeError):  # noqa: N818 - public name; renaming would break callers
     """A read was refused: missing configuration, empty result, or an unavailable
     optional dependency. Nothing was read past the refusal."""
 

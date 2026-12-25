@@ -24,7 +24,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -42,7 +42,7 @@ _DDL = (
   approver_id TEXT, decision TEXT, consumed INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
   UNIQUE(thread_id, args_hash))""",
     """CREATE TABLE IF NOT EXISTS noop_sends (
-  idempotency_key TEXT PRIMARY KEY, body TEXT NOT NULL, at TEXT NOT NULL)""",
+  send_key TEXT PRIMARY KEY, body TEXT NOT NULL, at TEXT NOT NULL)""",
 )
 
 _COLUMNS = (
@@ -53,7 +53,7 @@ _COLUMNS = (
 
 def utcnow() -> datetime:
     """The one clock: aware UTC. The route, the nodes and `propose` all use it."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -88,9 +88,7 @@ def _parse_deadline(value: object) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def evaluate(
-    record: ApprovalRecord | None, *, now: datetime, requester_id: object
-) -> Verdict:
+def evaluate(record: ApprovalRecord | None, *, now: datetime, requester_id: object) -> Verdict:
     """Turn a stored record and a clock into a verdict. Pure; fails closed.
 
     Order matters: anything unreadable is `denied`; a deadline in the past is `expired`
@@ -164,7 +162,7 @@ class ApprovalStore:
                 requester_id,
                 args_json,
                 args_hash,
-                deadline.astimezone(timezone.utc).isoformat(),
+                deadline.astimezone(UTC).isoformat(),
             ),
         )
         await db.commit()
@@ -219,11 +217,11 @@ class ApprovalStore:
         await db.commit()
         return cursor.rowcount > 0
 
-    async def record_send(self, idempotency_key: str, body: str) -> bool:
+    async def record_send(self, send_key: str, body: str) -> bool:
         db = self._db()
         cursor = await db.execute(
-            "INSERT OR IGNORE INTO noop_sends (idempotency_key, body, at) VALUES (?, ?, ?)",
-            (idempotency_key, body, utcnow().isoformat()),
+            "INSERT OR IGNORE INTO noop_sends (send_key, body, at) VALUES (?, ?, ?)",
+            (send_key, body, utcnow().isoformat()),
         )
         await db.commit()
         return cursor.rowcount > 0
@@ -243,23 +241,23 @@ class NoopSendClient:
     no mutable target does not need.
     """
 
-    def __init__(self, store: ApprovalStore) -> None:
-        self._store = store
+    def __init__(self, ledger: ApprovalStore) -> None:
+        self._ledger = ledger
 
-    async def send(self, *, idempotency_key: str, body: str) -> bool:
-        return await self._store.record_send(idempotency_key, body)
+    async def send(self, *, send_key: str, body: str) -> bool:
+        return await self._ledger.record_send(send_key, body)
 
 
-_store: ApprovalStore | None = None
+_active: ApprovalStore | None = None
 
 
 def set_store(store: ApprovalStore | None) -> None:
     """Install the process-wide store (lifespan startup, tests)."""
-    global _store
-    _store = store
+    global _active
+    _active = store
 
 
 def get_store() -> ApprovalStore:
-    if _store is None:
+    if _active is None:
         raise RuntimeError("approval store is not configured")
-    return _store
+    return _active

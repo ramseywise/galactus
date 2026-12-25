@@ -7,10 +7,9 @@ import logging
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.datasets import load_breast_cancer, load_iris
-
 from ml.workflows import classification
 from ml.workflows.classification import run_classification
+from sklearn.datasets import load_breast_cancer, load_iris
 
 
 @pytest.fixture(scope="module")

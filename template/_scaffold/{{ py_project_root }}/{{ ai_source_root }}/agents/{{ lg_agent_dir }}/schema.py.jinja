@@ -24,7 +24,11 @@ class ChatResponse(BaseModel):
     blocked: bool = False
 {%- if include_approval_gate %}
     status: Literal[
-        "answered", "pending_approval", "approval_denied", "approval_expired", "approval_unavailable"
+        "answered",
+        "pending_approval",
+        "approval_denied",
+        "approval_expired",
+        "approval_unavailable",
     ] = "answered"
     approval_id: str | None = None
 

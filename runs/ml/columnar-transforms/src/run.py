@@ -18,9 +18,9 @@ import duckdb
 
 sys.path.append(str(Path(__file__).resolve().parent))
 
-import columnar  # noqa: E402
-from checks import accepted_values, not_null, relationships, unique  # noqa: E402
-from sqlmodels import SQL_DIR, run_models  # noqa: E402
+import columnar
+from checks import accepted_values, not_null, relationships, unique
+from sqlmodels import SQL_DIR, run_models
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 

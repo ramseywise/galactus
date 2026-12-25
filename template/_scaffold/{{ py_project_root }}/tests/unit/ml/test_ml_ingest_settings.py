@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
-
 from ml.config import IngestSettings
 from ml.ingest import IngestRefused
+from pydantic import ValidationError
 
 
 @pytest.fixture(autouse=True)

@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import columnar
 import duckdb
 import pytest
-
-import columnar
 from columnar import ScanStatsParseError, parse_scan_plan, scan_stats
 
 N_DAYS = 8

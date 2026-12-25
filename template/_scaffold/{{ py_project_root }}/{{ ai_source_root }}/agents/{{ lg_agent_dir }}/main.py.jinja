@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 {%- endif %}
 
-from fastapi import Depends, {% if include_approval_gate %}HTTPException, {% endif %}FastAPI
+from fastapi import Depends, {% if include_approval_gate %}FastAPI, HTTPException{% else %}FastAPI{% endif %}
 from fastapi.responses import JSONResponse
 from langchain_core.runnables import RunnableConfig
 {%- if include_approval_gate %}
@@ -43,15 +43,15 @@ async def lifespan(app: FastAPI):
     # Refuse to start before anything is opened: a gate on a checkpointer that loses a
     # paused run, or on a path that cannot be opened, must not come up (contract 6).
     require_durable(True)
-    store = approvals.ApprovalStore()
-    await store.setup()
-    approvals.set_store(store)
+    ledger = approvals.ApprovalStore()
+    await ledger.setup()
+    approvals.set_store(ledger)
     _graph = build_graph(await aget_checkpointer())
     try:
         yield
     finally:
         approvals.set_store(None)
-        await store.close()
+        await ledger.close()
         await aclose_checkpointer()
 {%- else %}
     _graph = build_graph()
@@ -217,8 +217,8 @@ async def chat_resume(
         raise HTTPException(status_code=503, detail="approver_unreadable")
     config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
     try:
-        store = approvals.get_store()
-        record = await store.get(request.approval_id)
+        ledger = approvals.get_store()
+        record = await ledger.get(request.approval_id)
         snapshot = await _graph.aget_state(config)
     except Exception:
         raise HTTPException(status_code=503, detail="approval_unreadable") from None
@@ -230,7 +230,7 @@ async def chat_resume(
         raise HTTPException(status_code=404, detail="Not found")
     try:
         # First decision on the row wins and is final; the resume value carries no grant.
-        await store.decide(request.approval_id, request.thread_id, approver_id, request.decision)
+        await ledger.decide(request.approval_id, request.thread_id, approver_id, request.decision)
     except Exception:
         raise HTTPException(status_code=503, detail="approval_unreadable") from None
     with invoke_agent_span(
@@ -238,9 +238,7 @@ async def chat_resume(
         session_id=request.thread_id,
         model=settings.lg_model,
     ):
-        result = await _graph.ainvoke(
-            Command(resume={"approval_id": request.approval_id}), config
-        )
+        result = await _graph.ainvoke(Command(resume={"approval_id": request.approval_id}), config)
     return _chat_response(result)
 {%- endif %}
 

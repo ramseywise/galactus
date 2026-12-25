@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-
 from ml.causal.guards import PostTreatmentCovariateError, UndeclaredCovariateTimingError
 from ml.causal.result import UNMEASURED_CONFOUNDING
 from ml.causal.weighting import (
@@ -159,3 +158,21 @@ def test_post_treatment_and_undeclared_covariates_raise():
         estimate_propensity(df, "t", ["x1", "mediator"], {"x1": "pre"})
     with pytest.raises(PostTreatmentCovariateError):
         ipw_ate(df, "t", "y", ["mediator"], {"mediator": "post"})
+
+
+def test_match_weights_with_an_empty_arm_abstains_instead_of_raising():
+    from ml.causal.weighting import _match_weights
+
+    ps = np.full(6, 0.5)
+    for arm in (0, 1):
+        w, share = _match_weights(ps, np.full(6, arm))
+        assert share == 0.0
+        assert not w.any()
+
+
+def test_ipw_bootstrap_with_empty_arm_resamples_reports_no_ci_not_zerodivision():
+    df = _frame(12, 0)
+    df["t"] = [1] + [0] * 11  # a resample misses the lone treated unit about a third of the time
+    _eff, ci, se = ipw_ate(df, "t", "y", COLS, TIMING, n_boot=60, seed=1)
+    assert np.isnan(se)
+    assert np.isnan(ci[0]) and np.isnan(ci[1])

@@ -805,6 +805,41 @@ RENDER_MATRIX = [
         ],
         "absent_paths": ["infra"],
     },
+    {
+        # Opt-in approval gate (A4): a human approval step before a stand-in `send`. It
+        # needs the single topology and split_service (session identity); the default
+        # rows above assert none of its files render.
+        "label": "python approval gate",
+        "flags": [
+            "-d",
+            "project_name=TestProject",
+            "-d",
+            "scaffold_full_project=true",
+            "-d",
+            "primary_backend_language=python",
+            "-d",
+            "primary_chat_agent=lg_agent",
+            "-d",
+            "agent_topology=single",
+            "-d",
+            "frontend_backend_topology=split_service",
+            "-d",
+            "include_approval_gate=true",
+            "-d",
+            "include_agent_reference_library=false",
+            "-d",
+            "global_skills_source=none",
+            "-d",
+            "enable_macos_notifications=false",
+        ],
+        "expect_paths": [
+            "backend/src/agents/assistant/approvals.py",
+            "backend/src/agents/assistant/nodes/approval.py",
+            "tests/unit/agents/test_approval_gate.py",
+            "tests/unit/agents/test_approval_routes.py",
+            "tests/unit/agents/test_checkpointer.py",
+        ],
+    },
 ]
 
 

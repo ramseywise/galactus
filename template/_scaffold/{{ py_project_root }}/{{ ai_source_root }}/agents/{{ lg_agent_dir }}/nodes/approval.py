@@ -72,12 +72,12 @@ async def request_approval_node(state: State, config: RunnableConfig) -> dict[st
         # approver, so nothing is proposed.
         return _stop("approval_unavailable")
     try:
-        store = approvals.get_store()
+        ledger = approvals.get_store()
         deadline = approvals.utcnow() + timedelta(seconds=settings.approval_ttl_seconds)
-        approval_id = await store.propose(
+        approval_id = await ledger.propose(
             thread_id, requester, {"body": state.get("answer", "")}, nonce, deadline
         )
-        record = await store.get(approval_id)
+        record = await ledger.get(approval_id)
     except Exception:
         log.warning("approval.request_failed", exc_info=True)
         return _stop("approval_unavailable")
@@ -96,14 +96,17 @@ async def request_approval_node(state: State, config: RunnableConfig) -> dict[st
 async def finish_approval(state: State) -> dict[str, Any]:
     """After resume: read the stored record, evaluate, consume once."""
     try:
-        store = approvals.get_store()
-        record = await store.get(state.get("approval_id"))
+        ledger = approvals.get_store()
+        record = await ledger.get(state.get("approval_id"))
         verdict = approvals.evaluate(
             record, now=approvals.utcnow(), requester_id=state.get("requester_id")
         )
-        if verdict == "approved" and record is not None:
-            if not await store.consume(record.approval_id):
-                verdict = "denied"
+        if (
+            verdict == "approved"
+            and record is not None
+            and not await ledger.consume(record.approval_id)
+        ):
+            verdict = "denied"
     except Exception:
         log.warning("approval.read_failed", exc_info=True)
         return _stop("approval_unavailable")
@@ -119,15 +122,15 @@ async def await_approval_node(state: State) -> dict[str, Any]:
 
 async def send_node(state: State) -> dict[str, Any]:
     try:
-        store = approvals.get_store()
-        record = await store.get(state.get("approval_id"))
+        ledger = approvals.get_store()
+        record = await ledger.get(state.get("approval_id"))
         if record is None or not record.consumed:
             return _stop("approval_unavailable")
-        if not await store.mark_sent(record.approval_id):
+        if not await ledger.mark_sent(record.approval_id):
             return _stop("approval_unavailable")
         body = json.loads(record.args)["body"]
-        await approvals.NoopSendClient(store).send(
-            idempotency_key=f"{record.thread_id}:{record.args_hash}", body=body
+        await approvals.NoopSendClient(ledger).send(
+            send_key=f"{record.thread_id}:{record.args_hash}", body=body
         )
     except Exception:
         log.warning("approval.send_failed", exc_info=True)

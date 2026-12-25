@@ -103,6 +103,17 @@ def score_partition(
     if not _PARTITION.match(partition):
         raise ValueError("partition must be a plain name: letters, digits, '.', '_', '=', '-'")
     if frame.empty:
+        # A re-run that finds nothing must not leave the last run's "scored" status standing.
+        previous = Path(out_dir) / "scores" / partition
+        if previous.exists():
+            _write_status(
+                previous,
+                {
+                    "status": "refused",
+                    "reason": "the partition has zero rows",
+                    "model_version": service.model_version,
+                },
+            )
         raise EmptyPartitionError("the partition has zero rows; nothing was written.")
     clash = _OWN_COLUMNS & set(map(str, passthrough))
     if clash:
@@ -115,7 +126,11 @@ def score_partition(
     carried = ([id_column] if id_column else []) + list(passthrough)
     absent = [c for c in carried if c not in frame.columns]
     if absent:
-        raise SchemaMismatchError(f"declared id/passthrough column(s) missing: {absent}")
+        reason = f"declared id/passthrough column(s) missing: {absent}"
+        _write_status(
+            directory, {"status": "refused", "reason": reason, "model_version": model_version}
+        )
+        raise SchemaMismatchError(reason)
 
     try:
         if id_column is not None and frame[id_column].duplicated().any():

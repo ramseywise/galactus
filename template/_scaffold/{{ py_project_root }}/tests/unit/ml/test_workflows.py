@@ -12,14 +12,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.datasets import load_breast_cancer, make_blobs, make_classification, make_regression
-from sklearn.pipeline import Pipeline
-
 from ml.evaluation.metrics import RegressionMetrics
 from ml.evaluation.splitting import assert_no_group_leakage
 from ml.transform.columns import ColumnPlan
 from ml.workflows import run_classification, run_clustering, run_prediction
 from ml.workflows.base import ModelResult, RunResult, TransformLeakageError
+from sklearn.datasets import load_breast_cancer, make_blobs, make_classification, make_regression
+from sklearn.pipeline import Pipeline
 
 RANDOM_STATE = 42
 

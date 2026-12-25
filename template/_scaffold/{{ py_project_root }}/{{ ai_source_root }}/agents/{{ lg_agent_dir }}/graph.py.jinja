@@ -57,9 +57,7 @@ def build_graph({% if include_approval_gate %}checkpointer=None{% endif %}):
             route_after_request,
             {"end": END, "await_approval": "await_approval"},
         )
-        .add_conditional_edges(
-            "await_approval", route_after_approval, {"end": END, "send": "send"}
-        )
+        .add_conditional_edges("await_approval", route_after_approval, {"end": END, "send": "send"})
         .add_edge("send", END)
 {%- else %}
         .add_edge("generate", END)
@@ -118,9 +116,7 @@ def build_graph({% if include_approval_gate %}checkpointer=None{% endif %}):
             route_after_request,
             {"end": END, "await_approval": "await_approval"},
         )
-        .add_conditional_edges(
-            "await_approval", route_after_approval, {"end": END, "send": "send"}
-        )
+        .add_conditional_edges("await_approval", route_after_approval, {"end": END, "send": "send"})
         .add_edge("send", END)
 {%- else %}
         .add_edge("generate", END)

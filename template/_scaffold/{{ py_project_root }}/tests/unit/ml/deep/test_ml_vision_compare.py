@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import pytest
 import torch
+from ml.deep import vision_compare as vc
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 
-from ml.deep import vision_compare as vc
-
-TINY = dict(n_train=80, n_test=40, cnn_kwargs={"epochs": 1, "max_seconds": 60.0})
+TINY = {"n_train": 80, "n_test": 40, "cnn_kwargs": {"epochs": 1, "max_seconds": 60.0}}
 
 
 def _row(arm, seed, f1, status="ok", reason=None):

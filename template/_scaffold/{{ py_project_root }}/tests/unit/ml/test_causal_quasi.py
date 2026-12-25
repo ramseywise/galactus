@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-
 from ml.causal.quasi import (
     REASON_BANDWIDTH,
     REASON_FEW_CLUSTERS,
@@ -112,3 +111,18 @@ def test_sorted_running_variable_abstains():
     res = regression_discontinuity(_rdd(seed=8, sorted_=True), "r", "y", 0.0)
     assert REASON_SORTING in res.abstain
     assert res.effect is None
+
+
+def test_did_records_the_nan_rows_it_drops():
+    panel = _panel(seed=1)
+    panel.loc[panel.index[-5:], "y"] = np.nan
+    res = diff_in_diff(panel, "unit", "t", "g", "y", post_start=6)
+    assert res.abstain is None
+    assert res.details["n_rows_dropped_nan"] == 5
+    assert res.details["n_rows_used"] == len(panel) - 5
+
+
+def test_placebo_with_too_few_points_abstains_not_nan():
+    df = pd.DataFrame({"r": np.linspace(-1, 1, 12), "y": np.arange(12.0)})
+    res = placebo_cutoff_check(df, "r", "y", 0.0)
+    assert res.effect is None and res.ci is None and res.abstain

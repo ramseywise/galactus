@@ -525,7 +525,7 @@ def _feature_importance(model: ModelResult) -> list[tuple[str, float]]:
 
         try:
             names = [str(n) for n in preprocess.get_feature_names_out()]
-        except Exception:
+        except Exception:  # noqa: BLE001 - third-party transformer; fall back to positional names
             names = [f"f{i}" for i in range(len(values))]
 
         if len(names) != len(values):
@@ -533,7 +533,7 @@ def _feature_importance(model: ModelResult) -> list[tuple[str, float]]:
 
         order = np.argsort(values)[::-1][:12]
         return [(names[i], float(values[i])) for i in order]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - importance is optional; logged and omitted
         logger.debug("feature importance unavailable for %s: %s", model.name, exc)
         return []
 

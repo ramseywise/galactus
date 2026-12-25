@@ -266,6 +266,20 @@ def test_failing_second_step_leaves_first_output_and_marks_the_rest_not_run(tmp_
     assert _lineage(tmp_path, "three")["stale_since_run_id"] == record.run_id
 
 
+def test_a_failing_mark_stale_is_surfaced_in_the_run_record(tmp_path, monkeypatch):
+    import ml.pipeline.runner as runner
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner, "mark_stale", broken)
+    steps3 = [*_toy_steps(fail_second=True), Step("three", _noop)]
+    record = run_partition(steps3, P, out_dir=tmp_path, code_version=CV)
+    assert record.status == "failed"
+    assert "could not mark three stale" in record.error
+    assert "disk full" in record.error
+
+
 def test_failed_run_says_failed_even_when_stale_outputs_exist(tmp_path):
     run_partition(_toy_steps(), P, out_dir=tmp_path, code_version=CV)
     run_partition(_toy_steps(fail_second=True), P, out_dir=tmp_path, code_version=CV)

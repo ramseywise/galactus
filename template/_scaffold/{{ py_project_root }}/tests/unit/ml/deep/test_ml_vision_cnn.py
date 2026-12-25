@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-
 from ml.deep import synthetic_docs as sd
 from ml.deep.vision_cnn import hog_features
 
@@ -33,14 +32,13 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 import torch  # noqa: E402
-from sklearn.base import clone  # noqa: E402
-
 from ml.deep.vision_cnn import (  # noqa: E402
     ConvDocClassifier,
     classify_vision_fit,
     majority_floor,
 )
 from ml.text.compare import macro_f1  # noqa: E402
+from sklearn.base import clone  # noqa: E402
 
 SCAFFOLD_ROOT = Path(__file__).resolve().parents[4]
 

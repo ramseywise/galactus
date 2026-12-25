@@ -22,13 +22,24 @@ sys.path.insert(0, str(_ROOT / "template" / "_scaffold" / "{{ py_project_root }}
 sys.path.insert(0, str(_HERE))
 
 import readout_data as rd  # noqa: E402
-from ml.causal.quasi import diff_in_diff, placebo_cutoff_check, regression_discontinuity  # noqa: E402
-from ml.causal.result import UNMEASURED_CONFOUNDING, CausalResult  # noqa: E402
+from ml.causal.quasi import (  # noqa: E402
+    diff_in_diff,
+    placebo_cutoff_check,
+    regression_discontinuity,
+)
+from ml.causal.result import CausalResult  # noqa: E402
 from ml.causal.weighting import adjust_effect  # noqa: E402
 from ml.stats_testing.ab_test import mann_whitney_test, required_sample_size  # noqa: E402
 from ml.stats_testing.cuped import cuped_adjust  # noqa: E402
-from ml.stats_testing.power import achieved_power_mean, required_sample_size_proportions  # noqa: E402
-from ml.stats_testing.sequential import obrien_fleming_bounds, sequential_decision, srm_check  # noqa: E402
+from ml.stats_testing.power import (  # noqa: E402
+    achieved_power_mean,
+    required_sample_size_proportions,
+)
+from ml.stats_testing.sequential import (  # noqa: E402
+    obrien_fleming_bounds,
+    sequential_decision,
+    srm_check,
+)
 
 # Frozen tolerances (plan, 2026-12-25). A miss is reported, not retuned.
 TOL = {"cuped": 0.03, "ipw": 0.05, "match": 0.07, "rdd": 0.4}  # did: interval coverage, see gates()
@@ -132,8 +143,11 @@ def gates(readout: dict) -> dict[str, bool]:
             # Decision 2026-12-25 (Ramsey: "go with your recos"): the fixed 0.3 point
             # tolerance failed 7 of 20 seeds in the seed sweep (pass rate 0.65), because
             # 0.3 is about one standard error of DiD on this panel. The estimator's claim
-            # is its clustered 95% interval (coverage 0.938 over 194 reps in the unit
-            # test), so the gate checks that the interval covers the truth.
+            # is its clustered 95% interval, so the gate checks that the interval covers
+            # the truth. Measured on this gate's own panel (did_panel, 100 units): the
+            # 20-seed sweep pass rate is 0.90 (18/20), a small sample around the nominal
+            # 0.95. The 0.938 coverage in the estimator's unit test is a separate 194-rep
+            # run on that test's own panel generator, not evidence about this panel.
             lo, hi = s.get("ci") or (float("nan"), float("nan"))
             out[name] = k == "effect" and lo <= s["truth"] <= hi
         elif name == "rdd":
