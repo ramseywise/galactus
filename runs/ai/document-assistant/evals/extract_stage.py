@@ -247,7 +247,10 @@ def run_extract_stage(
             got = stored.get((row["doc_id"], name))
             record = {"index": len(row_records), "kind": "ok", "correct": True}
             row_records.append(record)
-            if got is None or got.low_confidence:
+            if got is None:
+                record.update(kind="not_stored", correct=False)
+                continue
+            if got.low_confidence:
                 record.update(kind="low_on_clean", correct=False)
                 continue
             if got.value == str(row["fields"][name]):

@@ -807,7 +807,9 @@ def test_case28_full_scripted_run_passes(
     assert "figure_exact: 1.0000 [57/57] [scripted]" in cli.out
     assert "answer_rate: 1.0000 [57/57] [scripted]" in cli.out
     assert "abstain_reasons: 1.0000 [17/17]" in cli.out
-    assert "tool-level harness, scripted replies (graph routing not built)" in cli.out
+    assert (
+        "tool-level harness, scripted replies (this stage does not go through the graph)" in cli.out
+    )
     answered = [r for r in cli.figures["outcome_rows"].values() if r.answered]
     assert len(answered) == 57
     for outcome in answered:

@@ -91,7 +91,7 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/agent.py', symbol: _guardrail_callback, where: template}
 - note: generative-ai/06-observability/01-tracing-with-langfuse
   status: partial
-  note_text: The Langfuse helpers (get_tracer, trace_span, record_feedback, record_cost) have zero callers in the AI tree; the live path is OpenTelemetry through spans.py.jinja. The TypeScript side is OTel only, with no Langfuse client.
+  note_text: The Langfuse helpers (get_tracer, trace_span, record_feedback, record_cost) have no callers in the AI tree except record_cost, which the LangGraph gateway calls once per response; the live path is OpenTelemetry through spans.py.jinja. The TypeScript side is OTel only, with no Langfuse client.
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/observability.py.jinja', symbol: get_tracer, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja', symbol: trace_span, where: template}
@@ -508,11 +508,13 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "(?i)read_only|readonlyhint|requires_approval|approval_required|dry_run|idempotency_key"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "(?i)read_only|readonlyhint|requires_approval|approval_required|dry_run|idempotency_key"}
 - note: generative-ai/06-observability/06-cost-and-latency-dashboards
-  status: lacking
-  slice: A7
-  note_text: "The HTML eval report has no cost, token or latency panel; record_cost has no caller, so no cost reaches any report."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/reports/**/*.py", pattern: "(?i)cost|token|latency"}
+  status: partial
+  note_text: "The interaction HTML report has a cost and latency panel (per-case and total tokens, cache-hit rate, nearest-rank p50/p95 TTFT and tokens per second, dollars from a dated price table; an unknown model reads no price, never $0). record_cost is called once per response from the LangGraph gateway only; the rag_agent and integrations gateways do not call it. No recorder writes usage onto interactions yet (the gateway publishes last_usage(), a recorder must pass it to EvalInteraction), so the panel reads no usage recorded until one does. The price table holds only the model IDs found in the repo (claude-haiku-5-5); other models read no price. Prices as of 2026-12-25."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/reports/usage.py', symbol: summarize_usage, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/reports/renderer.py', symbol: render_html, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/pricing.py', symbol: cost_usd, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py', symbol: last_usage, where: template}
 - note: generative-ai/07-agentic-applications/06-application-patterns
   status: partial
   note_text: "A supervisor with a handoff cap exists behind agent_topology=supervisor for the LangGraph agent only (router, two workers with different tool grants, code-owned stop rules; the shipped retriever returns no passages, so it abstains until one is wired). The chatbot confirm-before-write, collaborative-editing and ambient patterns the note teaches, and a voice surface behind a copier option, are not built (A8b)."

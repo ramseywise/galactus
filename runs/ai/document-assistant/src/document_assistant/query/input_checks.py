@@ -353,9 +353,10 @@ def has_fields_trigger(question: str) -> bool:
 
 
 _WORKBOOK_WORDS = frozenset(
-    {"workbook", "workbooks", "spreadsheet", "spreadsheets", "sheet", "sheets", "tableur",
-     "tableurs", "classeur", "classeurs"}
+    {"workbook", "workbooks", "spreadsheet", "spreadsheets", "tableur", "tableurs", "classeur",
+     "classeurs"}
 )  # fmt: skip
+# Bare "sheet" is not a workbook word: "term sheet" and "balance sheet" are clause questions.
 _WORKBOOK_ID = re.compile(r"-workbook-\d+")
 _OPERATION_WORDS = frozenset(
     {"sum", "total", "average", "mean", "lowest", "highest", "minimum", "maximum", "difference",
@@ -366,15 +367,27 @@ _COLUMN_NOUNS = frozenset(
 )  # fmt: skip
 
 
+# A question that names a contract part or an invoice is about that document, whatever
+# operation word it carries. A missed workbook question abstains on the clause path; a stolen
+# clause question would lose its quote check, so the veto errs toward the miss.
+_DOCUMENT_NOUNS = frozenset(
+    {"clause", "clauses", "contract", "contracts", "agreement", "agreements", "article",
+     "articles", "section", "sections", "contrat", "contrats", "accord", "accords"}
+)  # fmt: skip
+
+
 def has_computation_trigger(question: str) -> bool:
-    """Whether the question names a workbook, or an operation beside a column noun."""
+    """Whether the question names a workbook, or an operation beside a column noun.
+
+    The second form does not hold when the question also names a contract part, an invoice
+    or a receipt; a workbook word or doc id always holds."""
     folded = _norm(question)
     words = set(_WORD.findall(folded))
-    return bool(
-        words & _WORKBOOK_WORDS
-        or _WORKBOOK_ID.search(folded)
-        or (words & _OPERATION_WORDS and words & _COLUMN_NOUNS)
-    )
+    if words & _WORKBOOK_WORDS or _WORKBOOK_ID.search(folded):
+        return True
+    if words & (_DOCUMENT_NOUNS | INVOICE_NOUNS | RECEIPT_NOUNS):
+        return False
+    return bool(words & _OPERATION_WORDS and words & _COLUMN_NOUNS)
 
 
 def detect_shape(question: str) -> str:

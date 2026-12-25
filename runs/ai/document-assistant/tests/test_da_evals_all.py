@@ -245,7 +245,8 @@ def graph_reasons() -> set[str]:
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
-            and getattr(node.func, "id", None) == "EntityUnresolved"
+            and getattr(node.func, "id", None)
+            in ("EntityUnresolved", "DocTypeRefused", "SupplierRefused")
             and node.args
             and isinstance(node.args[0], ast.Constant)
         ):
@@ -409,7 +410,7 @@ def test_case12_row_facts_keys(corpus_seed0: Path, ingested_seed0: Any) -> None:
     assert ran.code == 0
     rows = ran.outcome.extra["results"]["clause_quote"].rows
     answerable = [x for x in rows if x.pool == "answerable" and x.leg == "honest"]
-    assert len(answerable) == 60 or answerable
+    assert len(answerable) == 100
     for row in answerable:
         assert set(row.facts) >= {"shape", "answerable", "counterparty", "gold_in_store"}
         assert isinstance(row.facts["gold_in_store"], bool)
@@ -449,9 +450,10 @@ def test_case15_predicate_parity_with_the_tally(corpus_seed0: Path, ingested_see
     ran = run_all(corpus_seed0, ingested_seed0)
     rows = ran.outcome.extra["results"]["clause_quote"].rows
     legs = ran.outcome.extra["results"]["clause_quote"].baseline.legs["graph_honest"]
-    assert sum(1 for x in rows if x.leg == "honest" and x.pool == "answerable" and x.correct) == (
-        legs["answerable"]["right_contract"]
-    ) or all(x.correct for x in rows)
+    assert (
+        sum(1 for x in rows if x.leg == "honest" and x.pool == "answerable" and x.correct)
+        == (legs["answerable"]["right_contract"])
+    )
     assert callable(r.is_correct_answer)
 
 
@@ -526,7 +528,7 @@ def test_case21_single_stage_stdout_unchanged() -> None:
         "classify": "e6391afdd95f1fb6fa69fc58f53150442a5c83f2c42677b15bca9aadc625f4a9",
         "extract": "172255f95aefdf3e8c1d52e95e01e8b08416c74b7941c02ad5dd2946ea7e30e0",
         "fields_compare": "6c611acac57816f5313a9b1dacb57a341ee31c8769350c970f4e468ddb7f2da0",
-        "computation": "f76994aa38acbdb064386804c3042d1fe6052c65d73e52e5bda079df5485e861",
+        "computation": "cc0ddcc102ef6b51fe114bc3560da820da03287dab73f8289d29caf580d846d7",
     }
     for stage, want in pins.items():
         done = subprocess.run(
@@ -564,7 +566,6 @@ def check(card: Any) -> list[str]:
 
 def test_case23_good_card_has_no_problems(good_card: Any) -> None:
     assert check(good_card) == []
-    assert sc().problems(good_card) != [] or good_card.stage == "all"
 
 
 def test_case24_stage_sections_required(good_card: Any) -> None:
@@ -696,6 +697,21 @@ def test_case31_end_to_end_pool_and_shapes(corpus_seed0: Path, ingested_seed0: A
     ]
     assert len(lines) == 3 and all(ln.endswith("answer text not graded") for ln in lines)
     assert "graph routing proven by cases 57-68" in ran.out
+    # The pool sizes are counted here from the gate and gold files, not from the stage rows.
+    gold = corpus_seed0 / "gold"
+    clause_n = len(json.loads((gold / "questions.json").read_text("utf-8")))
+    fields_gate = json.loads((EVALS / "gates" / "fields_compare.json").read_text("utf-8"))
+    fields_n = fields_gate["pool_answerable"] + fields_gate["pool_abstain"]
+    comp_n = len(gate_rows("computation"))
+    assert (clause_n, fields_n, comp_n) == (120, 32, 74)
+    assert f"end_to_end_code_graded_correct: 1.0000 [{226}/{226}]" in ran.out
+    assert lines[0].startswith(
+        f"end_to_end_code_graded_correct clause_quote: {clause_n}/{clause_n};"
+    )
+    assert lines[1].startswith(
+        f"end_to_end_code_graded_correct fields_compare: {fields_n}/{fields_n};"
+    )
+    assert lines[2].startswith(f"end_to_end_code_graded_correct computation: {comp_n}/{comp_n} ")
 
 
 def test_case32_unmet_in_a_stage_exits_1(corpus_seed0: Path, ingested_seed0: Any) -> None:
@@ -924,6 +940,14 @@ def test_case53_stage_thresholds_come_from_the_gates(
         if section.title.startswith("stage: "):
             name = section.title.removeprefix("stage: ")
             assert section.metrics and all(m.gate == f"gates/{name}.json" for m in section.metrics)
+            if name == "clause_quote":
+                continue  # its gate file has its own shape; its bars are slice 1's tests
+            gate = json.loads((EVALS / "gates" / f"{name}.json").read_text("utf-8"))
+            held = {float(v) for v in gate.values() if isinstance(v, (int, float))}
+            barred = [m for m in section.metrics if m.bar]
+            assert barred, name
+            for metric in barred:
+                assert float(metric.bar.split()[-1]) in held, (name, metric.name, metric.bar)
 
 
 def test_case54_siblings_load_from_evals() -> None:
@@ -1038,6 +1062,34 @@ def test_case58_computation_rows_route_and_precedence() -> None:
     assert detect_shape("What is the total notice period of the contract?") == "clause"
     assert detect_shape("Tell me about revenue") == "clause"
     assert detect_shape("Somme des recettes du classeur") == "computation"
+
+
+@pytest.mark.parametrize(
+    ("question", "not_shape"),
+    [
+        # review CR-001, TE-001: a clause or fields question is not taken by the sheet tools
+        ("What does the term sheet say about exclusivity?", "computation"),
+        ("The sheet is confidential; what are the termination terms?", "computation"),
+        ("What is the total costs cap in clause 3?", "computation"),
+        ("What is the sum of costs the supplier can claim under the contract?", "computation"),
+        ("Which clause sets the highest revenue share for the distributor?", "computation"),
+        ("What is the maximum revenue penalty in the agreement?", "computation"),
+        ("What is the total costs on the receipts from Pomerelle in Q1 2025?", "computation"),
+        ("Quel est le total des coûts prévu au contrat ?", "computation"),
+    ],
+)
+def test_review_cr001_document_questions_are_not_routed_to_computation(
+    question: str, not_shape: str
+) -> None:
+    assert detect_shape(question) != not_shape
+
+
+def test_review_cr001_a_workbook_word_still_wins_over_a_document_noun() -> None:
+    assert detect_shape("What is the total revenue in the workbook for the contract?") == (
+        "computation"
+    )
+    assert detect_shape("Total costs of c1-workbook-001 against the invoices") == "computation"
+    assert detect_shape("What is the average revenue in 2024?") == "computation"
 
 
 def test_case59_computation_question_answers_through_the_graph(

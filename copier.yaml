@@ -1513,7 +1513,9 @@ _tasks:
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/pipelines/redaction.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/reports/builder.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/reports/renderer.py '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/reports/usage.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/data/evals '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_usage_report.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_interaction_evals.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_label_calibration.py' }}
   - "{{ 'true' if (not scaffold_full_project) or include_promptfoo else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/promptfoo.config.yaml' }}"
@@ -1552,7 +1554,7 @@ _tasks:
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root
   # merge below like agents/integrations/middleware, so there is no separate
   # merge task for it.
-  - "{{ 'true' if (not scaffold_full_project) or (is_agent_shaped and observability_provider != 'none') else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/observability' }}"
+  - "{{ 'true' if (not scaffold_full_project) or (is_agent_shaped and observability_provider != 'none') else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/observability ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/observability' }}"
   # security/ (step 4′) is agentic-only for the same reason as observability/ —
   # the three guard layers wrap an LLM turn, so an ml-only or non-agent project
   # has nothing to guard. Independent of observability_provider (guards don't

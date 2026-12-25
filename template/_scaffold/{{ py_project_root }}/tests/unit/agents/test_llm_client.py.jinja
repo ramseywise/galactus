@@ -326,3 +326,58 @@ def test_latency_split_cases() -> None:
     assert latency_split(0.0, 0.5, 2.5, 0) == (500, None), "zero output tokens: no rate"
     assert latency_split(0.0, 0.5, 0.5, 10) == (500, None), "end == first: no rate, not inf"
     assert latency_split(0.0, None, 2.5, 10) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_agenerate_records_cost_once_and_publishes_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(llm_module, "record_cost", lambda model, **kw: calls.append((model, kw)))
+    response = SimpleNamespace(
+        stop_reason="end_turn",
+        usage=SimpleNamespace(
+            input_tokens=100,
+            output_tokens=10,
+            cache_read_input_tokens=50,
+            cache_creation_input_tokens=20,
+        ),
+        content=[SimpleNamespace(type="text", text="ok")],
+    )
+    monkeypatch.setattr(
+        llm_module, "get_async_client", lambda: _stream_client(_FakeStream(response))
+    )
+
+    await llm_module.agenerate("system", [{"role": "user", "content": "hi"}], model="m-x")
+
+    assert calls == [
+        (
+            "m-x",
+            {
+                "input_tokens": 100,
+                "output_tokens": 10,
+                "cache_read_tokens": 50,
+                "cache_creation_tokens": 20,
+            },
+        )
+    ]
+    usage = llm_module.last_usage()
+    assert usage["model"] == "m-x"
+    assert (usage["input_tokens"], usage["output_tokens"]) == (100, 10)
+    assert (usage["cache_read_tokens"], usage["cache_creation_tokens"]) == (50, 20)
+
+
+@pytest.mark.asyncio
+async def test_agenerate_failure_leaves_no_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_module, "record_cost", lambda *_a, **_k: None)
+    fake = _FakeStream(_ok_response())
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(fake))
+    await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+    assert llm_module.last_usage() != {}
+
+    failing = _FakeStream(_ok_response(), deltas=(), raise_after=RuntimeError("boom"))
+    monkeypatch.setattr(llm_module, "get_async_client", lambda: _stream_client(failing))
+    with pytest.raises(RuntimeError):
+        await llm_module.agenerate("system", [{"role": "user", "content": "hi"}])
+
+    assert llm_module.last_usage() == {}

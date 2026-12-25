@@ -124,6 +124,8 @@ REASON_SETS = (CITATION_REASONS, UNSUPPORTED_REASONS, SCHEMA_REASONS, ESCALATION
 INGEST_KINDS: Mapping[str, str] = {
     "stored_wrong": "unsupported_claim",
     "low_on_clean": "wrong_escalation",
+    # No row was stored at all: the store lacks the field, nothing was escalated (review SI-002).
+    "not_stored": "source_missing",
     "unclassified": "schema_violation",
     "misclassified": "unsupported_claim",
 }
@@ -146,7 +148,10 @@ def _reason_label(reason: str | None) -> str:
         return "unsupported_claim"
     if reason in SCHEMA_REASONS:
         return "schema_violation"
-    return "wrong_escalation"  # ESCALATION_REASONS, and any reason not listed anywhere
+    if reason in ESCALATION_REASONS:
+        return "wrong_escalation"
+    # A reason in no set is not guessed into a known category (review SI-001).
+    raise UnlabelledMiss(f"unlisted reason: {reason!r}")
 
 
 def failure_label(

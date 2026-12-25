@@ -12,7 +12,7 @@ from html import escape
 from pathlib import Path
 
 from evals.graders.metrics_registry import METRICS
-from evals.models import InteractionReport, MetricSummary
+from evals.models import InteractionReport, MetricSummary, Percentile, UsageSummary
 
 DEFAULT_PASS_BAR = 0.8
 
@@ -32,6 +32,12 @@ _CSS = """
   .card .rate { font-size: 1.5rem; font-weight: 700; }
   .card .detail { font-size: 0.75rem; color: #888; margin-top: 0.2rem; }
   .card .desc { font-size: 0.75rem; color: #777; margin-top: 0.5rem; }
+  .usage { margin-top: 2rem; }
+  .usage h2 { font-size: 1.1rem; }
+  .usage table { border-collapse: collapse; width: 100%; font-size: 0.8rem; }
+  .usage th, .usage td { border-bottom: 1px solid #ddd; padding: 0.3rem 0.5rem; text-align: right; }
+  .usage th:first-child, .usage td:first-child { text-align: left; }
+  .usage .note { color: #777; font-size: 0.75rem; margin-top: 0.5rem; }
 """
 
 
@@ -66,6 +72,61 @@ def _metric_card(summary: MetricSummary, targets: dict[str, float]) -> str:
     )
 
 
+def _num(value: float | int | None, fmt: str = "{:,}") -> str:
+    return "n/a" if value is None else fmt.format(value)
+
+
+def _dollars(value: float | None) -> str:
+    return "no price" if value is None else f"${value:.4f}"
+
+
+def _pct_text(p: Percentile, unit: str, fmt: str) -> str:
+    if p.value is None:
+        return "n/a"
+    return f"{fmt.format(p.value)} {unit} ({p.n} of {p.of})".replace("  ", " ")
+
+
+def _usage_panel(usage: UsageSummary | None) -> str:
+    if usage is None:
+        return '<div class="usage"><h2>Cost and latency</h2><p>no usage recorded</p></div>\n'
+    rate = "n/a" if usage.hit_rate is None else f"{usage.hit_rate * 100:.0f}%"
+    total = _dollars(usage.cost_usd_total)
+    if usage.cost_usd_total is not None and usage.n_unpriced:
+        total += " (partial)"
+    priced = usage.n_with_usage - usage.n_unpriced
+    body = "\n".join(
+        "<tr>"
+        f"<td>{escape(r.id)}</td><td>{escape(r.model or 'n/a')}</td>"
+        f"<td>{_num(r.input_tokens)}</td><td>{_num(r.output_tokens)}</td>"
+        f"<td>{_num(r.cache_read_tokens)}</td><td>{_num(r.cache_creation_tokens)}</td>"
+        f"<td>{'n/a' if r.hit_rate is None else f'{r.hit_rate * 100:.0f}%'}</td>"
+        f"<td>{_num(r.ttft_ms, '{:.0f}')}</td><td>{_num(r.tokens_per_second, '{:.1f}')}</td>"
+        f"<td>{_dollars(r.cost_usd)}</td></tr>"
+        for r in usage.rows
+    )
+    if usage.prices_as_of:
+        footer = f"Prices as of {escape(usage.prices_as_of)}; "
+    else:
+        footer = "No price table (pricing module not rendered); "
+    footer += (
+        "cache writes priced as 5-minute; percentiles nearest-rank (at small n, p95 is the max)"
+    )
+    return (
+        '<div class="usage"><h2>Cost and latency</h2>\n'
+        f"<p>Tokens: input {usage.input_tokens:,} · output {usage.output_tokens:,} · "
+        f"cache read {usage.cache_read_tokens:,} · cache creation {usage.cache_creation_tokens:,} · "
+        f"cache-hit rate {rate} · total {total} · {priced} of {usage.n_with_usage} rows priced</p>\n"
+        f"<p>TTFT p50 {_pct_text(usage.ttft_p50, 'ms', '{:.0f}')} · "
+        f"p95 {_pct_text(usage.ttft_p95, 'ms', '{:.0f}')} · "
+        f"tokens/s p50 {_pct_text(usage.tps_p50, '', '{:.1f}')} · "
+        f"p95 {_pct_text(usage.tps_p95, '', '{:.1f}')}</p>\n"
+        "<table><tr><th>id</th><th>model</th><th>input</th><th>output</th><th>cache read</th>"
+        "<th>cache creation</th><th>hit rate</th><th>TTFT ms</th><th>tokens/s</th>"
+        f"<th>dollars</th></tr>\n{body}\n</table>\n"
+        f'<div class="note">{footer}</div></div>\n'
+    )
+
+
 def render_html(report: InteractionReport, targets: dict[str, float] | None = None) -> str:
     targets = targets or {}
     measured = [s for s in report.summaries if _effective_pass_rate(s) is not None]
@@ -89,6 +150,7 @@ def render_html(report: InteractionReport, targets: dict[str, float] | None = No
         f"{' · PII redacted' if report.redaction_applied else ''}</div>\n"
         f'<div class="verdict {verdict_class}">{verdict_text}</div>\n'
         f'<div class="cards">\n{cards}\n</div>\n'
+        f"{_usage_panel(report.usage)}"
         "</body>\n</html>\n"
     )
 

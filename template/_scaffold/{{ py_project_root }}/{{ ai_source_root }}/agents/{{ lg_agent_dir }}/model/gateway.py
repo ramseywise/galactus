@@ -10,6 +10,7 @@ import anthropic
 
 from context_budget.context_budget import cache_stats
 from observability.spans import latency_split
+from observability.tracing import record_cost
 
 from ..settings import settings
 
@@ -38,6 +39,23 @@ def last_timing() -> tuple[int | None, float | None]:
     failed, or a tool-only turn with no text delta.
     """
     return _last_timing.get()
+
+
+# Usage of the most recent agenerate() call in this context, keyed by the
+# EvalInteraction field names, so a recorder does ``EvalInteraction(...,
+# **last_usage())``. Same reset-on-entry rule as _last_timing.
+_last_usage: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "lg_last_usage", default=None
+)
+
+
+def last_usage() -> dict[str, Any]:
+    """Model, token counts, cache counts and timing of the last agenerate() here.
+
+    ``{}`` when nothing was published (a fake agenerate, or a call that failed).
+    Keys match ``EvalInteraction`` fields.
+    """
+    return dict(_last_usage.get() or {})
 
 
 @lru_cache(maxsize=1)
@@ -141,6 +159,7 @@ async def agenerate(
     No ``temperature`` here either — see :func:`generate`.
     """
     _last_timing.set((None, None))
+    _last_usage.set({})
     client = get_async_client()
     # See generate() — no sampling params, thinking-by-default models 400 on them.
     request: dict[str, Any] = {
@@ -175,5 +194,24 @@ async def agenerate(
             "ttft_ms": ttft_ms,
             "tokens_per_second": tokens_per_second,
         },
+    )
+    _last_usage.set(
+        {
+            "model": request["model"],
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "cache_read_tokens": stats.cache_read,
+            "cache_creation_tokens": stats.cache_creation,
+            "ttft_ms": ttft_ms,
+            "tokens_per_second": tokens_per_second,
+        }
+    )
+    # One cost record per response; a cascade escalation is a second agenerate().
+    record_cost(
+        request["model"],
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=stats.cache_read,
+        cache_creation_tokens=stats.cache_creation,
     )
     return response

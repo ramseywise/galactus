@@ -1373,6 +1373,8 @@ def _build_computation(ctx: StageContext) -> StageResult:
         or (lambda company: open_scoped_stores(db, CompanyScope(company=company))),
         expected_path=Path(ctx.gate_paths["computation"]).parent / computation.EXPECTED_FILE,
         report_text=report_text,
+        # The combined run's `scripts` are the clause stage's (three-argument) scripts; the two
+        # stages share the key "honest" with different signatures, so none is passed here.
         scripts=None,
         tmp_root=ctx.tmp_root,
     )
@@ -1718,7 +1720,8 @@ def main(
 ) -> int:
     """Run the dry-run gate. Scripts, prebuilt, the two callables, gate_path, stage_gate_paths
     and stage_fns (`classify_fn`, `gateway`, `extract_fn`, `stores_for`, `refs_for`) are test seams.
-    `scripts` also feeds the computation stage (`{"honest": fn(row, handle)}`); `tmp_root` is the one
+    `scripts` feeds the computation stage (`{"honest": fn(row, handle)}`) only under
+    `--stage computation`; under `--stage all` it is the clause stage's. `tmp_root` is the one
     directory every work directory and sheet build goes under (default: the system temp root)."""
     global LAST_OUTCOME
     LAST_OUTCOME = None

@@ -41,7 +41,7 @@ from document_assistant.tools import (
     run_sheet_tool,
 )
 
-ARM_LABEL = "tool-level harness, scripted replies (graph routing not built)"
+ARM_LABEL = "tool-level harness, scripted replies (this stage does not go through the graph)"
 EXPECTED_FILE = "computation_expected.json"
 UNMET_ORDER = ("figure_exact", "wrong_answers", "answer_rate", "abstain_reasons")
 TOOL_REASONS = (
