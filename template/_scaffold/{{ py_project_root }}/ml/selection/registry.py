@@ -48,6 +48,42 @@ def _importable(module: str) -> bool:
     return True
 
 
+_DEEP = "ml.deep"
+
+
+def _is_deep(module: str) -> bool:
+    return module == _DEEP or module.startswith(_DEEP + ".")
+
+
+def _optional_import(module: str) -> str | None:
+    """None when `module` is usable, else the reason it is a skip. Raises on a break.
+
+    A missing capability is a skip; anything else is an error. For `ml.deep*` the
+    decision is made before the import, by what is present, and never by reading the
+    name in an exception:
+
+    1. `ml.deep` is not on the path (a render without the flag, or a `None` entry in
+       `sys.modules`) -> skip, "capability not rendered".
+    2. `torch` is not on the path -> skip, "torch not installed".
+    3. Otherwise import it. Any exception from here on propagates: a rendered
+       `ml.deep` with a missing file, a broken torch install and a `NameError` are
+       errors, not skips.
+
+    Other optional dependencies keep the older rule: a package that is absent or
+    installed but does not load (lightgbm without libomp) is skipped.
+    """
+    if _is_deep(module):
+        if importlib.util.find_spec(_DEEP) is None:
+            return "capability not rendered"
+        if importlib.util.find_spec("torch") is None:
+            return "torch not installed"
+        importlib.import_module(module)
+        return None
+    if _importable(module):
+        return None
+    return f"{module} is not installed or does not load"
+
+
 Family = Literal["classification", "clustering", "prediction"]
 
 RANDOM_STATE = 42
@@ -141,6 +177,16 @@ def _catboost_clf(**kw: Any) -> Any:
     params.setdefault("random_state", RANDOM_STATE)
 
     return CatBoostClassifier(**params)
+
+
+def _mlp_clf(**kw: Any) -> Any:
+    # Imported here, never at module top: `ml.deep` is rendered only under the
+    # `include_deep_learning` flag and needs torch.
+    from ml.deep.torch_mlp import TorchMLPClassifier
+
+    params: dict[str, Any] = {"random_state": RANDOM_STATE}
+    params.update(kw)
+    return TorchMLPClassifier(**params)
 
 
 def _lightgbm_clf(**kw: Any) -> Any:
@@ -291,6 +337,17 @@ _SPECS: tuple[ModelSpec, ...] = (
         factory=_lightgbm_clf,
         optional_dep="lightgbm",
     ),
+    ModelSpec(
+        name="mlp",
+        family="classification",
+        outputs=("binary",),
+        factory=_mlp_clf,
+        optional_dep="ml.deep.torch_mlp",
+        notes=(
+            "Untuned two-hidden-layer MLP, CPU, unweighted; a comparison row, "
+            "not a candidate to win."
+        ),
+    ),
     # clustering
     ModelSpec(
         name="kmeans",
@@ -394,6 +451,7 @@ def get_models(
     family: str,
     output: str,
     include: list[str] | None = None,
+    skipped: dict[str, str] | None = None,
     **overrides: Any,
 ) -> dict[str, Any]:
     """Return unfitted estimators for a family/output pair, keyed by model name.
@@ -402,6 +460,11 @@ def get_models(
     a comparison always has a floor to beat. Specs whose optional dependency is
     missing are skipped with a warning rather than raising — one fewer candidate
     is a degraded run, not a broken one.
+
+    `skipped`, when given, is filled with `{name: reason}` for every spec left out:
+    `"skipped: <why>"` for a missing capability, `"error: <ExceptionClass>: <text>"`
+    for an optional import that raised. An error is logged as an error and does not
+    stop the other models.
 
     `overrides` are passed to every factory (e.g. `n_clusters=4`); each factory
     merges them over its defaults.
@@ -421,13 +484,41 @@ def get_models(
 
     models: dict[str, Any] = {}
     for spec in specs:
-        if not spec.available:
-            logger.warning(
-                "skipping model %r — optional dependency %r is not installed",
-                spec.name,
-                spec.optional_dep,
-            )
-            continue
+        if spec.optional_dep is not None and not _is_deep(spec.optional_dep):
+            if not spec.available:
+                reason_text = f"{spec.optional_dep} is not installed or does not load"
+                logger.warning(
+                    "skipping model %r — optional dependency %r is not installed",
+                    spec.name,
+                    spec.optional_dep,
+                )
+                if skipped is not None:
+                    skipped[spec.name] = f"skipped: {reason_text}"
+                continue
+        elif spec.optional_dep is not None:
+            try:
+                reason = _optional_import(spec.optional_dep)
+            except Exception as exc:
+                logger.error(
+                    "model %r failed to import its dependency %r: %s: %s",
+                    spec.name,
+                    spec.optional_dep,
+                    type(exc).__name__,
+                    exc,
+                )
+                if skipped is not None:
+                    skipped[spec.name] = f"error: {type(exc).__name__}: {exc}"
+                continue
+            if reason is not None:
+                logger.warning(
+                    "skipping model %r — optional dependency %r: %s",
+                    spec.name,
+                    spec.optional_dep,
+                    reason,
+                )
+                if skipped is not None:
+                    skipped[spec.name] = f"skipped: {reason}"
+                continue
         try:
             models[spec.name] = spec.build(**overrides)
         except ReservedModelError:

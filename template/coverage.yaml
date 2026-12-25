@@ -454,19 +454,16 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
   - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
 - note: generative-ai/08-eval/06-evaluating-agents
-  status: lacking
-  slice: A2
-  note_text: "Graders score the answer and retrieval; none compares the tool calls or their order (no trajectory grader). The librarian scan lists this note as partial for the answer-level graders already recorded under graders."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)trajectory|expected_tool|tool_sequence|tool_call_order"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)trajectory|expected_tool|tool_sequence|tool_call_order"}
+  status: partial
+  note_text: "Trajectory grader (exact / in_order / any_order, forbidden-call fail, named-argument match) exists and is tested; no scaffolded agent emits tool-call records into it."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trajectory.py", symbol: grade_trajectory, where: template}
 - note: generative-ai/08-eval/06b-components-trials-and-cost
-  status: lacking
-  slice: A2
-  note_text: "Each case is run once: no repeated trials, no spread across trials, no cost per trial."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)n_trials|num_trials|repeated_trials|pass_at_k|cost_per_trial|trial_count"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)n_trials|num_trials|repeated_trials|pass_at_k|cost_per_trial|trial_count"}
+  status: partial
+  note_text: "Trial loop with a ceiling, pass-rate spread with a Wilson interval and cost per trial exist and are tested offline; no scaffolded agent calls them, and no live spread has been measured."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trials.py", symbol: run_trials, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trials.py", symbol: summarize, where: template}
 - note: ai-engineering/05-graph-engineering/04-durable-execution-and-interrupts
   status: lacking
   slice: A4
@@ -726,21 +723,14 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
   - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)kl_penalty|kl_coef|reward_hacking|length_bias"}
 - note: data-science/02-deep-learning/01-neural-networks-fundamentals
-  status: lacking
-  slice: D1
-  note_text: "No neural network in the ML toolkit or the AI scaffold: no torch import."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "import torch|from torch|nn\\.Module|tensorflow|keras"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "import torch|from torch|nn\\.Module|tensorflow|keras"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "import torch|from torch|nn\\.Module|tensorflow|keras"}
+  status: implemented
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/torch_mlp.py', symbol: TorchMLPClassifier, where: template}
 - note: data-science/02-deep-learning/02-optimisation-and-regularisation
-  status: lacking
-  slice: D1
-  note_text: "No training loop with an optimiser, scheduler, dropout or gradient clipping."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "torch\\.optim|lr_scheduler|clip_grad_norm_|nn\\.Dropout"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "torch\\.optim|lr_scheduler|clip_grad_norm_|nn\\.Dropout"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "torch\\.optim|lr_scheduler|clip_grad_norm_|nn\\.Dropout"}
+  status: partial
+  note_text: "AdamW, dropout, weight decay and early stopping exist; no learning-rate scheduler and no gradient clipping."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/deep/torch_mlp.py', symbol: TorchMLPClassifier, where: template}
 - note: data-science/02-deep-learning/05-sequence-models
   status: lacking
   slice: D2

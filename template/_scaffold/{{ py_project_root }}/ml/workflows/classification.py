@@ -173,10 +173,18 @@ def run_classification(
     )
 
     transformer = build_transformer(plan)
-    specs = get_models(family="classification", output=output, include=models)
+    skipped: dict[str, str] = {}
+    # `skipped` is an out-parameter: a model dropped for a missing or broken optional
+    # dependency lands here with its reason, not silently absent from the table.
+    specs = get_models(
+        family="classification",
+        output=output,
+        include=models,
+        random_state=seed,
+        skipped=skipped,
+    )
 
     results: list[ModelResult] = []
-    skipped: dict[str, str] = {}
 
     # Built only when tuning: its __post_init__ validates, and an untuned run must
     # not fail on arguments it never uses.

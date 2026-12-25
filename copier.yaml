@@ -549,6 +549,18 @@ include_rag_agent:
   # the A3-derived project_type == 'rag' expression is the fallback.
   when: false
 
+# Job queue capability (E1a): off by default, not asked at genesis. Add later
+# with `copier update -d include_job_queue=true`. Needs a shape that ships the
+# AI source root (not ml_model, unless include_rag_agent is also on).
+include_job_queue:
+  type: bool
+  help: >-
+    Ship the job queue (in-process and SQS), worker, dead-letter replay and the
+    enqueue/status router under <ai_source_root>/jobs/? Needs a shape that ships
+    the AI source root (not ml_model). Adds boto3. Nothing is mounted by default.
+  default: false
+  when: false
+
 # Derived: does this render ship the corpus data pipeline
 # (core/pipelines/corpus/ — markdown → JSONL → DuckDB FTS index) and the
 # retrieval golden-QA eval that grades against it? True when RAG is on
@@ -1520,6 +1532,10 @@ _tasks:
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
   - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_guard.py' }}"
+  # job queue (E1a): the jobs/ package and its tests are removed from staging
+  # unless include_job_queue is on. Staged paths only, so the cp -R of the AI
+  # source root below never carries them into a project that did not opt in.
+  - "{{ 'true' if (not scaffold_full_project) or include_job_queue else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/jobs ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/jobs' }}"
   # observability/ (step 3′) is agentic-only — an ml-only or non-agent project
   # has no LLM calls to trace. Removed from staging (not the final path), same
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root

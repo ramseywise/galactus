@@ -123,6 +123,25 @@ Supporting pipeline steps, each also runnable standalone:
 - `pipelines/calibration.py` — how well the free heuristics track the judges;
   high kappa means heuristic-only CI runs are trustworthy proxies
 {% endif -%}
+## Agent trajectory and trials
+
+`agent/` grades an agent run on the tool calls it made, repeats a case and reports the spread,
+and reports cost per trial. It is stdlib only and imports nothing else in this tree.
+
+- `agent/trajectory.py` — `grade_trajectory(expected, observed, mode)`. Three modes: `exact`
+  (same calls, same order), `in_order` (the default: expected calls appear in order, extras
+  allowed and reported) and `any_order` (each expected call matched to a distinct observed call).
+  Arguments are compared only where the expected call names them. A `forbidden` set of tool names
+  fails the grade in every mode. An `in_order` or `any_order` case with no expected call raises.
+- `agent/trials.py` — `run_trials` (a required `max_trials` ceiling; a dead trial becomes an
+  errored outcome), `summarize` (pass rate with a Wilson 95% interval, distinct trajectories,
+  min / median / max cost) and `format_trial_report`. Errors are counted, not scored; with no
+  scored trial the report says "no result".
+- Prices are never defaulted: pass a `PriceTable` with a label saying where the numbers came from.
+  Missing token counts give a cost of `None`, never zero.
+- No scaffolded agent calls these yet. They are shown on `runs/ai/order-voice`; wire your own
+  agent's tool-call records into `ToolCall`.
+
 {% if not has_corpus_pipeline and not include_interaction_evals %}
 No eval suites are scaffolded for this project shape. The eval spine
 (`graders/`, `metrics/`, `pipelines/`, `reports/`) is present as the place your

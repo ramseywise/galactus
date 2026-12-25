@@ -54,6 +54,10 @@ jobs:
           - name: project_type-rag
             args: "-d project_type=rag"
             tier: test-py
+          # E1a: the job queue capability, opt-in (copier update path).
+          - name: job-queue
+            args: "-d include_job_queue=true"
+            tier: test-py
           # A2: a non-retrieval shape — no lg_agent BM25, no rag_agent, so
           # has_corpus_pipeline is false: core/ is an empty ETL home, the corpus
           # subpackage + retrieval golden-QA eval + tests/unit/core are dropped.

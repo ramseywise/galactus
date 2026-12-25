@@ -32,6 +32,9 @@ dependencies = [
     "google-api-python-client>=2.150.0",
     "google-auth-oauthlib>=1.2.0",
 {%- endif %}
+{%- if include_job_queue %}
+    "boto3>=1.34",
+{%- endif %}
 {%- if include_ragas_grader %}
     # 0.4.3 crashed on `import ragas`; 0.4.4 imports cleanly (checked 2026-12-25).
     "ragas>=0.4.4",
@@ -164,7 +167,7 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003", "N803", "N806"]
 # A render with an MCP server has a top-level `mcp/` directory, which ruff would
 # otherwise read as first-party and sort `from mcp import ...` apart from the SDK imports.
 known-third-party = ["mcp"]
-known-first-party = ["agents", "context_budget", "core", "guardrails", "integrations", "middleware", "observability", "{{ eval_root }}"{% if include_ml %}, "{{ ml_source_root }}"{% endif %}{% if include_run_registry %}, "{{ run_registry_root }}"{% endif %}]
+known-first-party = ["agents", "context_budget", "core", "guardrails", "integrations", "middleware", "observability"{% if include_job_queue %}, "jobs"{% endif %}, "{{ eval_root }}"{% if include_ml %}, "{{ ml_source_root }}"{% endif %}{% if include_run_registry %}, "{{ run_registry_root }}"{% endif %}]
 
 [tool.pyright]
 include = ["{{ py_project_root }}/{{ ai_source_root }}", "core", "{{ eval_root }}", "tests"{% if include_ml %}, "{{ py_project_root }}/{{ ml_source_root }}"{% endif %}{% if include_run_registry %}, "{{ py_project_root }}/{{ run_registry_root }}"{% endif %}]

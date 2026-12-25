@@ -222,6 +222,24 @@ answer relevancy uses a local sentence-transformers embedding model.
 
 ---
 
+## job-queue
+
+**Label:** Job queue, worker and enqueue/status router (`jobs/`)
+
+| Field | Value |
+|-------|-------|
+| sets | `include_job_queue=true` |
+| requires | `scaffold_full_project=true`; `primary_backend_language` in `[python, both]`; a shape that ships the AI source root (not `ml_model` unless `include_rag_agent` is on) |
+| conflicts_with | none |
+| companion_questions | none; `JOBS_QUEUE_BACKEND`, `JOBS_VISIBILITY_TIMEOUT_S` and the SQS URLs are env settings, not copier answers |
+| adds | `{py_project_root}/{ai_source_root}/jobs/` (queue, SQS adapter, worker, replay, router, README), `tests/unit/jobs/`, `boto3` in `pyproject.toml` |
+
+Note: nothing is mounted by default; the README shows the wiring. Tested with a
+stub SQS client only, no live AWS run. Turning the flag off later removes the
+package through `copier update`.
+
+---
+
 ## ml
 
 **Label:** Classical ML/stats toolkit
