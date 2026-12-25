@@ -3,7 +3,7 @@
 Layer 5. Imports `records` only; nothing from `ingest`, which sits above it.
 
 Tenant scope (repo contract 3, `agent-safety.md` section 4): the company comes from a
-`CompanyScope`, never from a method argument. `ScopedStores` has six public methods, none of
+`CompanyScope`, never from a method argument. `ScopedStores` has six public methods (eight from Step 3), none of
 which takes a company, holds no connection, cursor or path a caller can reach by name, and
 reads only through a closure that adds `WHERE company = ?` to every fixed statement. Python
 cannot make a handle private: `Stores._for_scope`, `_scoped_stores` and `_make_runner` take the
@@ -63,7 +63,7 @@ __all__ = [
     "tokenise",
 ]
 
-SCHEMA_VERSION: int = 1
+SCHEMA_VERSION: int = 2
 EMBED_DIM: int = 1024
 MAX_K: int = 50
 DOC_TYPES: tuple[str, ...] = (
@@ -223,8 +223,22 @@ CREATE TABLE meta (
   key TEXT NOT NULL PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE fields (
+  company TEXT NOT NULL CHECK (length(trim(company)) > 0),
+  doc_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value TEXT,
+  raw TEXT,
+  confidence REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+  low_confidence INTEGER NOT NULL CHECK (low_confidence IN (0, 1)),
+  extractor_version TEXT NOT NULL,
+  PRIMARY KEY (company, doc_id, name),
+  FOREIGN KEY (company, doc_id) REFERENCES documents (company, doc_id),
+  CHECK ((low_confidence = 1) = (value IS NULL)),
+  CHECK ((low_confidence = 1) = (confidence < 0.9))
+);
 CREATE INDEX idx_documents_company_type ON documents (company, type, doc_id);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 """
 
 _INSERT_DOCUMENT = (
@@ -234,6 +248,10 @@ _INSERT_DOCUMENT = (
 _INSERT_CHUNK = (
     "INSERT INTO chunks (company, clause_id, doc_id, ordinal, counterparty, title, text, vector) "
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+)
+_INSERT_FIELD = (
+    "INSERT INTO fields (company, doc_id, name, value, raw, confidence, low_confidence, "
+    "extractor_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
 )
 _INSERT_MARKER = "INSERT INTO meta (key, value) VALUES ('ingest_complete', '1')"
 _SELECT_DOC_TYPE = "SELECT type FROM documents WHERE company = ? AND doc_id = ?"
@@ -341,7 +359,7 @@ def lexical_score(query_tokens: Sequence[str], chunk_tokens: Collection[str]) ->
 
 
 def check_store(db_path: Path) -> None:
-    """Raise `StoreUnreadable` unless `db_path` is a complete version-1 store. Read-only."""
+    """Raise `StoreUnreadable` unless `db_path` is a complete current-version store. Read-only."""
     path = Path(db_path)
     try:
         with contextlib.closing(
@@ -349,12 +367,12 @@ def check_store(db_path: Path) -> None:
         ) as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version != SCHEMA_VERSION:
-                raise StoreUnreadable(f"{path}: schema version {version}, expected 1")
+                raise StoreUnreadable(f"{path}: schema version {version}, expected {SCHEMA_VERSION}")
             tables = {
                 row[0]
                 for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
             }
-            missing = {"documents", "chunks", "meta"} - tables
+            missing = {"documents", "chunks", "fields", "meta"} - tables
             if missing:
                 raise StoreUnreadable(f"{path}: missing table(s) {sorted(missing)}")
             marker = conn.execute("SELECT value FROM meta WHERE key = ?", (_MARKER_KEY,)).fetchone()
@@ -417,6 +435,35 @@ class StoreWriter:
         self._conn.execute(
             _INSERT_CHUNK,
             (company, clause_id, doc_id, ordinal, counterparty, title, text, vector),
+        )
+
+    def add_field(
+        self,
+        *,
+        company: str,
+        doc_id: str,
+        name: str,
+        value: str | None,
+        raw: str | None,
+        confidence: float,
+        low_confidence: bool,
+        extractor_version: str,
+    ) -> None:
+        row = self._conn.execute(_SELECT_DOC_TYPE, (company, doc_id)).fetchone()
+        if row is None or row[0] not in ("invoice", "receipt"):
+            raise ValueError(f"{doc_id!r} is not an invoice or receipt of company {company!r}")
+        self._conn.execute(
+            _INSERT_FIELD,
+            (
+                company,
+                doc_id,
+                name,
+                value,
+                raw,
+                confidence,
+                int(low_confidence),
+                extractor_version,
+            ),
         )
 
     def __enter__(self) -> StoreWriter:

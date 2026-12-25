@@ -59,3 +59,7 @@ crash.*.log
 *.tfvars
 *.tfvars.json
 !*.tfvars.example
+
+# Model weights and checkpoints: regenerated from code, never committed. Anchored so
+# it cannot hide a project package that happens to be named models/.
+/models/checkpoints/

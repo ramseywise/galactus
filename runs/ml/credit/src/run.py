@@ -82,6 +82,7 @@ from credit_frame import (  # noqa: E402
     provenance,
 )
 from credit_record import assemble_credit_record  # noqa: E402
+from credit_learning import mlp_learning_check  # noqa: E402
 from credit_summary import summarise  # noqa: E402
 from runs._shared.leakage import single_feature_auc_alarm  # noqa: E402
 from runs._shared.parity import persist, record_destination  # noqa: E402
@@ -91,7 +92,7 @@ logger = logging.getLogger("credit")
 
 SUMMARY_PATH = Path(__file__).resolve().parents[1] / "docs" / "summary.json"
 
-MODELS = ["logistic", "random_forest", "catboost"]
+MODELS = ["logistic", "random_forest", "catboost", "mlp"]
 DRY_RUN_MODELS = ["logistic"]
 
 # --- Gate 1b: unresolved, and the run says so ------------------------------
@@ -223,7 +224,13 @@ def main(argv: list[str] | None = None) -> Path | None:
     if args.dry_run:
         summary_path = Path(tempfile.mkdtemp(prefix="credit-dry-run-")) / "summary.json"
         frame_block = {"name": "synthetic"}
-    summary = summarise(result, frame=frame_block, n_positives=positives)
+    mlp_learning = None
+    if any(m.name == "mlp" for m in result.models):
+        mlp_learning = mlp_learning_check(
+            df, result, target=TARGET, split_plan=split_plan, seed=RANDOM_STATE
+        )
+        report_learning(mlp_learning)
+    summary = summarise(result, frame=frame_block, n_positives=positives, mlp_learning=mlp_learning)
     summary_path.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
 
     record = assemble_credit_record(
@@ -307,6 +314,20 @@ def report(result, *, frame: str = "uci") -> None:
         print("data:          SYNTHETIC — no score here is a finding")
     else:
         print("label horizon: not stated for the stand-in; no score here is a finding")
+
+
+def report_learning(learning: dict) -> None:
+    """The MLP's per-fold learning record, so the two stipulated thresholds can be
+    revisited on evidence rather than on their say-so."""
+    print(f"\nmlp learning check: {learning['status']}")
+    print(f"  fold PR-AUC      {learning['fold_pr_auc']}")
+    print(f"  fold prob std    {learning['fold_prob_std']}")
+    print(f"  fold constant    {learning['fold_constant_pr_auc']}")
+    print(f"  pooled OOF PR-AUC {learning['oof_pr_auc']} vs constant {learning['constant_pr_auc']}")
+    if learning["failing_folds"]:
+        print(f"  failing folds: {learning['failing_folds']}")
+    for label in learning["labels"]:
+        print(f"  {label}")
 
 
 def report_tuning(result) -> None:

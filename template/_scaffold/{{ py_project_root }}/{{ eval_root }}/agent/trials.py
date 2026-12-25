@@ -87,7 +87,9 @@ async def run_trials(
     if n_trials < 1:
         raise ValueError(f"{case_id}: n_trials must be at least 1, got {n_trials}")
     if n_trials > max_trials:
-        raise ValueError(f"{case_id}: n_trials {n_trials} is above the ceiling max_trials={max_trials}")
+        raise ValueError(
+            f"{case_id}: n_trials {n_trials} is above the ceiling max_trials={max_trials}"
+        )
     out: list[TrialOutcome] = []
     for index in range(n_trials):
         try:
@@ -95,7 +97,7 @@ async def run_trials(
             if inspect.isawaitable(result):
                 result = await result
             out.append(result)
-        except Exception as exc:  # noqa: BLE001 - a dead trial must not end the case
+        except Exception as exc:  # a dead trial must not end the case
             out.append(TrialOutcome(False, (), None, error=type(exc).__name__))
     return out
 
@@ -183,9 +185,7 @@ def _cost(x: float | None) -> str:
     return "unknown" if x is None else f"{x:.6f}"
 
 
-def format_trial_report(
-    summaries: Sequence[TrialSummary], price: PriceTable, *, note: str
-) -> str:
+def format_trial_report(summaries: Sequence[TrialSummary], price: PriceTable, *, note: str) -> str:
     """Markdown with three sections: trajectory match, repeated-trial spread, cost per trial.
 
     ``note`` is the caller's statement of what the numbers are (for example "scripted model: the

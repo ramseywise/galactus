@@ -37,7 +37,7 @@ ESS_FLOOR_ABS: int = 100
 ESS_FLOOR_SHARE: float = 0.01
 METHODS = ("ips", "snips", "dr")
 
-RewardModel = Callable[[pd.DataFrame, np.ndarray], np.ndarray]
+OutcomeModel = Callable[[pd.DataFrame, np.ndarray], np.ndarray]
 
 
 class ClipInvariantError(AssertionError):
@@ -116,7 +116,7 @@ def estimate_value(
     action: str = "hour",
     method: str = "snips",
     w_max: float = W_MAX,
-    reward_model: RewardModel | None = None,
+    outcome_model: OutcomeModel | None = None,
     n_boot: int = 1000,
     seed: int = 0,
     train: pd.DataFrame | None = None,
@@ -133,8 +133,8 @@ def estimate_value(
     """
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}, got {method!r}")
-    if method == "dr" and reward_model is None:
-        raise ValueError("method 'dr' needs a reward_model")
+    if method == "dr" and outcome_model is None:
+        raise ValueError("method 'dr' needs a outcome_model")
     if train is not None and not isinstance(propensity, PropensityTable):
         raise ValueError("refitting per replicate (train=...) needs a PropensityTable")
     explicit_min_prop = min_prop is not None
@@ -170,8 +170,8 @@ def estimate_value(
     dm = np.zeros(n_rows)
     corr_term = np.zeros(n_rows)
     if method == "dr":
-        q_pol = np.asarray(reward_model(df, np.where(acting, pol, logged)), dtype=float)
-        q_log = np.asarray(reward_model(df, logged), dtype=float)
+        q_pol = np.asarray(outcome_model(df, np.where(acting, pol, logged)), dtype=float)
+        q_log = np.asarray(outcome_model(df, logged), dtype=float)
         dm = np.where(acting, q_pol, 0.0)
         corr_term = np.where(match, r - q_log, 0.0)
     wr_terms = w * r
@@ -186,7 +186,9 @@ def estimate_value(
     wm = w[match]
     ess = float(wm.sum() ** 2 / (wm**2).sum())
     max_w = float(wm.max())
-    reliable = bool(ess >= max(ESS_FLOOR_ABS, ESS_FLOOR_SHARE * n_acted) and clip_share <= MAX_CLIP_SHARE)
+    reliable = bool(
+        ess >= max(ESS_FLOOR_ABS, ESS_FLOOR_SHARE * n_acted) and clip_share <= MAX_CLIP_SHARE
+    )
 
     # --- bootstrap over users --------------------------------------------------------
     users_eval = df[user].to_numpy()
@@ -298,7 +300,9 @@ def paired_difference(a: ValueResult, b: ValueResult) -> PairedResult | NotAppli
     )
 
 
-def verdict(paired: PairedResult | NotApplicable, scoreable_share: float = 1.0, min_scoreable: float = 0.20) -> str:
+def verdict(
+    paired: PairedResult | NotApplicable, scoreable_share: float = 1.0, min_scoreable: float = 0.20
+) -> str:
     """'better' only when the paired lower bound is above zero and both results are reliable."""
     if scoreable_share < min_scoreable:
         return "no evidence: support too thin"

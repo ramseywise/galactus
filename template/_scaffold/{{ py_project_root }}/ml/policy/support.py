@@ -116,7 +116,9 @@ def check_support(
         parts.append(f"{int(low.sum())} with propensity below {min_prop:.4g}")
     if thin.any():
         parts.append(f"{int(thin.sum())} in a cell with fewer than {min_count} training rows")
-    return _fail(f"{n_bad} of {int(acting.sum())} acting contexts unsupported: " + "; ".join(parts), n_bad)
+    return _fail(
+        f"{n_bad} of {int(acting.sum())} acting contexts unsupported: " + "; ".join(parts), n_bad
+    )
 
 
 def assert_fit_disjoint(fit_ids: Sequence[Any], eval_ids: Sequence[Any]) -> None:

@@ -462,7 +462,7 @@ def _bad_stores(tmp_path: Path) -> dict[str, Path]:
     nochunks = tmp_path / "nochunks.sqlite"
     conn = sqlite3.connect(nochunks)
     conn.execute("CREATE TABLE documents (x)")
-    conn.execute("PRAGMA user_version = 1")
+    conn.execute("PRAGMA user_version = 2")
     conn.commit()
     conn.close()
     paths["no chunks table"] = nochunks

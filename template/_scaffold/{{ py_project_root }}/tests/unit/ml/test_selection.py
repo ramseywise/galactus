@@ -111,7 +111,7 @@ def test_specs_carry_the_metadata_the_workflows_read():
 def test_get_specs_returns_unavailable_specs_too():
     names = {s.name for s in get_specs("classification", "binary")}
 
-    assert names == {"logistic", "random_forest", "catboost", "lightgbm"}
+    assert names == {"logistic", "random_forest", "catboost", "lightgbm", "mlp"}
 
 
 def test_seeded_estimators_are_deterministic():

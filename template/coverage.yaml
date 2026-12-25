@@ -455,15 +455,19 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "CrossEncoder|onnxruntime|InferenceSession"}
 - note: generative-ai/08-eval/06-evaluating-agents
   status: partial
-  note_text: "Trajectory grader (exact / in_order / any_order, forbidden-call fail, named-argument match) exists and is tested; no scaffolded agent emits tool-call records into it."
+  note_text: "Trajectory grader (exact / in_order / any_order, forbidden-call fail, named-argument match) exists and is tested; no scaffolded agent emits tool-call records into it, so it is shown only on runs/ai/order-voice (graded from the tracer's spans)."
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trajectory.py", symbol: grade_trajectory, where: template}
+  - {path: runs/ai/order-voice/src/order_voice/evals/trajectory.py, symbol: calls_from_spans, where: run}
+  run: runs/ai/order-voice
 - note: generative-ai/08-eval/06b-components-trials-and-cost
   status: partial
-  note_text: "Trial loop with a ceiling, pass-rate spread with a Wilson interval and cost per trial exist and are tested offline; no scaffolded agent calls them, and no live spread has been measured."
+  note_text: "Trial loop with a ceiling, pass-rate spread with a Wilson interval and cost per trial exist and are tested offline; no scaffolded agent calls them. The order-voice offline run (scripted model, 20 trials per case, no errors) writes evals/reports/agent-trials-scripted.md; no live spread has been measured."
   evidence:
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trials.py", symbol: run_trials, where: template}
   - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trials.py", symbol: summarize, where: template}
+  - {path: runs/ai/order-voice/src/order_voice/evals/agent_trials_run.py, symbol: main, where: run}
+  run: runs/ai/order-voice
 - note: ai-engineering/05-graph-engineering/04-durable-execution-and-interrupts
   status: lacking
   slice: A4
@@ -609,40 +613,34 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "alembic|_MIGRATIONS|def\\s+(?:run_)?migrat\\w+|schema_migrations"}
   - {glob: "template/_scaffold/supabase/**/*.sql.jinja", pattern: "(?i)schema_migrations|migrations_applied|ADD COLUMN IF NOT EXISTS"}
 - note: data-engineering/04-warehouse-lakehouse-streaming/04-kafka-and-stream-semantics
-  status: lacking
-  slice: E1
-  note_text: "No stream consumer, offset or replay semantics; E1 writes the queue semantics against SQS and adds a Kafka or Kinesis consumer only if a run needs one."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py.jinja", pattern: "(?i)kafka|kinesis|consumer_group|offset_commit"}
+  status: partial
+  note_text: "Queue semantics written against SQS in jobs/README.md (no ordering, receive count instead of offsets, replay only through a bounded replay_dead); no consumer groups, offsets or log replay, and no Kafka or Kinesis consumer."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/README.md', pattern: 'Queue versus log', where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/replay.py', symbol: replay_dead, where: template}
 - note: programming/backend-and-system-design/03-caching-and-queues
-  status: lacking
-  slice: E1
-  note_text: "No queue worker: no queue interface, SQS implementation, visibility timeout or dead-letter handling in the scaffold (runs/ai/order-voice serve.* has them, git-ignored)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/core/**/*.py.jinja", pattern: "(?i)\\bsqs\\b|visibility_timeout|dead_letter|receive_message|class\\s+\\w*(?:Queue|Worker)\\b"}
+  status: partial
+  note_text: "Queue, worker, DLQ and replay ship behind include_job_queue, stub-tested only; no live SQS run, no visibility heartbeat, no durable store."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/jobqueue.py', symbol: LocalQueue, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/sqs.py', symbol: SqsQueue, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/worker.py', symbol: Worker, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/replay.py', symbol: replay_dead, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/api.py', symbol: build_router, where: template}
 - note: generative-ai/05-rl/01c-bandit-algorithms
-  status: lacking
-  slice: R1
-  note_text: "The only bandit is a reserved stub: registry._bandit_reserved raises ReservedModelError (registered, not implemented). No Thompson, UCB or epsilon-greedy policy and no off-policy evaluation."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)thompson|linucb|epsilon_greedy|\\bUCB1?\\b|class\\s+\\w*Bandit\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)thompson|linucb|epsilon_greedy|\\bUCB1?\\b|class\\s+\\w*Bandit\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)thompson|linucb|epsilon_greedy|\\bUCB1?\\b|class\\s+\\w*Bandit\\w*"}
+  status: partial
+  note_text: "Offline Thompson and epsilon-greedy policies over context buckets (Beta-Bernoulli, shrunk toward the bucket's pooled rate, restricted to supported and well-sampled cells, abstaining otherwise), tested on a synthetic log with a known value. No online loop, no contextual-linear (LinUCB) policy, no sequential RL."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/bandit.py', symbol: ThompsonPolicy, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/bandit.py', symbol: EpsilonGreedyPolicy, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/estimators.py', symbol: estimate_value, where: template}
 - note: generative-ai/05-rl/01-rl-foundations
-  status: lacking
-  slice: R1
-  note_text: "No off-policy evaluation (inverse propensity, doubly robust) in the ML toolkit."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)off_policy|inverse_propensity|doubly_robust|importance_weight"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)off_policy|inverse_propensity|doubly_robust|importance_weight"}
+  status: partial
+  note_text: "Off-policy value (clipped IPS, self-normalised IPS, doubly robust) with estimated propensities, a support check that refuses what the log cannot score, effective sample size and a user-clustered bootstrap, tested on a synthetic log with a known value. Estimators are used in a local run; no real-data result is cited. No sequential RL, no online evaluation."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/estimators.py', symbol: estimate_value, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/support.py', symbol: check_support, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/ml/policy/propensity.py', symbol: PropensityTable, where: template}
 - note: generative-ai/05-rl/09-test-time-search-and-training
   status: lacking
   slice: R2

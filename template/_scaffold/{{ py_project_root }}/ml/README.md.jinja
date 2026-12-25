@@ -57,6 +57,18 @@ them:
 None of these steps are mandatory or strictly ordered — pull in whichever
 module matches the question you're actually asking.
 
+## Optional deep learning (`ml/deep`)
+
+Rendered only when `include_deep_learning` is on (`-d optional_features=[dev_companion,deep_learning]`
+with `include_ml`); it adds `torch` to the dependencies. `ml.deep.torch_mlp.TorchMLPClassifier`
+is an sklearn-compatible tabular MLP (CPU only, seeded, early stopping on rows held out of the
+training fold) registered in the model registry as `mlp`, so it runs through the same folds and
+report as the classical models. It is a comparison row, untuned and unweighted, not a model to
+expect to win on tabular data. Without the flag, or without torch, the registry skips `mlp` and
+records why in `RunResult.skipped`; a torch install that is present but broken is an error row,
+not a skip. The CI job that installs torch (`ml-deep` in `test-render.yml`) runs nightly and on
+demand, not on every pull request.
+
 ## Example data
 
 These modules are tested against real (if synthetic) data: `sklearn`'s bundled

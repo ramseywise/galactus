@@ -56,7 +56,7 @@ class _BetaBucketPolicy:
         self._cells, self._pooled = {}, {}
         keys = train[list(self.bucket_cols)].itertuples(index=False, name=None)
         acts = train[self.action].to_numpy()
-        for key, a, r in zip(keys, acts, y):
+        for key, a, r in zip(keys, acts, y, strict=False):
             cell = self._cells.setdefault(key, {}).setdefault(int(a), [0.0, 0.0])
             cell[0 if r == 1.0 else 1] += 1.0
         for key, cells in self._cells.items():
@@ -90,7 +90,10 @@ class _BetaBucketPolicy:
 
     def _alpha_beta(self, bucket: tuple, action: int) -> tuple[float, float]:
         s, f = self._cells[bucket][action]
-        pooled = self._pooled[bucket]
+        # Laplace-smoothed pooled rate, so an all-zero or all-one bucket keeps a proper Beta prior
+        cells = self._cells[bucket]
+        n = sum(c[0] + c[1] for c in cells.values())
+        pooled = (self._pooled[bucket] * n + 1.0) / (n + 2.0)
         m = self.prior_strength
         return s + m * pooled, f + m * (1.0 - pooled)
 
@@ -112,14 +115,18 @@ class _BetaBucketPolicy:
                 out[i] = acts[int(np.argmax(means))]  # ties go to the lowest action: deterministic
         return out
 
-    def sample_actions(self, frame: pd.DataFrame, rng: np.random.Generator | None = None) -> np.ndarray:
+    def sample_actions(
+        self, frame: pd.DataFrame, rng: np.random.Generator | None = None
+    ) -> np.ndarray:
         raise NotImplementedError
 
 
 class ThompsonPolicy(_BetaBucketPolicy):
     """Thompson sampling: draw each eligible arm's rate from its Beta posterior, take the max."""
 
-    def sample_actions(self, frame: pd.DataFrame, rng: np.random.Generator | None = None) -> np.ndarray:
+    def sample_actions(
+        self, frame: pd.DataFrame, rng: np.random.Generator | None = None
+    ) -> np.ndarray:
         rng = np.random.default_rng(self.seed) if rng is None else rng
         out = np.full(len(frame), ABSTAIN, dtype=int)
         for i, bucket in enumerate(self._buckets(frame)):
@@ -139,7 +146,9 @@ class EpsilonGreedyPolicy(_BetaBucketPolicy):
             raise ValueError("epsilon must be in [0, 1]")
         self.epsilon = float(epsilon)
 
-    def sample_actions(self, frame: pd.DataFrame, rng: np.random.Generator | None = None) -> np.ndarray:
+    def sample_actions(
+        self, frame: pd.DataFrame, rng: np.random.Generator | None = None
+    ) -> np.ndarray:
         rng = np.random.default_rng(self.seed) if rng is None else rng
         greedy = self.act(frame)
         out = greedy.copy()

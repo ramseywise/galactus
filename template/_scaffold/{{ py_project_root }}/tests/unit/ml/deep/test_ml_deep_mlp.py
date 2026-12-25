@@ -4,6 +4,7 @@ can have that a tree does not (early-stopping split, warm start, scaling outside
 from __future__ import annotations
 
 import inspect
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -56,7 +57,7 @@ def test_device_is_cpu_even_when_mps_and_cuda_report_available(data, monkeypatch
 class _Recording(TorchMLPClassifier):
     """Records the ids (column 0) of the rows it trained and early-stopped on."""
 
-    seen: list[tuple[set, set]] = []
+    seen: ClassVar[list[tuple[set, set]]] = []
 
     def fit(self, X, y):
         super().fit(X, y)
@@ -122,7 +123,9 @@ def test_scaling_and_encoding_happen_inside_the_fold():
     whole_mean = frame["amount"].mean()
     for train, _ in folds:
         fitted = clone(pipe).fit(frame.iloc[train], target.iloc[train])
-        scaler = fitted.named_steps["preprocess"].named_transformers_["numeric"].named_steps["scale"]
+        scaler = (
+            fitted.named_steps["preprocess"].named_transformers_["numeric"].named_steps["scale"]
+        )
         assert scaler.mean_[0] == pytest.approx(frame["amount"].iloc[train].mean())
         assert scaler.mean_[0] != pytest.approx(whole_mean)
     source = inspect.getsource(torch_mlp)

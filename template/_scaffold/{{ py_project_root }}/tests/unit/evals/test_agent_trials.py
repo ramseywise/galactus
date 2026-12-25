@@ -20,13 +20,14 @@ from evals.agent.trials import (
 )
 
 PRICE = PriceTable(1.0, 5.0, "test price, not a provider price")
+DEFAULT_USAGE = Usage(10, 20)
 
 
-def _ok(*names: str, usage: Usage | None = Usage(10, 20)) -> TrialOutcome:
+def _ok(*names: str, usage: Usage | None = DEFAULT_USAGE) -> TrialOutcome:
     return TrialOutcome(True, tuple(ToolCall(n) for n in names), usage)
 
 
-def _bad(*names: str, usage: Usage | None = Usage(10, 20)) -> TrialOutcome:
+def _bad(*names: str, usage: Usage | None = DEFAULT_USAGE) -> TrialOutcome:
     return TrialOutcome(False, tuple(ToolCall(n) for n in names), usage)
 
 

@@ -95,6 +95,10 @@ dependencies = [
     # joblib arrives transitively with scikit-learn, but ml/persistence.py imports
     # it directly — a direct import belongs in the direct dependencies.
     "joblib>=1.4.0",
+{%- if include_deep_learning %}
+    # ml/deep (optional MLP). Large wheel; present only when the flag is on.
+    "torch>=2.5.0",
+{%- endif %}
 {%- elif include_run_registry %}
     # {{ run_registry_root }}/fingerprint.py hashes the fitted frame — pandas is
     # needed even when include_ml is false, since the run registry is a

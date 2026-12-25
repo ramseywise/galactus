@@ -32,11 +32,11 @@ MARGIN_S = 30.0
 Handler = Callable[[st.Job], str]
 
 
-class Retryable(Exception):
+class Retryable(Exception):  # noqa: N818
     code = "retryable"
 
 
-class Permanent(Exception):
+class Permanent(Exception):  # noqa: N818
     code = "permanent"
 
 
@@ -122,7 +122,9 @@ class Worker:
             result = self.handler(job)
         except Permanent as exc:
             logger.warning("jobs.permanent job=%s", job.id, exc_info=True)
-            return self._settle(message, job.id, st.FAILED, getattr(exc, "code", "permanent"), attempt)
+            return self._settle(
+                message, job.id, st.FAILED, getattr(exc, "code", "permanent"), attempt
+            )
         except Exception as exc:
             logger.warning("jobs.handler_error job=%s", job.id, exc_info=True)
             code = exc.code if isinstance(exc, Retryable) else "unclassified_error"
@@ -139,7 +141,9 @@ class Worker:
         logger.info("jobs.done job=%s result=%s", job.id, result)
         return self._settle(message, job.id, st.DONE, None, attempt)
 
-    def _settle(self, message: Message, job_id: str, status: str, code: str | None, attempt: int) -> str:
+    def _settle(
+        self, message: Message, job_id: str, status: str, code: str | None, attempt: int
+    ) -> str:
         # Outcome is written before the ack. A late finisher changes nothing and acks nothing.
         if not self.store.finish(job_id, status, code, attempt):
             return "stale_finish"

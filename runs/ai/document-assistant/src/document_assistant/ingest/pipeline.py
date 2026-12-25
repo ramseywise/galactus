@@ -45,6 +45,7 @@ from document_assistant.gateway import (
 )
 from document_assistant.ingest.chunk import chunk_contract
 from document_assistant.ingest.classify import classify
+from document_assistant.ingest.extract import extract_fields
 from document_assistant.ingest.parse import (
     ParseError,
     check_receipt_like,
@@ -279,7 +280,13 @@ def _ingest(
                 if parsed.contract_id != doc_id:
                     raise ParseError("contract id does not match the file name")
             elif doc_type in ("invoice", "receipt"):
-                check_receipt_like(text)
+                try:
+                    check_receipt_like(text)
+                except ParseError:
+                    # Narrow branch: a `Total:` last line that fails the shape check is stored
+                    # with low-confidence fields; any other file stays an ingest error.
+                    if not text.rstrip("\n").split("\n")[-1].startswith("Total:"):
+                        raise
             elif doc_type == "workbook":
                 check_workbook(text)
         except ParseError as exc:
@@ -302,6 +309,18 @@ def _ingest(
             counterparty=parsed.counterparty if parsed else None,
             unclassified_reason=reason,
         )
+        if doc_type in ("invoice", "receipt"):
+            for fv in extract_fields(doc_type, text):
+                writer.add_field(
+                    company=cand.company,
+                    doc_id=doc_id,
+                    name=fv.name,
+                    value=fv.value,
+                    raw=fv.raw,
+                    confidence=fv.confidence,
+                    low_confidence=fv.low_confidence,
+                    extractor_version=fv.extractor_version,
+                )
         counts[doc_type] += 1
         bucket = by_company.setdefault(cand.company, {"chunks": 0, "documents": 0})
         bucket["documents"] += 1

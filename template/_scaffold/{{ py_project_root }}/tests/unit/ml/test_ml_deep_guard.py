@@ -43,6 +43,18 @@ def _forget_deep(monkeypatch):
         monkeypatch.delitem(sys.modules, name, raising=False)
 
 
+def _break_deep_import(monkeypatch, exc: Exception) -> None:
+    """Make importing `ml.deep.*` raise `exc`; every other import is untouched."""
+    real = registry.importlib.import_module
+
+    def patched(name, *args, **kwargs):
+        if name.startswith("ml.deep"):
+            raise exc
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(registry.importlib, "import_module", patched)
+
+
 def test_toolkit_imports_and_mlp_skips_when_torch_is_hidden(monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "torch", None)
     _forget_deep(monkeypatch)
@@ -87,10 +99,7 @@ def test_broken_torch_import_is_an_error_not_a_skip(monkeypatch):
     _require_mlp()
     _forget_deep(monkeypatch)
 
-    def boom(name, *args, **kwargs):
-        raise RuntimeError("torch native library failed to load")
-
-    monkeypatch.setattr(registry.importlib, "import_module", boom)
+    _break_deep_import(monkeypatch, RuntimeError("torch native library failed to load"))
     with pytest.raises(RuntimeError, match="failed to load"):
         _optional_import("ml.deep.torch_mlp")
     skipped: dict[str, str] = {}
@@ -103,11 +112,7 @@ def test_mlp_skips_when_the_import_raises_runtime_error(monkeypatch):
     """Same case as above, seen from the summary's side: never recorded as `skipped:`."""
     _require_mlp()
     _forget_deep(monkeypatch)
-    monkeypatch.setattr(
-        registry.importlib,
-        "import_module",
-        lambda name, *a, **k: (_ for _ in ()).throw(RuntimeError("broken")),
-    )
+    _break_deep_import(monkeypatch, RuntimeError("broken"))
     skipped: dict[str, str] = {}
     get_models(family="classification", output="binary", skipped=skipped)
     assert not skipped["mlp"].startswith("skipped:")
@@ -117,10 +122,10 @@ def test_other_missing_module_is_an_error(monkeypatch):
     _require_mlp()
     _forget_deep(monkeypatch)
 
-    def missing(name, *args, **kwargs):
-        raise ModuleNotFoundError("No module named 'somewhere_else'", name="somewhere_else")
-
-    monkeypatch.setattr(registry.importlib, "import_module", missing)
+    _break_deep_import(
+        monkeypatch,
+        ModuleNotFoundError("No module named 'somewhere_else'", name="somewhere_else"),
+    )
     with pytest.raises(ModuleNotFoundError):
         _optional_import("ml.deep.torch_mlp")
 

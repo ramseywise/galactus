@@ -986,6 +986,7 @@ optional_features:
     "n8n webhook — HMAC-verified inbound receiver (POST /webhooks/n8n)": n8n_webhook
     "composio — third-party app actions (Gmail/Slack/GitHub, hundreds more)": composio
     "ml — classical ML/stats toolkit (regression, time-series, A/B, clustering)": ml
+    "deep learning — optional PyTorch MLP in ml/deep (needs include_ml; adds torch to the dependencies)": deep_learning
   default: "['dev_companion'{% if 'web' in external_systems %}, 'web_research'{% endif %}{% if 'slack' in external_systems or 'github' in external_systems or 'email' in external_systems or 'google_workspace' in external_systems %}, 'composio'{% endif %}{% if project_type == 'workflow' %}, 'n8n_webhook'{% endif %}{% if project_type == 'eval_suite' %}, 'promptfoo'{% endif %}]"
   # A3 (F4): optional integrations are mid-project capabilities, not a genesis
   # menu — the shape-derived default (dev_companion, plus integrations
@@ -1116,6 +1117,14 @@ include_ml:
   # the ML toolkit as its payload, not as an opt-in add-on. Kept as an OR (not
   # a replacement) so a non-ML shape can still add ml/ via optional_features,
   # which is the pre-existing /add-capability path.
+  when: false
+
+# Optional PyTorch MLP (ml/deep). Off by default: torch is hundreds of MB and most ML
+# projects do not need a network. Gated on include_ml because ml/deep plugs into the
+# ml/ model registry. Turn on with -d optional_features="['dev_companion','deep_learning']".
+include_deep_learning:
+  type: bool
+  default: "{{ include_ml and 'deep_learning' in optional_features }}"
   when: false
 
 # llm/ is a standalone LLM-calling starter kit at the repo root. It had no
@@ -1563,6 +1572,12 @@ _tasks:
   # other optional full-project-tier content — removed from staging (not the
   # final path) if not requested, same reasoning as the lg_agent cleanup above.
   - "{{ 'true' if (not scaffold_full_project) or include_ml else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/ml' ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/ml' }}"
+  # ml/deep (optional PyTorch MLP) is rendered only under include_deep_learning. Paths
+  # are quoted here, unlike the ml/ task above (which is left as it was).
+  - >-
+    {{ 'true' if (not scaffold_full_project) or include_deep_learning else
+    'rm -rf "' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/ml/deep" "'
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/ml/deep"' }}
   # ─── ml_model shape (is_ml_shaped) — remove the agentic scaffold ────────
   # These five tasks are what make ml_model a PROJECT TYPE rather than a
   # feature flag. Everything above adds capability to an agentic scaffold; an

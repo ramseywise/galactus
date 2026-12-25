@@ -50,7 +50,10 @@ def test_settings_unset_limit_uses_documented_default():
     assert s.visibility_timeout_s is None and s.queue_backend is None
 
 
-@pytest.mark.parametrize("name,val", [("JOBS_MAX_RECEIVES", "abc"), ("JOBS_BACKOFF_BASE_S", "-1"), ("JOBS_ENQUEUE_PER_MINUTE", "0")])
+@pytest.mark.parametrize(
+    "name,val",
+    [("JOBS_MAX_RECEIVES", "abc"), ("JOBS_BACKOFF_BASE_S", "-1"), ("JOBS_ENQUEUE_PER_MINUTE", "0")],
+)
 def test_settings_bad_value_raises_refused(name, val):
     with pytest.raises(Refused):
         JobSettings.from_env({name: val})

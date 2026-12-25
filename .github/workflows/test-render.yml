@@ -5,6 +5,10 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+  # The ml-deep job installs torch, so it runs nightly and on demand, not on every
+  # pull request. A torch regression is therefore first seen the next night.
+  schedule:
+    - cron: "17 3 * * *"
 
 jobs:
   render:
@@ -420,3 +424,48 @@ jobs:
           test -f out/mcp/render-test/pyproject.toml
           ! ls -d out/mcp/*__unchosen* 2>/dev/null
           cd out/mcp/render-test && uv sync
+
+  # ml/deep (include_deep_learning) installs torch, a large wheel: scheduled and
+  # manual runs only. The step at the end fails when the torch tests were skipped,
+  # so a row that silently skipped everything is red, not green.
+  ml-deep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Install copier
+        run: uv tool install copier
+
+      - name: Render (ml-deep)
+        run: |
+          copier copy --vcs-ref HEAD --trust --defaults \
+            -d "project_name_input=Render Test" \
+            -d include_ml=true -d optional_features=[dev_companion,deep_learning] \
+            . "$GITHUB_WORKSPACE/out"
+
+      - name: Lint rendered project
+        working-directory: out
+        run: |
+          uv sync --only-group dev
+          UV_NO_SYNC=1 make lint-check
+
+      - name: Run rendered ML tests
+        working-directory: out
+        run: uv run pytest tests/unit/ml -q
+
+      - name: Assert the torch tests ran (any skip in the ml/deep tests fails the job)
+        working-directory: out
+        run: |
+          uv run pytest tests/unit/ml/deep tests/unit/ml/test_ml_deep_guard.py -q -rs \
+            | tee "$RUNNER_TEMP/ml-deep-pytest.log"
+          if grep -E "^SKIPPED" "$RUNNER_TEMP/ml-deep-pytest.log"; then
+            echo "FAIL: an ml/deep test was skipped; torch or ml/deep did not load"
+            exit 1
+          fi

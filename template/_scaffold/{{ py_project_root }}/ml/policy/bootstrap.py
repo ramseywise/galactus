@@ -23,9 +23,7 @@ def user_counts(rng: np.random.Generator, n_users: int) -> np.ndarray:
     return np.bincount(rng.integers(0, n_users, size=n_users), minlength=n_users).astype(float)
 
 
-def interval_with_failures(
-    values: np.ndarray, alpha: float = 0.05
-) -> tuple[float, float, int]:
+def interval_with_failures(values: np.ndarray, alpha: float = 0.05) -> tuple[float, float, int]:
     """Percentile interval over all replicates, failed ones (NaN) at -inf low and +inf high.
 
     Returns (low, high, n_failed). Percentiles use method="lower" for the low bound and

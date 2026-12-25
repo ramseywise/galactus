@@ -19,7 +19,7 @@ SQS_MAX_VISIBILITY_S = 43200.0
 BACKENDS = ("local", "sqs")
 
 
-class Refused(Exception):
+class Refused(Exception):  # noqa: N818 (a refusal, not an error)
     """A required setting is missing or invalid; the caller must not proceed."""
 
 

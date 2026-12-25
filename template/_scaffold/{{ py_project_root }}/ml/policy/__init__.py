@@ -27,10 +27,11 @@ from .support import (
 
 __all__ = [
     "ABSTAIN",
-    "ColumnGap",
-    "EpsilonGreedyPolicy",
     "MIN_COUNT",
     "MIN_PROP",
+    "W_MAX",
+    "ColumnGap",
+    "EpsilonGreedyPolicy",
     "NotApplicable",
     "PairedResult",
     "PropensityLeakError",
@@ -38,7 +39,6 @@ __all__ = [
     "Support",
     "ThompsonPolicy",
     "ValueResult",
-    "W_MAX",
     "assert_fit_disjoint",
     "check_support",
     "conditional_gap",
