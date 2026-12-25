@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import atexit
+from functools import lru_cache
+{%- if include_approval_gate %}
+from pathlib import Path
+{%- endif %}
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
+
+from .settings import settings
+
+
+@lru_cache(maxsize=1)
+def get_checkpointer() -> BaseCheckpointSaver:
+    """InMemorySaver for local dev — data is lost on restart.
+
+    Set LG_CHECKPOINTER=postgres + POSTGRES_DSN for production persistence — see
+    .claude/skills/langgraph-persistence/SKILL.md for the tradeoffs. Keep the swap
+    confined to this one factory function so nothing downstream needs to change.
+
+    Cached (@lru_cache) since PostgresSaver's connection pool is meant to live for
+    the process lifetime, not be recreated per call — same singleton shape as
+    get_vector_index()/get_embeddings() elsewhere in this template.
+
+    The from_conn_string() context manager is entered once and kept alive for the
+    process lifetime (the pool must outlive this call). An atexit handler calls
+    __exit__ on graceful shutdown so the connection pool drains cleanly. SIGKILL
+    and hard crashes bypass atexit — those are the honestly-unfixable cases.
+    PostgresSaver's async methods run the underlying sync psycopg calls via a
+    thread-pool executor (not native async) — fine at this starter's scale; swap to
+    AsyncPostgresSaver if checkpoint I/O becomes a throughput bottleneck.
+    """
+    if settings.lg_checkpointer == "memory":
+        return InMemorySaver()
+{%- if include_approval_gate %}
+    if settings.lg_checkpointer == "sqlite":
+        raise RuntimeError("sqlite needs aget_checkpointer(): SqliteSaver cannot serve ainvoke")
+{%- endif %}
+    if settings.lg_checkpointer == "postgres":
+        from langgraph.checkpoint.postgres import PostgresSaver
+
+        _cm = PostgresSaver.from_conn_string(settings.postgres_dsn)
+        checkpointer = _cm.__enter__()
+        atexit.register(_cm.__exit__, None, None, None)
+        checkpointer.setup()
+        return checkpointer
+    raise NotImplementedError(
+        f"Checkpointer '{settings.lg_checkpointer}' is not wired up yet — "
+        "see .claude/skills/langgraph-persistence/SKILL.md and extend this factory."
+    )
+{%- if include_approval_gate %}
+
+
+_BUSY_TIMEOUT_MS = 5000
+_conn = None
+
+
+async def configure_connection(conn) -> None:
+    """WAL plus a busy timeout: the checkpointer and the approval store share one file."""
+    await conn.execute("PRAGMA journal_mode=WAL")
+    await conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+
+
+async def aget_checkpointer() -> BaseCheckpointSaver:
+    """The async factory. sqlite needs it: SqliteSaver raises on ainvoke, AsyncSqliteSaver
+    must be opened inside the running loop and its connection closed at shutdown
+    (aclose_checkpointer). memory and postgres delegate to get_checkpointer()."""
+    global _conn
+    if settings.lg_checkpointer != "sqlite":
+        return get_checkpointer()
+    import aiosqlite
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    Path(settings.lg_sqlite_path).parent.mkdir(parents=True, exist_ok=True)
+    _conn = await aiosqlite.connect(settings.lg_sqlite_path)
+    await configure_connection(_conn)
+    saver = AsyncSqliteSaver(_conn)
+    await saver.setup()
+    return saver
+
+
+async def aclose_checkpointer() -> None:
+    """Close the sqlite connection opened by aget_checkpointer (lifespan shutdown)."""
+    global _conn
+    if _conn is not None:
+        conn, _conn = _conn, None
+        await conn.close()
+
+
+def require_durable(gate_on: bool) -> None:
+    """Refuse to start an approval gate on a checkpointer that loses a paused run, or on
+    a path that cannot be opened. Nothing silently falls back to memory (contract 6)."""
+    if not gate_on:
+        return
+    if settings.lg_checkpointer != "sqlite":
+        raise RuntimeError(
+            f"the approval gate needs LG_CHECKPOINTER=sqlite, got '{settings.lg_checkpointer}': "
+            "memory loses a paused run on restart, and the approval store is a SQLite file "
+            "(postgres is not supported with the gate)"
+        )
+    import sqlite3
+
+    for path in (settings.lg_sqlite_path, settings.approval_store_path):
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            sqlite3.connect(path).close()
+        except (OSError, sqlite3.Error) as exc:
+            raise RuntimeError(f"approval gate: cannot open sqlite path '{path}': {exc}") from exc
+{%- endif %}

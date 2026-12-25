@@ -53,13 +53,13 @@ rows:
   used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/main.py.jinja
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/graph.py.jinja', symbol: build_graph, where: template}
-  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/state.py', symbol: State, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/state.py.jinja', symbol: State, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/nodes/generate.py', symbol: generate_node, where: template}
 - note: generative-ai/04-agentic-frameworks/02-agentic-search-persistence-streaming
   status: used
   used_by: template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/graph.py.jinja
   evidence:
-  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/checkpointer.py', symbol: get_checkpointer, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/checkpointer.py.jinja', symbol: get_checkpointer, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/api/main.py', symbol: stream_chat, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ adk_agent_dir }}/api/session_manager.py', symbol: SessionManager, where: template}
 - note: generative-ai/04-agentic-frameworks/04-google-adk

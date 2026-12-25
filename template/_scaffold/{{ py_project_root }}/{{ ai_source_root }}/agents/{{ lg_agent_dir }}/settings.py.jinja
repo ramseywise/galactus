@@ -36,7 +36,18 @@ class Settings(BaseSettings):
     # defaulting this to "postgres" would make `make test`/import fail hard
     # without a live Postgres reachable. Opt in via LG_CHECKPOINTER=postgres once
     # POSTGRES_DSN actually points at a reachable database.
+{%- if include_approval_gate %}
+    # The approval gate needs a checkpointer that survives a restart, so the gate-on
+    # default is sqlite; the app refuses to start with memory or postgres (require_durable).
+    lg_checkpointer: str = "sqlite"  # sqlite | memory | postgres
+    lg_sqlite_path: str = "data/stores/checkpoints.sqlite"
+    # The approval records live in this file; defaults to the checkpointer's file.
+    approval_store_path: str = "data/stores/checkpoints.sqlite"
+    # An approval older than this is expired at resume time (no sweeper).
+    approval_ttl_seconds: int = 900
+{%- else %}
     lg_checkpointer: str = "memory"  # memory | postgres
+{%- endif %}
     postgres_dsn: str = ""  # used by the postgres checkpointer
 {%- if has_corpus_pipeline %}
 

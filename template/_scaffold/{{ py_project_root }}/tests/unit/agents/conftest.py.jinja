@@ -1,9 +1,17 @@
 from __future__ import annotations
-{%- if has_corpus_pipeline %}
+{%- if has_corpus_pipeline or include_approval_gate %}
 
 import pytest
+{%- if include_approval_gate %}
+from fastapi import Header
+{%- endif %}
 
 from agents.{{ lg_agent_dir }}.settings import settings
+{%- if include_approval_gate %}
+from middleware.auth import get_current_user_id
+{%- endif %}
+{%- endif %}
+{%- if has_corpus_pipeline %}
 
 
 @pytest.fixture
@@ -22,4 +30,32 @@ def wired_vectordb(indexed_db: str, monkeypatch: pytest.MonkeyPatch) -> str:
 {%- else %}
 # lg_agent is corpus-free in this render — the fixture that points its settings
 # at a temp index exists only when the corpus demo layer is scaffolded.
+{%- endif %}
+{%- if include_approval_gate %}
+
+
+@pytest.fixture(autouse=True)
+def approval_paths(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Keep every test's checkpoint and approval files under tmp_path, never data/stores."""
+    path = str(tmp_path / "approvals.sqlite")
+    monkeypatch.setattr(settings, "lg_sqlite_path", path)
+    monkeypatch.setattr(settings, "approval_store_path", path)
+    return path
+
+
+@pytest.fixture(autouse=True)
+def fake_auth():
+    """Two session ids without Supabase: the X-Test-User header picks one (default alice).
+
+    `alice` and `bob` stand in for a requester and an approver. Tests that need the real
+    dependency pop the override themselves.
+    """
+    from agents.{{ lg_agent_dir }}.main import app
+
+    def _session_user(x_test_user: str = Header(default="alice")) -> str:
+        return x_test_user
+
+    app.dependency_overrides[get_current_user_id] = _session_user
+    yield
+    app.dependency_overrides.pop(get_current_user_id, None)
 {%- endif %}

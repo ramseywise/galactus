@@ -384,4 +384,3 @@ async def test_agenerate_failure_leaves_no_usage(monkeypatch: pytest.MonkeyPatch
 
     assert llm_module.last_usage() == {}
     assert len(cost_calls) == 1  # the failed call recorded no cost
-    assert len(cost_calls) == 1  # the failed call recorded no cost

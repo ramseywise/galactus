@@ -805,6 +805,25 @@ frontend_backend_topology:
   # and backends.python.enabled are true in design.yaml; else 'single'.
   when: false
 
+# Approval gate (A4): off by default, not asked at genesis. Opt in with
+# `-d include_approval_gate=true`. Declared after frontend_backend_topology because
+# its validator reads that answer. Needs split_service: only that shape has a session
+# identity to tell the requester from the approver (agent-safety.md section 5).
+include_approval_gate:
+  type: bool
+  help: >-
+    Put a human approval step (interrupt + stored approval record) before a stand-in
+    `send` in the LangGraph chat graph? Adds POST /chat/resume and defaults the
+    checkpointer to sqlite. Single topology only. Opt in with -d include_approval_gate=true.
+  default: false
+  when: false
+  validator: >-
+    {% if include_approval_gate and (primary_chat_agent not in ['lg_agent', 'both'] or agent_topology != 'single' or frontend_backend_topology != 'split_service') %}include_approval_gate=true
+    needs primary_chat_agent=lg_agent (or both), agent_topology=single and
+    frontend_backend_topology=split_service (only split_service has the session identity
+    that tells the requester from the approver); got primary_chat_agent={{ primary_chat_agent }},
+    agent_topology={{ agent_topology }}, frontend_backend_topology={{ frontend_backend_topology }}.{% endif %}
+
 # Q5 row 6 (new flag): whether a frontend/ tree renders at all. Independent of
 # frontend_backend_topology (which governs deploy SHAPE once a frontend
 # exists) — this governs whether one exists. Stage-gated on discovery; else
@@ -1549,6 +1568,10 @@ _tasks:
   # unless include_job_queue is on. Staged paths only, so the cp -R of the AI
   # source root below never carries them into a project that did not opt in.
   - "{{ 'true' if (not scaffold_full_project) or include_job_queue else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/jobs ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/jobs' }}"
+  # approval gate (A4): the gate's files are removed from staging unless
+  # include_approval_gate is on. rm -f, so a render without the lg agent (whose tree is
+  # removed above) is not an error.
+  - "{{ 'true' if (not scaffold_full_project) or include_approval_gate else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/approvals.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/nodes/approval.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_approval_gate.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_approval_routes.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_checkpointer.py' }}"
   # observability/ (step 3′) is agentic-only — an ml-only or non-agent project
   # has no LLM calls to trace. Removed from staging (not the final path), same
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root

@@ -6,7 +6,12 @@ requires-python = ">={{ python_version }}"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
+{%- if include_approval_gate %}
+    "langgraph>=1.2,<2",
+    "langgraph-checkpoint-sqlite>=3.1,<4",
+{%- else %}
     "langgraph>=0.2.60",
+{%- endif %}
     "langchain-core>=0.3.28",
 {%- if primary_chat_agent in ["lg_agent", "both"] %}
     "langchain-mcp-adapters>=0.1.0",

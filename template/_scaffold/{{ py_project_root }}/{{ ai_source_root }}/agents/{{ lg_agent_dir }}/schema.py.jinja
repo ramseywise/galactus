@@ -1,0 +1,38 @@
+from __future__ import annotations
+{%- if include_approval_gate %}
+
+from typing import Literal
+{%- endif %}
+
+from pydantic import BaseModel, {% if include_approval_gate %}ConfigDict, {% endif %}Field
+
+
+class Source(BaseModel):
+    id: str
+    title: str
+    score: float
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    thread_id: str
+
+
+class ChatResponse(BaseModel):
+    message: str
+    sources: list[Source] = Field(default_factory=list)
+    blocked: bool = False
+{%- if include_approval_gate %}
+    status: Literal[
+        "answered", "pending_approval", "approval_denied", "approval_expired", "approval_unavailable"
+    ] = "answered"
+    approval_id: str | None = None
+
+
+class ResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=128)
+    approval_id: str = Field(min_length=1, max_length=64)
+    decision: Literal["approve", "reject"]
+{%- endif %}

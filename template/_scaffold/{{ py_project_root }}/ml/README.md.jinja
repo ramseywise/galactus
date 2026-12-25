@@ -21,7 +21,9 @@ ml/
 │                         importance
 ├── model_comparison/     Baseline model comparison (logistic regression vs.
 │                         random forest vs. LightGBM) on identical CV folds
-└── clustering/            Soft clustering via Gaussian Mixture Models
+├── clustering/            Soft clustering via Gaussian Mixture Models
+└── markov/               Discrete-time Markov chains: fit, stationary, absorbing
+                          analysis, removal-effect journey attribution
 ```
 
 Each module is self-contained — import only what you need
@@ -121,3 +123,22 @@ These modules are tested against real (if synthetic) data: `sklearn`'s bundled
 `breast_cancer` dataset for classification examples, `sklearn.datasets.make_blobs`
 for clustering, and numpy-generated trending/seasonal series for time-series —
 see `tests/unit/ml/` for worked examples of every module.
+
+## Markov chains and journey attribution
+
+`ml/markov/` fits a chain from state sequences and answers closed-form questions. Code
+computes every figure; refusals and abstentions carry a reason.
+
+- `MarkovChain.fit(sequences, alpha=0.0, states=None, absorbing=())` returns a chain or a
+  `Refusal` (no transitions, undeclared or unobserved states, a state with no observed exit,
+  `alpha > 0` together with `absorbing`). Structure checks read the raw counts, so smoothing
+  cannot hide a reducible chain.
+- `stationary()` refuses on a reducible chain and records its residual; `limiting_distribution()`
+  also refuses on a periodic one.
+- Queries about unseen states, or a transition of probability 0, return `Abstain(reason)`.
+- `analyse_absorbing(chain)` gives the fundamental matrix, absorption probabilities and expected steps.
+
+Worked example (journey, conv and churn absorbing): start->A .6, start->B .4; A->conv .5,
+A->B .2, A->churn .3; B->conv .25, B->churn .75. P(conv) = 0.43. Removal effect of a state is
+1 - P(conv | state removed) / P(conv), where removal sends its inbound probability to churn:
+A = 0.7674, B = 0.3023, shares 0.7174 and 0.2826. See `tests/unit/ml/test_ml_markov_attribution.py`.

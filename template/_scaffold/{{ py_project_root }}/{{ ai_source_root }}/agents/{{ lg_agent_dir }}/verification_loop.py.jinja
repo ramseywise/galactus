@@ -75,6 +75,12 @@ async def run_with_verification(
 
     for attempt in range(1, max_retries + 1):
         last_result = await graph.ainvoke(state, config)
+{%- if include_approval_gate %}
+
+        if "__interrupt__" in last_result:
+            # A pause is neither a failure nor a retry, and the grader never sees it.
+            return last_result, attempt
+{%- endif %}
 
         if grader is None:
             log.debug("verification-loop no-grader attempt=%d", attempt)
