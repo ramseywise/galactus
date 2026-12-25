@@ -111,6 +111,7 @@ make eval-grade                 # heuristics (+judges if key set) -> graded JSON
 make eval-grade-gate            # same, exits non-zero on targets.yaml misses
 make eval-interactions-report   # HTML report, one card per metric
 make eval-calibrate             # heuristic-vs-judge agreement (Cohen's kappa)
+make eval-label-calibrate       # judge-vs-human-label agreement, with interval and n
 ```
 
 Supporting pipeline steps, each also runnable standalone:
@@ -122,6 +123,11 @@ Supporting pipeline steps, each also runnable standalone:
   data-sensitivity answer, override with `--redact`/`--no-redact`
 - `pipelines/calibration.py` — how well the free heuristics track the judges;
   high kappa means heuristic-only CI runs are trustworthy proxies
+- `pipelines/label_calibration.py` — calibrate against human labels: scores the judge
+  against a JSONL of `{id, metric, is_correct, labeler, labeled_at, synthetic}` rows and
+  reports agreement and Cohen's kappa with Wilson-based intervals and n
+  (`metrics/agreement.py`). `data/evals/human_labels_sample.jsonl` is a synthetic fixture
+  for the plumbing, not a measurement; it exits non-zero when no pairs were scored.
 {% endif -%}
 ## Agent trajectory and trials
 
@@ -141,6 +147,23 @@ and reports cost per trial. It is stdlib only and imports nothing else in this t
   Missing token counts give a cost of `None`, never zero.
 - No scaffolded agent calls these yet. They are shown on `runs/ai/order-voice`; wire your own
   agent's tool-call records into `ToolCall`.
+
+## Environment and reward
+
+Also in `agent/`, stdlib only: a tool-calling environment and a reward, for scoring a policy offline.
+
+- `agent/env.py` — `ToolEnv(backend, tenant, allowed_tools)`: `reset(seed)`, `step(action)`,
+  `episode()`. The tenant is bound at construction; an action carrying a tenant-like argument or
+  naming a tool outside the allowlist is refused and recorded, and never reaches the backend.
+  Leave write tools out of the allowlist: the write stays code.
+- `agent/reward.py` — `sparse_reward` (the terminal check, which you supply as code),
+  `dense_reward` (per-step signals) and `episode_return`. Rewards are computed in code and a failed
+  episode returns exactly 0.0; a success returns 1.0 plus a capped dense part. Weights are
+  stipulated, not fitted.
+- `agent/policy_scoring.py` — `score_policy` runs a policy over seeded episodes through
+  `run_trials` and returns return per policy with the pass rate; `format_policy_report` prints it
+  with your note on what the policies were.
+- No scaffolded agent runs in this environment yet. It is shown on `runs/ai/order-voice`.
 
 {% if not has_corpus_pipeline and not include_interaction_evals %}
 No eval suites are scaffolded for this project shape. The eval spine

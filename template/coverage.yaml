@@ -161,10 +161,12 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/grade.py.jinja', symbol: run_grading, where: template}
 - note: generative-ai/08-eval/15-calibration-against-human-labels
   status: partial
-  note_text: cohens_kappa and calibrate compare the heuristic grader against the LLM judge only; there are no human labels anywhere, so this is not calibration against human judgement.
+  note_text: The template can now score a judge against a human-label file with an interval and n (label_calibrate), but no human-labelled data exists in any run and the shipped fixture is synthetic, so no real agreement has ever been measured. calibrate is still heuristic vs judge only.
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/calibration.py', symbol: cohens_kappa, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/calibration.py', symbol: calibrate, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/metrics/agreement.py', symbol: agreement, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/label_calibration.py', symbol: label_calibrate, where: template}
 - note: generative-ai/08-eval/03-eval-datasets
   status: implemented
   evidence:
@@ -416,9 +418,11 @@ rows:
   - {path: "template/_scaffold/{{ py_project_root }}/ml/monitoring/drift.py", symbol: retrain_recommended, where: template}
 - note: ai-engineering/01-prompt-engineering/08-evaluating-prompts
   status: partial
-  note_text: "Slice A3 gap, recorded as partial because a config exists: promptfoo.config.yaml.jinja has exactly three `type: contains` asserts (lines 33, 38, 43) against the Python rag_agent /chat endpoint, not the TypeScript agent. It is opt-in (include_promptfoo, Makefile target only) and not in CI. No model-graded assert and no judge-agreement check."
+  note_text: "Asserts were strengthened (not-contains, latency, llm-rubric beside contains) but the config is still never run in this repo: it needs npx and a live /chat server, and only a text test checks its shape. The llm-rubric is model-graded, has never been run against a model and is unchecked against human labels; it is not a grounding gate. A Python prompt-variant comparison (compare_variants, contract pass rate with an interval, exact sign test) exists only in the reference run marketing-comms; its dry run uses a scripted model that reads only the facts block, so it checks the code, not which prompt is better. Targets the Python rag_agent /chat endpoint, not the TypeScript agent; opt-in (include_promptfoo) and not in CI."
   evidence:
   - {path: "template/_scaffold/promptfoo.config.yaml.jinja", pattern: "type: contains", where: template}
+  - {path: "template/_scaffold/promptfoo.config.yaml.jinja", pattern: "type: llm-rubric", where: template}
+  - {path: "runs/ai/marketing-comms/evals/variants.py", symbol: compare_variants, where: run}
 - note: data-engineering/07-architecture-and-governance/02-access-control-pii-gdpr
   status: partial
   note_text: "Slice M5 gap, recorded as partial because access control exists: get_current_user_id verifies JWTs (HS256, RS256, ES256) and fails closed with 503. Absent: PII column tagging with an access rule, and any GDPR mechanism (erasure, retention); redact_interaction in the eval pipeline redacts by sensitivity but is not column tagging."
@@ -651,35 +655,21 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)best_of_n|n_candidates|num_candidates|def\\s+\\w*best_of\\w*"}
 - note: generative-ai/05-rl/07-reward-design-and-tool-calling
-  status: lacking
-  slice: R3
-  note_text: "No reward function for tool-calling episodes."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)def\\s+\\w*reward\\w*|class\\s+\\w*Reward\\w*"}
+  status: partial
+  note_text: "Sparse and gated dense reward exist and are tested on a toy environment; weights are stipulated, not fitted, and no scaffolded agent is scored."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/reward.py", symbol: episode_return, where: template}
 - note: generative-ai/05-rl/07b-rl-for-tool-calling-and-dense-signals
-  status: lacking
-  slice: R3
-  note_text: "No episodes, dense or sparse reward shaping, or policy scoring."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)dense_reward|sparse_reward|episode_return|class\\s+\\w*Episode\\b"}
+  status: partial
+  note_text: "Episode record, gated rewards and a policy scorer exist and are tested on a toy backend; no scaffolded agent is scored."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/env.py", symbol: Episode, where: template}
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/policy_scoring.py", symbol: score_policy, where: template}
 - note: generative-ai/05-rl/06-data-and-environments
-  status: lacking
-  slice: R3
-  note_text: "No environment abstraction (reset and step over a fake tool backend); the brief lists it under R1 and R3, this row sits with R3 where the environment is built."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/**/*.py.jinja", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/ml/**/*.py", pattern: "(?i)gymnasium|import\\s+gym\\b|class\\s+\\w*Environment\\b|class\\s+\\w*Env\\b"}
+  status: partial
+  note_text: "ToolEnv (reset and step over a fake backend, tenant-bound) exists and is tested on a toy backend; no scaffolded agent runs in it and no gymnasium dependency is used."
+  evidence:
+  - {path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/env.py", symbol: ToolEnv, where: template}
 - note: generative-ai/05-rl/05b-choosing-sft-rl-or-no-training
   status: lacking
   slice: R3

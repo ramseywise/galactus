@@ -712,7 +712,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--stage", choices=["clause_quote", "classify", "extract"], required=True)
+    parser.add_argument(
+        "--stage", choices=["clause_quote", "classify", "extract", "fields_compare"], required=True
+    )
     parser.add_argument("--dry-run", action="store_true", dest="dry_run")
     parser.add_argument("--seed", type=int, default=0)
     return parser
@@ -812,7 +814,14 @@ def _load_stage(stage: str, path: Path) -> dict[str, Any]:
 
 def _check_pools(stage: str, gate: Mapping[str, Any], docs: Sequence[Mapping[str, Any]]) -> None:
     kinds = Counter(d.get("type") for d in docs)
-    if stage == "classify":
+    if stage == "fields_compare":
+        rows = _load_sibling("da_evals_fields_stage", "fields_stage.py").build_rows(docs)
+        pool = Counter(r.kind for r in rows)
+        ok = (
+            pool["answerable"] == gate["pool_answerable"]
+            and pool["abstain"] == gate["pool_abstain"]
+        )
+    elif stage == "classify":
         ok = len(docs) == gate["pool_documents"] and kinds["invoice"] == gate["pool_stripped_title"]
     else:
         ok = kinds["invoice"] == gate["pool_invoices"] and kinds["receipt"] == gate["pool_receipts"]
@@ -854,7 +863,7 @@ def _run_stage(
             raise CannotRun(f"cannot run: generator failed (exit {code})")
         gold_dir = out_dir / "gold"
         db = None
-        if stage == "extract":
+        if stage in ("extract", "fields_compare"):
             db = work / "da.sqlite"
             code = ingest(out_dir / "corpus", db)
             if code != 0:
@@ -863,8 +872,21 @@ def _run_stage(
     _check_pools(stage, gate, docs)
     text_root = Path(gold_dir).parent
     stages = _load_sibling("da_evals_extract_stage", "extract_stage.py")
+    fields_stage = _load_sibling("da_evals_fields_stage", "fields_stage.py")
     try:
-        if stage == "classify":
+        if stage == "fields_compare":
+            assert db is not None
+            handles = {
+                company: open_scoped_stores(db, CompanyScope(company=company))
+                for company in sorted({d["company"] for d in docs})
+            }
+            result = fields_stage.run_fields_stage(
+                docs,
+                gate,
+                stage_fns.get("stores_for") or handles.__getitem__,
+                refs_for=stage_fns.get("refs_for"),
+            )
+        elif stage == "classify":
             result = stages.run_classify_stage(
                 docs,
                 text_root,
@@ -881,16 +903,23 @@ def _run_stage(
             result = stages.run_extract_stage(
                 docs, text_root, gate, handles, extract_fn=stage_fns.get("extract_fn")
             )
-    except stages.StageCannotRun as refusal:
+    except (stages.StageCannotRun, fields_stage.StageCannotRun) as refusal:
         raise CannotRun(str(refusal)) from refusal
-    text = stage_gate.render_stage_card(stage, result.unmet, result.metrics, result.lines)
+    plumbing = fields_stage.PLUMBING_LINE if stage == "fields_compare" else None
+    text = stage_gate.render_stage_card(
+        stage,
+        result.unmet,
+        result.metrics,
+        result.lines,
+        **({"plumbing": plumbing} if plumbing else {}),
+    )
     return RunOutcome(
         exit_code=0 if not result.unmet else 1,
         card=text,
         unmet=result.unmet,
         legs={},
         recall={},
-        gate_line=stage_gate.STAGE_PLUMBING_LINE,
+        gate_line=plumbing or stage_gate.STAGE_PLUMBING_LINE,
         extra={"figures": result.figures},
     )
 
@@ -908,7 +937,7 @@ def main(
     stage_fns: Mapping[str, Any] | None = None,
 ) -> int:
     """Run the dry-run gate. Scripts, prebuilt, the two callables, gate_path, stage_gate_paths
-    and stage_fns (`classify_fn`, `gateway`, `extract_fn`) are test seams."""
+    and stage_fns (`classify_fn`, `gateway`, `extract_fn`, `stores_for`, `refs_for`) are test seams."""
     global LAST_OUTCOME
     LAST_OUTCOME = None
     args = build_parser().parse_args(argv)

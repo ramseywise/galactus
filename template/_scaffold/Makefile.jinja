@@ -12,7 +12,7 @@
 {%- endif %}
         eval-heuristic eval-gate eval-render eval-compare \
 {%- if include_interaction_evals %}
-        eval-grade eval-grade-gate eval-interactions-report eval-calibrate \
+        eval-grade eval-grade-gate eval-interactions-report eval-calibrate eval-label-calibrate \
 {%- endif %}
 {%- if include_promptfoo %}
         promptfoo-eval \
@@ -157,6 +157,11 @@ eval-interactions-report:
 # Heuristic-vs-judge agreement (needs a graded run that included judges).
 eval-calibrate:
 	$(PY) -m {{ eval_root }}.pipelines.calibration
+
+# Judge-vs-human agreement. Reads data/evals/human_labels_sample.jsonl (synthetic) by default;
+# pass LABELS=path to use real labels. Exits non-zero when no pairs could be scored.
+eval-label-calibrate:
+	$(PY) -m {{ eval_root }}.pipelines.label_calibration $(if $(LABELS),--labels $(LABELS),)
 
 {% endif -%}
 {% if include_promptfoo -%}

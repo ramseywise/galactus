@@ -6,6 +6,12 @@
 #   {% if include_rag_agent %}make rag-up{% else %}<start your custom RAG service on port 8011>{% endif %}
 #   make promptfoo-eval
 #
+# NOT RUN by any repo test: no test here starts the server or calls npx. The only check is a
+# text test (tests/unit/template/test_promptfoo_config.py) on the assert types below.
+# The `llm-rubric` asserts are model-graded, have never been run against a model, and have
+# not been checked against human labels. They are not a grounding gate; a deterministic
+# check on the cited sources remains the grounding check.
+#
 # Port matches rag_agent/settings.py's rag_port default (8011) — update both
 # if you change one.
 
@@ -23,6 +29,12 @@ providers:
         thread_id: "promptfoo-eval"
       transformResponse: "json.message"
 
+defaultTest:
+  options:
+    # Grader for llm-rubric. An Anthropic id so no OpenAI key is assumed. Unverified against
+    # the installed promptfoo version; check the id before relying on it.
+    provider: anthropic:messages:claude-sonnet-5-5
+
 prompts:
   - {% raw %}"{{question}}"{% endraw %}
 
@@ -32,13 +44,31 @@ tests:
     assert:
       - type: contains
         value: "descale"
+      - type: not-contains
+        value: "As an AI"
+      - type: latency
+        threshold: 15000
+      - type: llm-rubric
+        value: "The answer addresses the question, is grounded in product documentation, and does not invent specific figures, model names or procedures. "
   - vars:
       question: "Can I use vinegar to descale my machine?"
     assert:
       - type: contains
         value: "vinegar"
+      - type: not-contains
+        value: "As an AI"
+      - type: latency
+        threshold: 15000
+      - type: llm-rubric
+        value: "The answer addresses the question, is grounded in product documentation, and does not invent specific figures, model names or procedures. "
   - vars:
       question: "How do I clean the steam wand?"
     assert:
       - type: contains
         value: "steam wand"
+      - type: not-contains
+        value: "As an AI"
+      - type: latency
+        threshold: 15000
+      - type: llm-rubric
+        value: "The answer addresses the question, is grounded in product documentation, and does not invent specific figures, model names or procedures. "

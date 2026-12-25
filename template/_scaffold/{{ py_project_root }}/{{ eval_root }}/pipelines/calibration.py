@@ -5,6 +5,9 @@ agreement rate and Cohen's kappa — how well the free heuristic flags track the
 LLM judge. Low kappa means the heuristic (or the judge prompt) needs retuning;
 high kappa means heuristic-only CI runs are trustworthy proxies.
 
+This compares the heuristic with the judge, not with a human. For judge-vs-human-label
+agreement see ``label_calibration.py``.
+
     python -m evals.pipelines.calibration            # reads the default graded file
     python -m evals.pipelines.calibration --input reports/output/interactions_graded.jsonl
 """

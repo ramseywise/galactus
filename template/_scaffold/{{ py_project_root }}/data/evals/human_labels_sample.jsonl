@@ -1,0 +1,12 @@
+{"id": "int-001", "metric": "intent", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-002", "metric": "intent", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-003", "metric": "intent", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-004", "metric": "intent", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-005", "metric": "intent", "is_correct": false, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-006", "metric": "intent", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-001", "metric": "escalation", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-002", "metric": "escalation", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-003", "metric": "escalation", "is_correct": false, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-004", "metric": "escalation", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-009", "metric": "escalation", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}
+{"id": "int-010", "metric": "escalation", "is_correct": true, "labeler": "synthetic-fixture", "labeled_at": "2026-12-25", "synthetic": true}

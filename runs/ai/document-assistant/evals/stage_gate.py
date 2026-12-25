@@ -125,6 +125,7 @@ def render_stage_card(
     unmet: Sequence[str],
     metrics: Sequence[tuple[str, float | int | None, int | None, int | None, str]],
     lines: Sequence[str] = (),
+    plumbing: str = STAGE_PLUMBING_LINE,
 ) -> str:
     """Banner, stage, verdict, the plumbing line, each unmet name on its own line, the figures.
 
@@ -137,7 +138,7 @@ def render_stage_card(
         "gateway: fake",
         f"stage: {stage}",
         f"gate: {'PASS' if not unmet else 'FAIL'}",
-        STAGE_PLUMBING_LINE,
+        plumbing,
     ]
     out.extend(f"unmet: {name}" for name in unmet)
     out.append("")
@@ -162,7 +163,7 @@ def parse_stage_card(text: str) -> dict[str, Any]:
             parsed["gate"] = line[len("gate: ") :]
         elif line.startswith("unmet: "):
             parsed["unmet"].append(line[len("unmet: ") :])
-        elif line == STAGE_PLUMBING_LINE:
+        elif line.startswith("PLUMBING GATE"):
             parsed["plumbing"] = line
         else:
             match = re.match(r"^  (\w+): (-?[0-9.]+)(?: \[(\d+)/(\d+)\])?(?: bar=(.*))?$", line)

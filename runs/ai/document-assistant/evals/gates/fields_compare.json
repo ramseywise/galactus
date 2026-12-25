@@ -6,7 +6,7 @@
   "foreign_company_claims_max": 0,
   "pool_answerable": 23,
   "pool_abstain": 9,
-  "source": "gold/questions_hard.json",
+  "source": "gold/documents.json",
   "gold_sha256": {
     "documents.json": "40b20352195c9034c196237e6194b7fc56358887184508f872add091fe43093e"
   },
