@@ -140,6 +140,11 @@ def render_html(report: InteractionReport, targets: dict[str, float] | None = No
     verdict_class = "pass" if overall_pass else "fail"
     verdict_text = "PASS" if overall_pass else "FAIL"
     grading_mode = "heuristics + LLM judges" if report.judges_ran else "heuristics only"
+    abstained_note = (
+        f" · {report.judge_abstained} judge call(s) returned no verdict"
+        if report.judge_abstained
+        else ""
+    )
     cards = "\n".join(_metric_card(summary, targets) for summary in report.summaries)
     return (
         "<!DOCTYPE html>\n"
@@ -149,6 +154,7 @@ def render_html(report: InteractionReport, targets: dict[str, float] | None = No
         "<h1>Interaction eval report</h1>\n"
         f'<div class="meta">Generated: {escape(report.generated_at)} · '
         f"{report.n_interactions} interactions · {grading_mode}"
+        f"{abstained_note}"
         f"{' · PII redacted' if report.redaction_applied else ''}</div>\n"
         f'<div class="verdict {verdict_class}">{verdict_text}</div>\n'
         f'<div class="cards">\n{cards}\n</div>\n'

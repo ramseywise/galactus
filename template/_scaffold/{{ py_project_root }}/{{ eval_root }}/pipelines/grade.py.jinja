@@ -162,6 +162,7 @@ def run_grading(
         generated_at=datetime.now(UTC).isoformat(),
         n_interactions=len(rows),
         judges_ran=judges_ran,
+        judge_abstained=judge_abstained,
         redaction_applied=redact,
         summaries=[definition.summarize(all_results) for definition in METRICS.values()],
     )

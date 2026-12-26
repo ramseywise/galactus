@@ -87,6 +87,29 @@ jobs:
           python-version: "3.12"
       - run: make test-learning
 
+  # The TypeScript reference run (runs/ai/marketing-comms-ts). pytest never collects its
+  # vitest suite, so it gets its own job. No ANTHROPIC_API_KEY here by decision (U3): every
+  # test drives a scripted client. The eval step joins in Slice 3.
+  ts-run:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runs/ai/marketing-comms-ts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: runs/ai/marketing-comms-ts/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+
   template:
     runs-on: ubuntu-latest
     steps:

@@ -233,3 +233,26 @@ def test_judge_failure_warns_and_run_counts_abstentions(rendered: Path) -> None:
     assert r.returncode == 0, r.stderr[-1500:]
     assert "WARNING llm-judge-failed" in r.stderr
     assert "judge call(s) returned no verdict" in r.stderr
+
+
+@pytest.mark.slow
+def test_report_records_judge_abstentions_and_html_shows_them(rendered: Path) -> None:
+    import os
+
+    script = _JUDGE_FAILURE.split("from evals.pipelines import grade")[0] + (
+        "from pathlib import Path\n"
+        "from evals.pipelines import grade\n"
+        "from evals.reports.renderer import render_html\n"
+        "report = grade.run_grading(input_path=Path('data/evals/interactions_sample.jsonl'),"
+        " use_judges=True, redact=False, sample_n=None, seed=42, gate=False)\n"
+        "print('ABSTAINED', report.judge_abstained)\n"
+        "print('HTML_SHOWS', 'no verdict' in render_html(report))\n"
+    )
+    env = {**os.environ, "ANTHROPIC_API_KEY": "test-key-not-real", "PYTHONPATH": str(rendered)}
+    r = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, cwd=rendered, env=env
+    )
+    assert r.returncode == 0, r.stderr[-1500:]
+    count = int(next(ln for ln in r.stdout.splitlines() if ln.startswith("ABSTAINED")).split()[1])
+    assert count > 0
+    assert "HTML_SHOWS True" in r.stdout

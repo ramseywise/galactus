@@ -40,6 +40,7 @@ NINE_RUNS = {
     "ai/document-assistant",
     "ai/knowledge-graph",
     "ai/marketing-comms",
+    "ai/marketing-comms-ts",
     "ai/order-voice",
     "ml/best-time-to-call-challenge",
     "ml/columnar-transforms",
@@ -110,6 +111,7 @@ def world(tmp_path) -> World:
 # they are checked like every other run. Drop a name from here when its run is committed.
 # `ml/customer segmentation` left git in 1daca69 (real customer records, local-only).
 NOT_COMMITTED = {
+    "ai/marketing-comms-ts",  # until H2 (plan 2026-12-26-ts-reference-project.md) lists it in .gitignore
     "ai/order-voice",
     "ml/best-time-to-call-challenge",
     "ml/customer segmentation",

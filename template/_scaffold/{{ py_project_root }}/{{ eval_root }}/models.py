@@ -113,6 +113,8 @@ class InteractionReport(BaseModel):
     generated_at: str
     n_interactions: int
     judges_ran: bool
+    # judge calls that returned no verdict (API or parse error): not a pass, not a fail
+    judge_abstained: int = 0
     redaction_applied: bool
     summaries: list[MetricSummary]
     usage: UsageSummary | None = None
