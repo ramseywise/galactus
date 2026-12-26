@@ -59,6 +59,26 @@ fake_key="AKIA$(printf 'Z%.0s' $(seq 1 16))"
 eq "secrets_scan blocks an AWS key in a Write" "$(run_hook secrets_scan.sh "$(write_payload "k = '$fake_key'")")" "2"
 eq "secrets_scan allows a settings lookup" "$(run_hook secrets_scan.sh "$(write_payload 'key = settings.api_key')")" "0"
 
+# ---- jq missing: guards fail closed (contract 6) ----------------------------
+# PATH of symlinks lacking jq. The block must be exit 2 AND carry the install-outside text.
+NOJQ="$T/path-no-jq"
+mkdir -p "$NOJQ"
+for t in bash env dirname basename date head tr cat grep git mktemp rm mkdir wc tail sed cksum; do
+  p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$NOJQ/$t"
+done
+nojq_case() {  # nojq_case <script>: checks exit 2 and the stderr text
+  local rc err
+  ( cd "$T" && env -i PATH="$NOJQ" HOME="$T" CLAUDE_TELEMETRY_DIR="$T" \
+      "$BASH_BIN" "$HOOKS/$1" <<<'{"tool_input":{"command":"x","content":"y"}}' >/dev/null 2>"$T/nojq-err" )
+  rc=$?
+  eq "$1 exits 2 with jq missing" "$rc" "2"
+  eq "$1 tells the user to install jq outside the session" \
+    "$(grep -c 'Install jq outside this Claude session' "$T/nojq-err")" "1"
+}
+nojq_case secrets_scan.sh
+nojq_case destructive_cmd_guard.sh
+nojq_case pip_guard.sh
+
 echo
 echo "passed: $PASSES  failed: $FAILS"
 [ "$FAILS" -eq 0 ]

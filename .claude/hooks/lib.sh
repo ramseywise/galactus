@@ -98,6 +98,18 @@ block() {
   exit 2
 }
 
+# Warning hooks fail OPEN when a helper is missing: say so once on stderr, leave a
+# telemetry row (a skip must not look like silence), and exit 0. Without this a missing
+# jq/python3 made the hook exit 127 with a bare "command not found".
+warn_needs() { local h; h=$(basename "$0"); for t in "$@"; do command -v "$t" >/dev/null || { echo "$h: skipped, $t not found" >&2; log_event "$h" 0 "skipped: $t"; exit 0; }; done; }
+
+# Guards fail CLOSED when jq is missing: a check that cannot run must not wave the call
+# through (contract 6). The message says "outside this session" because the Bash guard
+# blocks every command, an install included, while jq is missing.
+guard_needs_jq() {
+  command -v jq >/dev/null || block "$(basename "$0"): jq not found, so the payload cannot be read; blocked. Install jq outside this Claude session (for example brew install jq in your own terminal); Bash is blocked while jq is missing."
+}
+
 # Hook telemetry sinks live in guacamayo (which owns the insights/dashboard pipeline
 # that reads them), not in global ~/.claude. Overridable via CLAUDE_TELEMETRY_DIR.
 # Both writers below end in `|| true`, so a bad path loses logging SILENTLY -- hence

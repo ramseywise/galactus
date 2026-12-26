@@ -79,6 +79,11 @@ jobs:
           - name: split-service
             args: "-d primary_backend_language=both -d frontend_backend_topology=split_service -d include_frontend=true"
             tier: test-split
+          # The vite SPA is not the default bundler, so no other row renders it: this row
+          # runs its stylesheet literal test (tier test-split gates the frontend step).
+          - name: frontend-vite
+            args: "-d include_frontend=true -d frontend_bundler=vite -d primary_backend_language=both -d frontend_backend_topology=split_service"
+            tier: test-split
           - name: ml
             args: "-d include_ml=true"
             tier: test-py
@@ -411,6 +416,12 @@ jobs:
         run: |
           npm install
           npm run build
+          # A vite render ships src/lib/__tests__/stylesheet.test.ts; run the tests and fail if
+          # its name is missing from the log, so a skipped test cannot read as green.
+          if [ -f src/lib/__tests__/stylesheet.test.ts ]; then
+            npm test 2>&1 | tee "$RUNNER_TEMP/vitest.log"
+            grep -q "stylesheet.test.ts" "$RUNNER_TEMP/vitest.log"
+          fi
 
       - name: TS MCP server — install/build
         if: matrix.tier == 'test-mcp-ts'

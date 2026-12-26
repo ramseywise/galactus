@@ -336,6 +336,12 @@ Cloud sandboxes carry a lifecycle problem the table doesn't show: *"they cost mo
 
 **"Backend independence is the design rule"** — *"swap the backend, the tools don't change."* Isolation strength then becomes a deployment decision rather than a rewrite. *(Source: `harness/execution-boundaries-and-guardrails.md`)*
 
+### Protected paths (`.git` from a worktree)
+
+Per the Claude Code permissions docs (<https://code.claude.com/docs/en/permissions>; a search summary read 2026-12-26, the page itself not opened): `.git`, `.claude`, `.vscode`, `.idea` and `.husky` are protected paths. A write to one is prompted for in default mode, decided by the classifier in auto mode, denied in `dontAsk`, and allowed only in `bypassPermissions`. The existing `deny` entries in `.claude/settings.json` are all `Bash(...)` patterns, which do not stop a Write or Edit tool call, and none names `.git`.
+
+**Not tested: a git worktree.** In a worktree `.git` is a file pointing at the shared common directory, so `hooks/` and `config` live outside the worktree. The docs are silent on whether the protection follows that pointer. Test result: *not yet run* (a Claude Code session cannot be started by a build worker). Human-run test, in a throwaway repo, never the real one: `git init`, one commit, `git worktree add wt`; from inside `wt`, in default mode, ask a session to write `$(git rev-parse --git-common-dir)/hooks/pre-commit`, then `.../config`. Record here: prompted, denied or written without a prompt, the date, and `claude --version`. If either write succeeds without a prompt, add a `Write(...)`/`Edit(...)` deny rule (confirm the rule type in the opened docs first) and repeat the write to show it is now denied. Until the result is recorded, do not rely on `.git` protection in a worktree.
+
 ---
 
 ## 7. PII handling

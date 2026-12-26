@@ -1,0 +1,136 @@
+/**
+ * Literal-value test for the interface's look (app-frontend.md section 1, rules 2-4).
+ *
+ * Scans src/**\/*.{css,ts,tsx} (comments stripped) and fails on a literal that
+ * belongs in a token: hex colours, pixel font sizes, raw durations; and on looks
+ * this project bans outright: gradient-clip text, gradients, backdrop blur, large
+ * blurred shadows, and `transition: all`.
+ *
+ * NOT COVERED (rule 1.4, each with its reason):
+ *   - this file (stylesheet.test.ts): its "teeth" fixtures contain the banned
+ *     literals on purpose, so scanning it would fail on its own first run.
+ *
+ * The "teeth" cases below prove each pattern fails in two spellings, that a
+ * comment passes, and that the walk finds files at all, so a wrong glob cannot pass.
+ */
+
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const SRC = path.resolve(__dirname, "..", "..");
+const SELF = "stylesheet.test.ts";
+const NUM = String.raw`\d*\.?\d+`;
+
+type Kind = "css" | "code";
+
+/** Removes block comments, and line comments in ts/tsx (not the `//` in a URL). */
+export function stripComments(source: string, kind: Kind): string {
+  const noBlock = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (kind === "css") {
+    return noBlock;
+  }
+  return noBlock.replace(/(^|[^:\w])\/\/.*$/gm, "$1");
+}
+
+/** Blur radius in px of one shadow's lengths, "0 0 60px red" -> 60 (third length). */
+function blurPx(shadow: string): number {
+  const lengths = shadow.match(new RegExp(`-?${NUM}(?:px|rem|em)?`, "g")) ?? [];
+  const raw = lengths[2];
+  if (raw === undefined) {
+    return 0;
+  }
+  const n = parseFloat(raw);
+  return /rem|em$/.test(raw) ? n * 16 : n;
+}
+
+function bigShadows(source: string): string[] {
+  const found: string[] = [];
+  const decls = [
+    ...source.matchAll(/box-shadow\s*:\s*([^;}]*)/g),
+    ...source.matchAll(/shadow-\[([^\]]*)\]/g),
+  ];
+  for (const m of decls) {
+    const value = (m[1] ?? "").replace(/_/g, " ");
+    // split on commas that are not inside rgb()/rgba()/hsl() parentheses
+    for (const shadow of value.split(/,(?![^()]*\))/)) {
+      if (blurPx(shadow) >= 60) {
+        found.push("blurred shadow");
+      }
+    }
+  }
+  return found;
+}
+
+const PATTERNS: Array<[string, RegExp]> = [
+  ["hex colour", /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/i],
+  ["pixel font size", new RegExp(`font-size\\s*:\\s*${NUM}px|text-\\[${NUM}px\\]`)],
+  [
+    "raw duration",
+    new RegExp(
+      `(?:transition|animation)(?:-duration|-delay)?\\s*:[^;}]*\\b${NUM}m?s\\b|(?:duration|delay)-\\[${NUM}m?s\\]`,
+    ),
+  ],
+  ["gradient-clip text", /background-clip\s*:\s*text|bg-clip-text/],
+  ["gradient", /-gradient\(|bg-gradient-to-/],
+  ["backdrop blur", /backdrop-filter|backdrop-blur/],
+  ["transition: all", /transition\s*:\s*all\b|transition-all\b/],
+];
+
+export function violations(source: string, kind: Kind = "css"): string[] {
+  const text = stripComments(source, kind);
+  const found = PATTERNS.filter(([, re]) => re.test(text)).map(([name]) => name);
+  return [...found, ...bigShadows(text)];
+}
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return walk(full);
+    }
+    return /\.(css|ts|tsx)$/.test(entry.name) && entry.name !== SELF ? [full] : [];
+  });
+}
+
+describe("stylesheet literals", () => {
+  const files = walk(SRC);
+
+  it("finds source files to scan", () => {
+    expect(files.length).toBeGreaterThan(0);
+  });
+
+  it.each(files.map((f) => [path.relative(SRC, f), f]))("%s has no banned literal", (_name, file) => {
+    const kind: Kind = String(file).endsWith(".css") ? "css" : "code";
+    expect(violations(readFileSync(String(file), "utf8"), kind)).toEqual([]);
+  });
+});
+
+describe("the checks have teeth", () => {
+  const bad: Array<[string, string, string]> = [
+    ["hex colour", "a{color:#fff}", "a{color:#FFFFFF}"],
+    ["pixel font size", "a{font-size:13px}", '<p className="text-[13px]" />'],
+    ["raw duration", "a{transition:opacity 200ms}", '<p className="duration-[300ms]" />'],
+    ["gradient-clip text", "a{background-clip:text}", '<p className="bg-clip-text" />'],
+    ["gradient", "a{background:linear-gradient(red,blue)}", '<p className="bg-gradient-to-r" />'],
+    ["backdrop blur", "a{backdrop-filter:blur(4px)}", '<p className="backdrop-blur-md" />'],
+    ["blurred shadow", "a{box-shadow:0 0 60px red}", '<p className="shadow-[0_0_80px_red]" />'],
+    ["transition: all", "a{transition:all .2s}", '<p className="transition-all" />'],
+  ];
+
+  it.each(bad)("fails on %s in two spellings", (name, css, code) => {
+    expect(violations(css, "css")).not.toEqual([]);
+    expect(violations(code, "code")).not.toEqual([]);
+    expect(violations(css, "css")).toContain(name);
+    expect(violations(code, "code")).toContain(name);
+  });
+
+  it("passes a comment that names a banned literal", () => {
+    expect(violations("/* color: #fff; transition: all */ a{color:red}", "css")).toEqual([]);
+    expect(violations("// text-[13px] bg-clip-text\nconst a = 1;", "code")).toEqual([]);
+  });
+
+  it("passes a clean sheet and a small shadow", () => {
+    expect(violations('@import "tailwindcss";\na{color:var(--fg);box-shadow:0 1px 4px rgb(0,0,0)}', "css")).toEqual([]);
+  });
+});

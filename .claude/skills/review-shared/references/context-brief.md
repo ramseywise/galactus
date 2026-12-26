@@ -41,3 +41,18 @@ A reporter handed nothing will return no findings, and no findings is indistingu
 from a clean review — so a broken diff command reads as an approval. Every silent version
 of this bug has survived far longer than it should have, because its output looks exactly
 like success.
+
+## Size rule
+
+**A diff over the cap is split by path, never truncated.** Before dispatching reporters,
+run `.claude/skills/review-shared/scripts/brief_size.sh <base>`. It prints per-file patch
+bytes, largest first, and exits 1 above 400,000 bytes (about half a 200k-token window at
+4 bytes a token, an assumption; `BRIEF_SIZE_CAP` overrides it). Briefs are not persisted,
+so the diff is the proxy; `--brief <file>` adds the assembled brief's own bytes.
+
+- Over the cap: split the review by path and run it per group. One file over the cap
+  cannot be split by path: split by hunk, or review it alone with `--override`.
+- `--override "<reason>"` exits 0 over the cap, prints the reason and appends a line to
+  `.claude/logs/brief-size-overrides.jsonl`. The reviewer decides to use it, not the script.
+- A base that does not resolve (a shallow clone has no `main`) or an empty diff exits 2:
+  no input is not under the cap.
