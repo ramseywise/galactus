@@ -471,6 +471,15 @@ def test_operator_flag_build_is_passed_over_and_gives_no_delta(w, capsys) -> Non
     assert "passed over: 1" in capsys.readouterr().out
 
 
+def test_untrusted_record_gives_no_failure_id() -> None:
+    record = {
+        "accepted_by": "untrusted",
+        "accepted": False,
+        "acceptance": {"passed": False, "failed_ids": [A], "n": 2, "canary": "clean"},
+    }
+    assert loop.failure_ids(record) == ([], False)
+
+
 def test_operator_flag_alone_gives_no_next_record_and_no_delta(w) -> None:
     three_fails(w)
     w.rec("base", 3, turns=4)

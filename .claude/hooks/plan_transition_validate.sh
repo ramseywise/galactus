@@ -39,7 +39,9 @@ on_spike_branch "$path" && exit 0
 # The fragment being written. Write carries .content, Edit carries .new_string;
 # claude_content() coalesces both (verified against lib.sh:27).
 fragment=$(claude_content 2>/dev/null) || block "plan_transition_validate: could not read the fragment from the hook payload for $path — write blocked"
-[ -z "$fragment" ] && exit 0
+# No `[ -z "$fragment" ] && exit 0` here any more: an Edit whose new_string is empty can
+# DELETE the Status: line, so the Python block runs the status-removal check first and
+# only then exits on an empty fragment (#93 FA-007).
 
 # Deliberate divergence from plan_status_validate.sh:9, which exits 0 when the file
 # does not exist. Here a missing file is the ORIGIN case, and an origin write that
@@ -57,8 +59,25 @@ _py=$(mktemp "${TMPDIR:-/tmp}/plan_transition_validate.XXXXXX") || {
   log_event "plan_transition_validate" 2 "validator could not run (mktemp): $path"
   block "plan_transition_validate: the validator could not run (no temp file) for $path — write blocked"
 }
-trap 'rm -f "$_py"' EXIT
+_meta=$(mktemp "${TMPDIR:-/tmp}/plan_transition_meta.XXXXXX") || block "plan_transition_validate: the validator could not run (no temp file) for $path — write blocked"
+_old=$(mktemp "${TMPDIR:-/tmp}/plan_transition_old.XXXXXX") || block "plan_transition_validate: the validator could not run (no temp file) for $path — write blocked"
+_edits=$(mktemp "${TMPDIR:-/tmp}/plan_transition_edits.XXXXXX") || block "plan_transition_validate: the validator could not run (no temp file) for $path — write blocked"
+trap 'rm -f "$_py" "$_meta" "$_old" "$_edits"' EXIT
+
+# The post-edit document (CL-1) needs more than the fragment: the tool, Edit's old_string
+# and MultiEdit's edits[]. They go to Python in temp files (not argv, not env: both are
+# size-limited, and an old_string is arbitrarily long). The fragment stays on stdin.
+claude_old_string > "$_old" 2>/dev/null || block "plan_transition_validate: could not read old_string from the hook payload for $path — write blocked"
+claude_edits_json > "$_edits" 2>/dev/null || block "plan_transition_validate: could not read edits from the hook payload for $path — write blocked"
+_has_old=$(claude_has_field old_string 2>/dev/null) || _has_old=false
+_has_content=$(claude_has_field content 2>/dev/null) || _has_content=false
+_replace_all=$(jq -r '.tool_input.replace_all // false' <<<"$_HOOK_INPUT" 2>/dev/null) || _replace_all=false
+jq -n --arg tool "$(claude_tool 2>/dev/null || true)" --rawfile old "$_old" --slurpfile edits "$_edits" \
+  --argjson has_old "$_has_old" --argjson has_content "$_has_content" --argjson replace_all "$_replace_all" \
+  '{tool:$tool, has_old:$has_old, has_content:$has_content, old:$old, edits:$edits[0], replace_all:$replace_all}' \
+  > "$_meta" 2>/dev/null || block "plan_transition_validate: could not describe the edit for $path — write blocked"
 cat > "$_py" <<'PY'
+import json
 import os
 import sys
 
@@ -68,8 +87,9 @@ import sys
 # class of defect — one hook blocking a write the other considers well-formed.
 sys.path.insert(0, os.environ["PLAN_HEADER_DIR"])
 from plan_header import (  # noqa: E402
-    STATES, decode, duplicate_issues, field_values, first_token, has_valid_describes,
-    split_lines, unfenced,
+    STATES, EditError, build_post_doc, decode, duplicate_issues, field_values,
+    first_token, has_valid_describes, header_lines, reason_issue, review_ref_issue,
+    split_lines, step_gate_exempt, step_mark_issues, unfenced,
 )
 
 path = sys.argv[1]
@@ -102,6 +122,57 @@ try:
         prior_doc = decode(fh.read(), "replace")
 except FileNotFoundError:
     prior_doc = ""
+
+
+with open(os.environ["PLAN_EDIT_META"], encoding="utf-8") as fh:
+    meta = json.load(fh)
+
+
+def post_doc_or_reject():
+    """The document as it will be after this write (CL-1). Fails closed."""
+    try:
+        return build_post_doc(meta, prior_doc, fragment)
+    except EditError as exc:
+        reject(
+            f"{str(exc).replace('this doc', doc_name)} — write blocked",
+            doc_name,
+            "a check that cannot run does not pass: the gates read the document as it will be",
+            "after the write, and this write cannot be applied to the doc on disk.",
+        )
+
+
+def header_has_status(text):
+    return bool(field_values(header_lines(unfenced(split_lines(text))), "Status"))
+
+
+# STATUS REMOVAL (FA-007, P93-F6). Placed before the empty-fragment exit below, so an
+# Edit whose new_string is empty cannot delete the `Status:` line unseen. A candidate is
+# a Write over a doc whose header had `Status:`, or an Edit/MultiEdit edit whose
+# old_string carries an unfenced header `Status:` line (line-anchored, before the first
+# `## ` heading of the old_string). A candidate is blocked only when the post-edit header
+# has no `Status:`. An Edit that re-supplies `Status:` (a value change) is not caught.
+_tool = meta.get("tool") or ""
+_edits = meta.get("edits")
+_is_write = _tool == "Write" or (not _tool and meta.get("has_content"))
+_candidate = False
+if _is_write:
+    _candidate = header_has_status(prior_doc)
+elif isinstance(_edits, list):
+    _candidate = any(
+        isinstance(e, dict) and header_has_status(e.get("old_string") or "") for e in _edits
+    )
+elif meta.get("has_old"):
+    _candidate = header_has_status(meta.get("old") or "")
+if _candidate and not header_has_status(post_doc_or_reject()):
+    reject(
+        "this write would remove the Status: line",
+        doc_name,
+        "the header carried `Status:` before the write and carries none after it.",
+        "Change the value instead of deleting the line.",
+    )
+
+if not fragment:
+    sys.exit(0)
 
 
 def state_value(lines, name):
@@ -146,6 +217,18 @@ if not observed and (not prior_doc.strip() or to is not None):
             "`Describes: historical` to the header (CLAUDE.md, Routing).",
         )
 
+# A STATUS MOVE NEEDS `From:` IN THE SAME WRITE (P93-F1). The legal-edge table
+# (plan_status_validate.sh) runs only when `From:` is present, and the fragment rule below
+# exits when it is missing, so a Status-only Edit `PLANNED -> COMPLETE` was never checked
+# against any edge. Keyed on a genuine move, not on `From:` being present.
+if observed and to and to != observed and declared is None:
+    reject(
+        f"a status move needs From: in the same edit (Status: {observed} -> {to})",
+        doc_name,
+        f"add `From: {observed}` in the same Edit/Write as `Status: {to}`.",
+        "Every writer emits Status: and From: in one operation.",
+    )
+
 # THE FRAGMENT RULE. The single most load-bearing branch in this hook: it is what
 # keeps the two-Edit `Status:`/`Review:` pair legal (plan_status_validate.sh:164
 # permits it by design), and what keeps every prose edit untouched.
@@ -154,10 +237,10 @@ if not observed and (not prior_doc.strip() or to is not None):
 # a fragment it cannot fully read would produce false rejects, and a false reject
 # on a plan-doc write blocks the pipeline for every session in the repo.
 #
-# Accepted cost, recorded not hidden: a writer that splits `From:` and `Status:`
-# across two Edits evades this check. Measured 2026-08-14 — current writers emit
-# both in one operation (7 of 7 passing writes on gal-17 produced one edge each),
-# so the gap is latent, not active.
+# The gap this once left (a writer splitting `From:` and `Status:` across two Edits)
+# is closed above: a move with no `From:` in the same write is rejected, so every
+# writer must emit `Status:` and `From:` in one operation. What reaches the line below
+# without a `From:` is no move at all (no Status:, or Status: unchanged).
 if not to or not declared:
     sys.exit(0)
 
@@ -209,6 +292,35 @@ if declared != observed:
     )
     sys.exit(10)
 
+# GATES ON THE POST-EDIT DOCUMENT (CL-1). Reached only on a truthful, genuine move
+# (to != observed, From: matches disk). Each reads the document as it will be after the
+# write, never fragment-union-prior.
+gate_issues = []
+if to == "COMPLETE":
+    post_lines = unfenced(split_lines(post_doc_or_reject()))
+    if not step_gate_exempt(post_lines):
+        steps, unmarked = step_mark_issues(post_lines)
+        if unmarked:
+            gate_issues.append(
+                "step marks are incomplete: unmarked step(s) " + ", ".join(unmarked)
+                + " — mark each `Step <n> ✓ DONE — <date>` (under ## Execution log) or"
+                " `Step <n> SKIPPED: <reason>`"
+            )
+    ref = review_ref_issue(post_lines, path)
+    if ref:
+        gate_issues.append(f"Review-ref: {ref}")
+elif observed == "EXECUTED" and to == "PLANNED":
+    post_lines = unfenced(split_lines(post_doc_or_reject()))
+    why = reason_issue(post_lines, prior_lines)
+    if why:
+        gate_issues.append(f"Reason: {why}")
+if gate_issues:
+    reject(
+        f"the move {observed} -> {to} is not ready",
+        doc_name,
+        *gate_issues,
+    )
+
 # Truthful move. Note this hook does NOT re-check the edge against LEGAL_EDGES:
 # plan_status_validate.sh:215 already does that, on the resulting file. Duplicating
 # the enforcement would mean two hooks blocking the same write for the same reason.
@@ -227,7 +339,7 @@ verdict=""
 # bug made plan_status_validate.sh log every rejection as a pass.
 # The fragment goes on stdin; Python reads the prior doc itself. `-I` keeps the temp
 # file's directory and the cwd off sys.path (plan_header.py is added explicitly).
-verdict=$(printf '%s' "$fragment" | PLAN_HEADER_DIR="$(cd "$(dirname "$0")" && pwd)" python3 -I "$_py" "$path") || status=$?
+verdict=$(printf '%s' "$fragment" | PLAN_EDIT_META="$_meta" PLAN_HEADER_DIR="$(cd "$(dirname "$0")" && pwd)" python3 -I "$_py" "$path") || status=$?
 
 if [ "$status" -eq 10 ]; then
   # Exit 2 is the blocking code for PreToolUse as well as PostToolUse: stderr is fed

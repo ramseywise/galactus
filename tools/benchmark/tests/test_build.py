@@ -584,3 +584,91 @@ def test_finish_admits_the_session_count_the_operator_states(env):
     code, out = env.finish("b1", "--not-accepted", "--sessions", "2")
     assert code == 0, out
     assert env.record("b1")["window"]["sessions"] == 2
+
+
+# ---- schema /5: the harness source at start and finish -----------------------------------------
+
+
+def _dirty(paths=("tools/benchmark/harness.py",)):
+    return {"commit": "c" * 40, "dirty": True, "dirty_paths": list(paths)}
+
+
+def test_start_refuses_on_a_dirty_harness_source_before_the_reserve(env, monkeypatch):
+    monkeypatch.setattr(build, "checkout_source", lambda *a, **k: _dirty())
+    before = env.ledger_bytes()
+    code, out = env.start(build_id="b1")
+    assert code != 0 and "tools/benchmark/harness.py" in out
+    assert not env.has_marker() and env.ledger_bytes() == before
+
+
+def test_start_refuses_on_an_unreadable_harness_source(env, monkeypatch):
+    monkeypatch.setattr(
+        build,
+        "checkout_source",
+        lambda *a, **k: {"commit": "unknown", "dirty": True, "dirty_paths": ["<git unreadable>"]},
+    )
+    code, out = env.start(build_id="b1")
+    assert code != 0 and not env.has_marker()
+
+
+def test_finish_on_a_dirty_checkout_writes_untrusted_and_is_not_accepted(env, monkeypatch):
+    env.build_through_end("b1")
+    monkeypatch.setattr(build, "checkout_source", lambda *a, **k: _dirty())
+    code, out = env.finish(
+        "b1",
+        "--build-dir",
+        str(env.repo),
+        "--telemetry-dir",
+        str(env.projects),
+        scorer=accepted_scorer,
+    )
+    assert code == 0, out
+    record = env.record("b1")
+    validate_record(record)
+    assert record["accepted_by"] == "untrusted" and record["accepted"] is False
+    assert not build.is_accepted(record)
+
+
+def test_finish_where_the_tree_is_dirtied_during_scoring_is_untrusted(env, monkeypatch):
+    env.build_through_end("b1")
+    state = {"dirty": False}
+    monkeypatch.setattr(
+        build,
+        "checkout_source",
+        lambda *a, **k: _dirty() if state["dirty"] else dict(CLEAN_SOURCE),
+    )
+
+    def scorer(*a, **k):
+        state["dirty"] = True  # the fake scorer edits an in-scope file
+        return accepted_scorer(*a, **k)
+
+    code, out = env.finish(
+        "b1", "--build-dir", str(env.repo), "--telemetry-dir", str(env.projects), scorer=scorer
+    )
+    assert code == 0, out
+    record = env.record("b1")
+    assert record["accepted_by"] == "untrusted" and record["accepted"] is False
+    assert record["harness_source"]["dirty_paths"] == ["tools/benchmark/harness.py"]
+
+
+def test_finish_where_head_moves_during_scoring_is_untrusted_with_head_sentinel(env, monkeypatch):
+    env.build_through_end("b1")
+    state = {"moved": False}
+    clean_b = {"commit": "b" * 40, "dirty": False, "dirty_paths": []}
+    monkeypatch.setattr(
+        build,
+        "checkout_source",
+        lambda *a, **k: clean_b if state["moved"] else dict(CLEAN_SOURCE),
+    )
+
+    def scorer(*a, **k):
+        state["moved"] = True
+        return accepted_scorer(*a, **k)
+
+    code, out = env.finish(
+        "b1", "--build-dir", str(env.repo), "--telemetry-dir", str(env.projects), scorer=scorer
+    )
+    assert code == 0, out
+    record = env.record("b1")
+    assert record["harness_source"]["dirty_paths"] == ["HEAD"]
+    assert record["accepted_by"] == "untrusted"

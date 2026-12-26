@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -51,6 +52,15 @@ SCHEMA_PRICED = "benchmark-record/3"
 # record holds numbers read from a run's own output and no build field at all. The build
 # writer still emits SCHEMA_PRICED; records without `kind` are read as `build`.
 SCHEMA_KINDED = "benchmark-record/4"
+# Phase 5: a build record is SCHEMA_PRICED's keys plus `harness_source` (the harness checkout's
+# commit, dirty flag and dirty paths when the score was made). Readers know it from the reader
+# commit on; the writer emits it from the writer commit on. SCHEMA_KINDED `build` records are
+# not written by this writer, so BUILD_SCHEMAS leaves them out.
+SCHEMA_SOURCED = "benchmark-record/5"
+BUILD_SCHEMAS = (SCHEMA_PRICED, SCHEMA_SOURCED)
+# A scored acceptance on a dirty harness tree: valid only on SCHEMA_SOURCED, never accepted.
+ACCEPTED_BY_UNTRUSTED = "untrusted"
+SCORE_TRUST_UNTRUSTED = "untrusted-source"
 KIND_BUILD = "build"
 KIND_RUN_EVAL = "run_eval"
 SOURCE_LIVE = "live"
@@ -60,7 +70,7 @@ ARMS = ("pipeline", "unaided-request", "unaided-design")
 # The isolation level of every scored build: the guard detects a read of the hidden
 # directory, it does not prevent one. A fixed value, not an arm name.
 ISOLATION = "tripwire-only"
-ACCEPTED_BY_VALUES = frozenset({"operator-flag", "harness", "none"})
+ACCEPTED_BY_VALUES = frozenset({"operator-flag", "harness", "none", ACCEPTED_BY_UNTRUSTED})
 COST = "cost_micro_usd"
 WALL = "wall_seconds"
 # How the score in `acceptance` was produced. Scoring ran in-process with a builder trusted
@@ -70,7 +80,24 @@ WALL = "wall_seconds"
 SCORE_TRUST_HONEST = "honest-builder"
 # No scored `acceptance` (absent, or reason-only): nothing was scored.
 SCORE_TRUST_NONE = "not-scored"
-SCORE_TRUST_VALUES = frozenset({SCORE_TRUST_HONEST, SCORE_TRUST_NONE})
+SCORE_TRUST_VALUES = frozenset({SCORE_TRUST_HONEST, SCORE_TRUST_NONE, SCORE_TRUST_UNTRUSTED})
+# The harness checkout (the repo the scorer runs from) and the paths whose edits make a score
+# untrusted. `:(top,glob)` makes the pathspec cwd-independent and keeps `*.py` from crossing
+# `/`, so `tools/benchmark/tests/` and `records/` stay out. `loop.jsonl` and `gaps.json` are
+# written during a campaign and are excluded on purpose.
+_CHECKOUT = Path(__file__).resolve().parents[2]
+SOURCE_PATHSPECS = (
+    ":(top,glob)tools/benchmark/*.py",
+    ":(top,glob)tools/benchmark/tasks/**",
+    ":(top).claude/hooks/hidden_tests_guard.sh",
+    ":(top)uv.lock",
+    ":(top)pyproject.toml",
+)
+GIT_UNREADABLE = "<git unreadable>"
+HEAD_MOVED = "HEAD"
+_SOURCE_SENTINELS = frozenset({GIT_UNREADABLE, HEAD_MOVED})
+_COMMIT = re.compile(r"^[0-9a-f]{40}$|^unknown$")
+_SOURCE_KEYS = frozenset({"commit", "dirty", "dirty_paths"})
 CANARY_VALUES = frozenset({"clean", "tripped", "not_run"})
 HEADLINE = "human_turns_to_accept"
 ACCEPTED_BY = "operator-flag"
@@ -103,6 +130,7 @@ _TOP_KEYS = frozenset(
 _SCORED_REQUIRED = _TOP_KEYS | {"score_trust"}
 _PRICED_EXTRA = frozenset({"task", "arm", "isolation", "unpriced_models", "price_table_date"})
 _PRICED_REQUIRED = _SCORED_REQUIRED | _PRICED_EXTRA
+_SOURCED_EXTRA = frozenset({"kind", "harness_source"})
 _RUN_EVAL_KEYS = frozenset(
     {
         "schema",
@@ -171,6 +199,16 @@ def validate_record(record: dict[str, Any]) -> None:
         unknown = keys - _PRICED_REQUIRED - _SCORED_OPTIONAL
         if missing or unknown:
             raise ValueError(f"record keys differ from the schema: {sorted(missing | unknown)}")
+    elif schema == SCHEMA_SOURCED:
+        keys = set(record)
+        required = _PRICED_REQUIRED | _SOURCED_EXTRA
+        missing = required - keys
+        unknown = keys - required - _SCORED_OPTIONAL
+        if missing or unknown:
+            raise ValueError(f"record keys differ from the schema: {sorted(missing | unknown)}")
+        if record["kind"] != KIND_BUILD:
+            raise ValueError("kind must be build")
+        _validate_harness_source(record["harness_source"])
     elif schema == SCHEMA_KINDED:
         if record.get("kind") == KIND_RUN_EVAL:
             _validate_run_eval(record)
@@ -184,7 +222,7 @@ def validate_record(record: dict[str, Any]) -> None:
             raise ValueError(f"record keys differ from the schema: {sorted(missing | unknown)}")
     else:
         raise ValueError("unknown schema")
-    priced = schema in (SCHEMA_PRICED, SCHEMA_KINDED)
+    priced = schema in (SCHEMA_PRICED, SCHEMA_KINDED, SCHEMA_SOURCED)
     names = METRIC_NAMES_PRICED if priced else METRIC_NAMES
     if not isinstance(record["build_id"], str) or not record["build_id"]:
         raise ValueError("build_id must be a non-empty string")
@@ -197,7 +235,12 @@ def validate_record(record: dict[str, Any]) -> None:
     if not isinstance(record["accepted"], bool):
         raise ValueError("accepted must be a bool")
     if priced:
-        if record["accepted_by"] not in ACCEPTED_BY_VALUES:
+        allowed = (
+            ACCEPTED_BY_VALUES
+            if schema == SCHEMA_SOURCED
+            else ACCEPTED_BY_VALUES - {ACCEPTED_BY_UNTRUSTED}
+        )
+        if record["accepted_by"] not in allowed:
             raise ValueError("accepted_by must be operator-flag, harness or none")
     elif record["accepted_by"] != ACCEPTED_BY:
         raise ValueError("accepted_by must be the operator flag")
@@ -343,9 +386,33 @@ def _validate_seeded(seeded: Any) -> None:
         raise ValueError("seeded_defects missed_ids must be salted ids (seed:<6 hex>)")
 
 
+def _validate_harness_source(source: Any) -> None:
+    """A /5 `harness_source`: the checkout's commit, a dirty flag, and the dirty paths."""
+    if not isinstance(source, dict) or set(source) != _SOURCE_KEYS:
+        raise ValueError("harness_source keys differ from the schema")
+    commit, dirty, paths = source["commit"], source["dirty"], source["dirty_paths"]
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+        raise ValueError("harness_source commit must be 40 hex characters or unknown")
+    if not isinstance(dirty, bool):
+        raise ValueError("harness_source dirty must be a bool")
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
+        raise ValueError("harness_source dirty_paths must be a list of paths")
+    if bool(paths) != dirty:
+        raise ValueError("harness_source dirty_paths is non-empty if and only if dirty")
+    for path in paths:
+        if path in _SOURCE_SENTINELS:
+            continue
+        if path.startswith(("/", "~")) or "\\" in path or ".." in path.split("/"):
+            raise ValueError("harness_source dirty_paths must be relative paths without '..'")
+    scan_free_text(commit, *paths)
+
+
 def _validate_scored(record: dict[str, Any]) -> None:
+    sourced = record.get("schema") == SCHEMA_SOURCED
+    dirty = sourced and record["harness_source"]["dirty"] is True
     trust = record["score_trust"]
-    if trust not in SCORE_TRUST_VALUES:
+    allowed = SCORE_TRUST_VALUES if sourced else SCORE_TRUST_VALUES - {SCORE_TRUST_UNTRUSTED}
+    if trust not in allowed:
         raise ValueError("score_trust must be honest-builder or not-scored")
     scored = False
     acceptance: dict[str, Any] | None = None
@@ -354,7 +421,20 @@ def _validate_scored(record: dict[str, Any]) -> None:
         acceptance = record["acceptance"]
     if "seeded_defects" in record:
         _validate_seeded(record["seeded_defects"])
-    if scored and trust != SCORE_TRUST_HONEST:
+    untrusted = trust == SCORE_TRUST_UNTRUSTED or record["accepted_by"] == ACCEPTED_BY_UNTRUSTED
+    if scored and dirty:
+        if trust != SCORE_TRUST_UNTRUSTED or record["accepted_by"] != ACCEPTED_BY_UNTRUSTED:
+            raise ValueError(
+                "a scored acceptance on a dirty harness tree carries score_trust "
+                "untrusted-source and accepted_by untrusted"
+            )
+        if record["accepted"]:
+            raise ValueError("a scored acceptance on a dirty harness tree is never accepted")
+    elif untrusted:
+        raise ValueError(
+            "untrusted needs a scored acceptance and a dirty harness_source, and both values"
+        )
+    elif scored and trust != SCORE_TRUST_HONEST:
         raise ValueError("a scored acceptance carries score_trust honest-builder")
     if not scored and trust != SCORE_TRUST_NONE:
         raise ValueError("honest-builder needs a scored acceptance")
@@ -416,7 +496,7 @@ def _validate_priced(record: dict[str, Any]) -> None:
         if HEADLINE not in not_applicable:
             raise ValueError("accepted_by none needs the headline in not_applicable")
     elif "acceptance" not in record:
-        raise ValueError("accepted_by harness needs an acceptance")
+        raise ValueError(f"accepted_by {by} needs an acceptance")
     if record["accepted"] and by != "harness":
         raise ValueError("accepted needs accepted_by harness")
 
@@ -478,6 +558,63 @@ def _cost_fields(result: WindowResult) -> tuple[int | str, list[str]]:
     return total, []
 
 
+def _unknown_source() -> dict[str, Any]:
+    """Git could not be read: never trusted, and the record still validates."""
+    return {"commit": "unknown", "dirty": True, "dirty_paths": [GIT_UNREADABLE]}
+
+
+def checkout_source(checkout: str | Path = _CHECKOUT) -> dict[str, Any]:
+    """The harness checkout's commit and whether any scoring-relevant path is modified.
+
+    Independent of the cwd (`git -C` and `:(top)` pathspecs). If git cannot be read the answer
+    is dirty and unknown, never clean.
+    """
+    base = ["git", "-C", str(checkout)]
+    try:
+        head = subprocess.run(
+            [*base, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30
+        )
+        status = subprocess.run(
+            [
+                *base,
+                "status",
+                "--porcelain",
+                "-z",
+                "--untracked-files=all",
+                "--",
+                *SOURCE_PATHSPECS,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return _unknown_source()
+    commit = head.stdout.strip()
+    if head.returncode != 0 or status.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return _unknown_source()
+    paths: set[str] = set()
+    entries = iter(status.stdout.split("\0"))  # unstripped: a fixed-column slice stays right
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+        paths.add(entry[3:])
+        if entry[0] in "RC" or entry[1] in "RC":
+            original = next(entries, "")  # a rename or copy is followed by its source path
+            if original:
+                paths.add(original)
+    return {"commit": commit, "dirty": bool(paths), "dirty_paths": sorted(paths)}
+
+
+def combine_sources(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
+    """One source for a score made between two captures: dirty if either is, or HEAD moved."""
+    paths = sorted(set(before["dirty_paths"]) | set(after["dirty_paths"]))
+    moved = before["commit"] != after["commit"]
+    if not paths and moved:
+        paths = [HEAD_MOVED]
+    return {"commit": before["commit"], "dirty": bool(paths), "dirty_paths": paths}
+
+
 def _wall_seconds(result: WindowResult) -> int | str:
     """Whole seconds from the first to the last matched record, or a reason.
 
@@ -505,9 +642,16 @@ def build_record(
     arm: str,
     accepted_by: str | None = None,
     wall_seconds: int | None = None,
+    harness_source: Mapping[str, Any],
 ) -> dict[str, Any]:
     if accepted_by is None:
         accepted_by = "harness" if acceptance is not None else "none"
+    scored = isinstance(acceptance, dict) and "reason" not in acceptance
+    # A scored acceptance on a dirty harness tree cannot be accepted: the score is about
+    # source that is not any commit.
+    untrusted = bool(harness_source["dirty"]) and scored
+    if untrusted:
+        accepted, accepted_by = False, ACCEPTED_BY_UNTRUSTED
     cost, unpriced_models = _cost_fields(result)
     # A reader reason that voids the window voids wall too; a caller value counts only on a
     # valid window.
@@ -541,9 +685,17 @@ def build_record(
             not_applicable[name] = value
         else:
             metrics[name] = value
-    scored = isinstance(acceptance, dict) and "reason" not in acceptance
+    trust = (
+        SCORE_TRUST_UNTRUSTED if untrusted else SCORE_TRUST_HONEST if scored else SCORE_TRUST_NONE
+    )
     record: dict[str, Any] = {
-        "schema": SCHEMA_PRICED,
+        "schema": SCHEMA_SOURCED,
+        "kind": KIND_BUILD,
+        "harness_source": {
+            "commit": harness_source["commit"],
+            "dirty": harness_source["dirty"],
+            "dirty_paths": list(harness_source["dirty_paths"]),
+        },
         "build_id": build_id,
         "since": since.astimezone(UTC).isoformat(),
         "until": until.astimezone(UTC).isoformat(),
@@ -562,7 +714,7 @@ def build_record(
         "headline_metric": HEADLINE,
         "metrics": metrics,
         "not_applicable": not_applicable,
-        "score_trust": SCORE_TRUST_HONEST if scored else SCORE_TRUST_NONE,
+        "score_trust": trust,
         "task": task,
         "arm": arm,
         "isolation": ISOLATION,
@@ -591,6 +743,7 @@ def write_record(
     arm: str,
     accepted_by: str | None = None,
     wall_seconds: int | None = None,
+    harness_source: Mapping[str, Any] | None = None,
 ) -> Path:
     """Read the window, validate, and write `<out_dir>/<build_id>.json` atomically.
 
@@ -598,7 +751,8 @@ def write_record(
     canary and `accepted_by` harness; `validate_record` refuses it otherwise, before anything
     is written. `accepted_by` defaults to `harness` when an acceptance is given and `none`
     when not; the command line passes `operator-flag`. `task` and `arm` have no default.
-    `wall_seconds` defaults to the span of the window's matched records.
+    `wall_seconds` defaults to the span of the window's matched records. `harness_source`
+    defaults to `checkout_source()`; a dirty one makes a scored acceptance untrusted.
     """
     validate_build_id(build_id)
     validate_task(task)
@@ -617,6 +771,7 @@ def write_record(
         arm=arm,
         accepted_by=accepted_by,
         wall_seconds=wall_seconds,
+        harness_source=checkout_source() if harness_source is None else harness_source,
     )
     scan_free_text(*record["unpriced_models"])
     validate_record(record)

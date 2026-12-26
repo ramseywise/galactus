@@ -268,6 +268,16 @@ def test_start_refuses_v3_record_whose_base_id_has_no_reserve(env):
     assert code != 0 and "no reserve" in out and not env.has_marker()
 
 
+def test_start_refuses_v5_record_whose_base_id_has_no_reserve(env):
+    env.build_done("b1")
+    record = json.loads((env.records / "b1.json").read_text(encoding="utf-8"))
+    record["schema"] = "benchmark-record/5"
+    (env.records / "stray.json").write_text(json.dumps(record), encoding="utf-8")
+    env.clock.at(11, 0)
+    code, out = env.start(build_id="b2")
+    assert code != 0 and "no reserve" in out and not env.has_marker()
+
+
 # ---- settle -----------------------------------------------------------------------------
 
 

@@ -19,6 +19,35 @@ body:
       required: true
 
   - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: The files this would change or add, one per line.
+    validations:
+      required: true
+
+  - type: textarea
+    id: verify
+    attributes:
+      label: Verify
+      description: The command or check a builder runs to confirm the change works.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: XS (minutes), S (under an hour), M (a session), L (several sessions).
+      options:
+        - XS
+        - S
+        - M
+        - L
+    validations:
+      required: true
+
+  - type: textarea
     id: check
     attributes:
       label: How we would know it worked

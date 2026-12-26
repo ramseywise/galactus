@@ -44,6 +44,23 @@ claude_content() {
     // .new_string // .content // empty' <<<"$_HOOK_INPUT"
 }
 
+# Edit's .old_string, which claude_content never reads (it returns only the new side).
+# Empty when absent; use claude_has_field to tell an absent key from an empty string.
+claude_old_string() {
+  jq -j '.tool_input.old_string // empty' <<<"$_HOOK_INPUT"
+}
+
+# MultiEdit's .edits array as compact JSON ([{old_string,new_string,replace_all}, ...]),
+# or `null` when the payload carries none.
+claude_edits_json() {
+  jq -c '.tool_input.edits // null' <<<"$_HOOK_INPUT"
+}
+
+# "true" when .tool_input carries the key <name> (even with an empty value), else "false".
+claude_has_field() {
+  jq -r --arg k "$1" '(.tool_input // {}) | has($k)' <<<"$_HOOK_INPUT"
+}
+
 # The tool being called ("Write", "Edit", "Bash", ...), from the stdin payload.
 # CLAUDE_TOOL_NAME is not set by Claude Code, like CLAUDE_TOOL_INPUT above.
 claude_tool() {
