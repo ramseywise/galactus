@@ -78,6 +78,12 @@ Hook rules a writer trips over:
 - A **new** plan doc must not carry `From:` — there is no prior state to come from.
 - Every later `Status:` change should declare `From: <prior>`; the PreToolUse hook checks
   it against the state on disk, the PostToolUse hook against the legal-edge table.
+- `From:` must be in the **same Edit** as the `Status:` change; a move with no `From:` in
+  that write is rejected, naming the `From:` line to add.
+- `COMPLETE` also needs every step marked (`### Step N ✓ DONE — <date>` or
+  `Step N SKIPPED: <reason>`; `HELD` is not a mark) and a `Review-ref:` (`self`, an
+  existing path, or a run id). Plans dated before 2026-12-26 are exempt from the step rule.
+- `EXECUTED → PLANNED` needs a fresh `Reason:` line added by that same edit.
 - `RESEARCHED` requires `### Course grounding` under `## Research`.
 - `EXECUTED` requires `Review:`; `COMPLETE` requires `Review: passed` and `Completed:`;
   `SUPERSEDED` requires `Superseded-by:`.

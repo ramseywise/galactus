@@ -52,7 +52,7 @@ from review.phases import (
 )
 from review.signals import active_dimensions, detect_injection, detect_signals, detect_track
 from review.transitions import DEFAULT_LEDGER, read_ledger
-from review.validate import anchor_state, validate_finding
+from review.validate import PROTECTS_MODE, anchor_state, apply_protects_rule, validate_finding
 from review.verdict import compute_verdict
 
 
@@ -330,11 +330,15 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
     except (TypeError, ValueError) as e:
         return _payload_error("schema", str(e))
 
+    findings, flagged = apply_protects_rule(findings)
     decision = compute_verdict(findings, dispatch, injection_hits, validation_failures)
     unanchored = [f.id for f in findings if anchor_state(f) == "unanchored"]
     json.dump(
         {
             "merge_decision": decision.value,
+            # Blockers with no `protects`. `report` mode: listed, verdict unchanged.
+            # `enforce` mode: the same ids, already downgraded before the ladder ran.
+            ("downgraded" if PROTECTS_MODE == "enforce" else "would_downgrade"): flagged,
             # Counted apart, never folded into the decision: the ladder reads
             # severity, and this says how many findings rest on an unmatched quote.
             "evidence": {

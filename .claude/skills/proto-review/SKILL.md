@@ -104,7 +104,16 @@ For each plan step:
 
 | Plan said | Code shows | Tests | Status |
 |-----------|-----------|-------|--------|
-| Step 1: ... | [actual] | PASS/FAIL | Match / Deviation / Missing |
+| Step 1: ... | [actual] | PASS/FAIL | Match / Deviation / Missing / Missing (claimed done) |
+
+A `Step N ✓ DONE` mark in the plan's execution log is a claim, not evidence. Re-derive
+every status from the diff and the tests, whatever the marks say. A step marked done with
+no matching code in the diff is `Missing (claimed done)`: a finding with
+`merge_impact: blocker` and a non-empty `protects` naming the plan step.
+
+Plan-fidelity findings go into the Stage 6 `findings` list, which requires a `reporter`.
+They carry `reporter: intent` and an `IN-` id, so `review.cli verdict` accepts them and a
+`Missing (claimed done)` blocker yields `request_changes`.
 
 ### Course grounding paths
 
@@ -245,7 +254,8 @@ Record pass/fail. Test failures become findings with `merge_impact: blocker`.
    corroboration, not two problems — keep one finding and record both sources. Never
    drop a finding whose location merely *overlaps* another; only exact-location matches
    on the same claim collapse.
-3. Prepend plan-fidelity findings from Stage 2 (they have no reporter).
+3. Prepend plan-fidelity findings from Stage 2 (`reporter: intent`, `IN-` ids; they are
+   produced in-session, not dispatched).
 4. Prepend lint/test failure findings.
 5. Re-rank: blockers, important, suggestion, nit.
 
@@ -326,9 +336,15 @@ All eleven dimensions get a row every run, including the skipped ones — an ele
 what Stage 7 reports, and rung 1 reads `status` across every row. `validation_failures` is
 a **count**, not a list; passing a list crashes the CLI rather than being rejected cleanly.
 
-It returns `{"merge_decision": "...", "evidence": {"anchored": N, "unanchored": M,
-"unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into the report as
-returned.
+It returns `{"merge_decision": "...", "would_downgrade": [...], "evidence": {"anchored": N,
+"unanchored": M, "unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into
+the report as returned.
+
+`would_downgrade` lists blockers that carry no `protects` (`apply_protects_rule` in
+`review/validate.py`, `report` mode: the verdict is not changed by it). Once
+`PROTECTS_MODE` is `enforce` the key is `downgraded` and those findings were already
+`important` when the ladder ran. Either way, list the ids in Stage 7 and print each
+blocker's `protects` verbatim.
 
 `evidence` says how many findings had their quote matched against a cited line. An
 unanchored finding (no start line, such as one about a missing file) is kept, but nothing
@@ -369,7 +385,8 @@ Produce the unified report:
 [Genuine positives, not filler]
 
 ## 5. Blocking Findings
-[merge_impact: blocker findings with canonical IDs]
+[merge_impact: blocker findings with canonical IDs. Print each finding's `protects`
+verbatim beside it, and list the `would_downgrade` / `downgraded` ids from the verdict.]
 
 ## 6. Important Findings
 [merge_impact: important]

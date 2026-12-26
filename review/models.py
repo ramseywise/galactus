@@ -236,6 +236,12 @@ class FindingShape(BaseModel):
     spec_citation: str | None = None
     # True when the diff did not cause the problem — surgical scope.
     pre_existing: bool = False
+    # A user scenario, requirement id or DoD item a blocker protects. Free text, printed
+    # verbatim in the report so an invented one is visible; a blocker with none is
+    # flagged (and, in enforce mode, downgraded) by `validate.apply_protects_rule`.
+    protects: str | None = None
+    # Set by the code that downgraded the finding, never by a reporter.
+    downgrade_note: str | None = None
 
 
 class ReviewFinding(FindingShape):

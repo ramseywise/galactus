@@ -65,6 +65,24 @@ broken port exactly, so 300 green tests could not see it. Check:
   so an assertion compares a value to itself. When the diff adds a check, ask
   which existing tests were relying on its absence.
 
+### Oracle independence
+
+A test whose expected value comes from the code under test cannot fail when that
+code is wrong. Each of these is Important unless a rationale comment in the test
+names the contract the value pins:
+
+- **Expected value computed by the code under test**: the assertion calls the
+  function being tested (or a helper that calls it) to build the expected side.
+- **Snapshot or golden regenerated from current output**: the fixture is written
+  by the run it then checks, or the diff updates the golden in the same change as
+  the code with no statement of why the new output is right.
+- **Mock that echoes the implementation**: the stub returns whatever the
+  implementation passes in, or mirrors its branching, so the assertion compares
+  the code to a copy of itself.
+
+Known miss: a literal re-implementation in the test (`assert total == 3 * 4` when
+the code computes `3 * 4`) needs a human read; there is no detector for it.
+
 ### Duplex / streaming (only when the design has no turn boundary)
 
 Skip for request/response code. See
