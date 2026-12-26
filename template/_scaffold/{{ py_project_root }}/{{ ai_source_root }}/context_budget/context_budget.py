@@ -26,8 +26,10 @@ Architecture note
   ``settings`` for thresholds and log to the standard logger, but they never
   mutate shared state. Callers own the history list.
 - Compaction is opt-in per call site. The trigger fires when
-  ``input_tokens / settings.max_context_tokens >= settings.compaction_threshold``;
-  the decision is surfaced as a boolean so nodes can decide whether the current
+  ``window_occupancy / settings.max_context_tokens >= settings.compaction_threshold``,
+  where occupancy is ``input_tokens + cache_read_input_tokens +
+  cache_creation_input_tokens`` (``input_tokens`` alone excludes cached
+  tokens, which still fill the window); the decision is surfaced as a boolean so nodes can decide whether the current
   turn is a safe point to compact.
 """
 
@@ -50,8 +52,9 @@ _CATEGORIES = ("system", "history", "tools", "scratch")
 class TokenUsage:
     """Breakdown of token consumption for one model call.
 
-    ``total_input`` and ``total_output`` mirror the values in
-    ``response.usage``; the category fields are caller-supplied estimates
+    ``total_input`` is window occupancy (``input_tokens`` +
+    ``cache_read_input_tokens`` + ``cache_creation_input_tokens``);
+    ``total_output`` mirrors ``response.usage.output_tokens``. The category fields are caller-supplied estimates
     that must sum to <= ``total_input``.
     """
 
@@ -65,13 +68,33 @@ class TokenUsage:
 
     @property
     def utilisation(self) -> float:
-        """Fraction of ``settings.max_context_tokens`` consumed by input."""
+        """Fraction of ``settings.max_context_tokens`` the input occupies.
+
+        ``total_input`` here is window occupancy: uncached plus cache-read plus
+        cache-creation tokens.
+        """
         if settings.max_context_tokens <= 0:
             return 0.0
         return self.total_input / settings.max_context_tokens
 
 
 # ── Core helpers ─────────────────────────────────────────────────────────────
+
+
+def window_occupancy(usage: Any) -> int:
+    """Tokens the input occupies in the context window.
+
+    ``input_tokens`` counts only the uncached part of the prompt; cache reads
+    and cache writes fill the window too, so all three buckets are summed.
+    """
+    return sum(
+        int(getattr(usage, name, None) or 0)
+        for name in (
+            "input_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        )
+    )
 
 
 def track_usage(
@@ -85,7 +108,8 @@ def track_usage(
     ----------
     response:
         The ``anthropic.types.Message`` (or any object with a ``.usage``
-        attribute carrying ``.input_tokens`` / ``.output_tokens``).
+        attribute carrying ``.input_tokens`` / ``.output_tokens`` and,
+        optionally, the two cache counters).
     category_sizes:
         Optional dict with any subset of keys ``system``, ``history``,
         ``tools``, ``scratch`` — caller-supplied token estimates. Unknown
@@ -102,8 +126,8 @@ def track_usage(
     :func:`cache_stats` for the cache side.
     """
     usage_attr = getattr(response, "usage", None)
-    input_tokens: int = getattr(usage_attr, "input_tokens", 0)
-    output_tokens: int = getattr(usage_attr, "output_tokens", 0)
+    input_tokens: int = window_occupancy(usage_attr)
+    output_tokens: int = int(getattr(usage_attr, "output_tokens", None) or 0)
 
     cats = dict.fromkeys(_CATEGORIES, 0)
     for key, val in (category_sizes or {}).items():
@@ -170,8 +194,8 @@ def cache_stats(usage: Any) -> CacheStats:
 
 
 def should_compact(response: Any) -> bool:
-    """Return True when the response's input-token count crosses the
-    compaction threshold.
+    """Return True when the response's window occupancy (uncached + cache-read
+    + cache-creation input tokens) crosses the compaction threshold.
 
     Call this immediately after ``track_usage()``:
 
@@ -191,6 +215,60 @@ def should_compact(response: Any) -> bool:
             },
         )
     return triggered
+
+
+def _block_ids(msgs: list[dict], block_type: str, key: str) -> set[str]:
+    ids: set[str] = set()
+    for msg in msgs:
+        content = msg.get("content")
+        if isinstance(content, list):
+            ids.update(
+                str(b[key])
+                for b in content
+                if isinstance(b, dict) and b.get("type") == block_type and key in b
+            )
+    return ids
+
+
+def _safe_cut(history: list[dict], cut: int) -> int:
+    """Move ``cut`` earlier until the tail holds no orphan ``tool_result``.
+
+    The Messages API rejects a ``tool_result`` whose ``tool_use`` is not in the
+    preceding assistant message ("unexpected tool_use_id found in tool_result
+    blocks"; see the tool-use docs,
+    https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls
+    and /troubleshooting-tool-use). Read from the docs, not reproduced against
+    the live API. Returns 0 when no safe cut exists.
+    """
+    while cut > 0:
+        tail = history[cut:]
+        if _block_ids(tail, "tool_result", "tool_use_id") <= _block_ids(
+            tail, "tool_use", "id"
+        ):
+            return cut
+        cut -= 1
+    return 0
+
+
+def _render_content(content: Any) -> str:
+    """Flatten message content to readable text for the summary prompt."""
+    if isinstance(content, str):
+        return content
+    parts: list[str] = []
+    for block in content:
+        if not isinstance(block, dict):
+            parts.append(str(block))
+            continue
+        kind = block.get("type")
+        if kind == "text":
+            parts.append(str(block.get("text", "")))
+        elif kind == "tool_use":
+            parts.append(f"[tool call {block.get('name')}({block.get('input')})]")
+        elif kind == "tool_result":
+            parts.append(f"[tool result: {_render_content(block.get('content', ''))}]")
+        else:
+            parts.append(f"[{kind} block]")
+    return " ".join(parts)
 
 
 def compact_history(
@@ -225,17 +303,30 @@ def compact_history(
     list[dict]
         Compacted history: one summary assistant message + the kept tail turns.
         Returns ``history`` unchanged if it has ``keep_last_n`` turns or fewer.
+        The cut moves earlier (so the tail may exceed ``keep_last_n``) to keep
+        every ``tool_result`` in the tail with its ``tool_use``.
     """
     keep_last_n = max(1, keep_last_n)
     if len(history) <= keep_last_n:
         return history
 
-    to_summarise = history[:-keep_last_n]
-    tail = history[-keep_last_n:]
+    cut = _safe_cut(history, len(history) - keep_last_n)
+    if cut == 0:
+        # Every cut would strand a tool result; nothing can be summarised safely.
+        return history
+
+    to_summarise = history[:cut]
+    tail = history[cut:]
 
     conversation_text = "\n".join(
-        f"{msg['role'].upper()}: {msg['content']}" for msg in to_summarise
+        f"{msg['role'].upper()}: {_render_content(msg['content'])}"
+        for msg in to_summarise
     )
+    # A custom summarisation instruction replaces Anthropic's default one rather
+    # than adding to it (compaction docs, "Write your own summarization prompt":
+    # https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand#write-your-own-summarization-prompt),
+    # so this prompt must itself restate the task, the constraints that must
+    # survive, and the output format.
     summary_prompt = (
         "Summarise the following conversation concisely, preserving key decisions, "
         "facts, and open questions. Output only the summary — no preamble.\n\n"

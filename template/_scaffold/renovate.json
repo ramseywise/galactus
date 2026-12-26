@@ -1,12 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "minimumReleaseAge": "7 days",
   "packageRules": [
     {
       "matchPackageNames": ["langgraph", "langchain-core", "langchain-mcp-adapters", "google-adk", "wandb"],
       "matchUpdateTypes": ["major", "minor"],
       "automerge": false,
       "description": "Fast-moving AI framework deps — review before merging, don't automerge even minors."
+    },
+    {
+      "matchPackageNames": ["anthropic", "langchain-anthropic", "@anthropic-ai/**", "@ai-sdk/anthropic", "ai"],
+      "minimumReleaseAge": "6 hours",
+      "description": "Model-provider SDKs get a short cooldown, not the 7-day default, so a security fix is not held back for a week. A fix younger than 6 hours needs a manual override (merge the PR by hand or lower this age)."
     },
     {
       "matchManagers": ["pep621"],

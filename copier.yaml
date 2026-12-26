@@ -1555,6 +1555,7 @@ _tasks:
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/nodes/retrieve.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_retrieve.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_retrieval_metrics.py '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/evals/test_retrieval_gate.py '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py' }}
   # terraform/ is an AWS-only IaC skeleton (ECS Fargate + ALB, provider "aws") —
   # sending it to a GCP project would ship the wrong cloud's IaC, which is worse

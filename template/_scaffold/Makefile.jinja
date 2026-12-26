@@ -179,9 +179,11 @@ nbks-corpus:
 
 {% endif -%}
 # --- Tests ---
+# test, lint-check and typecheck print one line when they pass and the full output
+# when they fail (scripts/quiet.py). VERBOSE=1 make <target> streams everything.
 {% if has_python -%}
 test:
-	uv run pytest tests/unit -q
+	@python3 scripts/quiet.py test uv run pytest tests/unit -q
 
 test-smoke:
 	uv run pytest tests/smoke -q
@@ -237,8 +239,8 @@ lint:
 	uv run ruff format $(LINT_PATHS)
 
 lint-check:
-	uv run ruff check $(LINT_PATHS)
-	uv run ruff format --check $(LINT_PATHS)
+	@python3 scripts/quiet.py "ruff check" uv run ruff check $(LINT_PATHS)
+	@python3 scripts/quiet.py "ruff format" uv run ruff format --check $(LINT_PATHS)
 
 # Fails when a module under a source root is imported by nothing (AIT-51). Runs
 # before typecheck so an orphaned module is reported as "nothing imports this"
@@ -247,7 +249,7 @@ check-imports:
 	uv run python scripts/check_imports.py
 
 typecheck:
-	uv run pyright
+	@python3 scripts/quiet.py typecheck uv run pyright
 {% else -%}
 lint:
 	@echo "Python lint skipped (primary_backend_language={{ primary_backend_language }})"

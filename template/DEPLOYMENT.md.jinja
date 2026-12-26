@@ -69,9 +69,10 @@ the sha-tagged image bakes.
 {%- if has_corpus_pipeline or include_interaction_evals %}
 The `build-canary` job runs the **eval gate first** (`--gate`, before the docker
 build): a threshold miss in `{{ eval_root }}/targets.yaml` aborts the canary. With
-no target activated yet it prints a loud WARNING and proceeds (`--warn-empty`) —
-so a fresh scaffold isn't blocked, but `/deploy-check`'s G2 still refuses to call
-it launch-ready until ≥1 target is real.
+no target activated yet the gate fails (`--require-targets`): a fresh scaffold's
+first canary build stays red until at least one threshold in `targets.yaml` is
+real, because a gate that measured nothing is not a pass. Local `make eval-gate`
+runs are unchanged.
 {%- endif %} Your platform (Railway/ECS/Cloud Run/…) points its
 canary revision at the sha tag and the stable revision at `latest`; promotion =
 re-pointing `latest`. See the comments in `cd.yml`.

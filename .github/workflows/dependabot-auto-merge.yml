@@ -16,9 +16,14 @@ jobs:
     if: github.event_name == 'workflow_call' || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: dependabot/fetch-metadata@v3
+      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
         id: metadata
-      - run: gh pr merge --auto --squash "$PR_URL"
+      # Patch and minor only (#77 item 1). A major, or an update whose type the
+      # metadata cannot name (an empty value), is left for a human to merge.
+      - if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ inputs.pr_url || github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

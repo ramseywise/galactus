@@ -40,6 +40,10 @@ on:
         type: string
         default: "3.12"
 
+# A reusable workflow's token is capped by its caller's grant; read is all it needs.
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -49,7 +53,9 @@ jobs:
     continue-on-error: ${{ !inputs.lint-blocking }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           python-version: ${{ inputs.python-version }}
@@ -68,7 +74,9 @@ jobs:
       VECTORDB_PATH: ":memory:"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           python-version: ${{ inputs.python-version }}

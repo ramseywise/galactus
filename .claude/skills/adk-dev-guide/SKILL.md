@@ -145,7 +145,7 @@ Before finalizing any code replacement, verify:
     *   Consult `Makefile` and `README.md` for available commands (if present)
 
 *   **Breaking Infinite Loops:**
-    *   **Stop immediately** if you see the same error 3+ times in a row
+    *   **Stop immediately** when stuck, as defined in `new-agent/references/loop/loop-contract.md` (same normalised error, or same tool call with the same arguments, on 2 consecutive passes)
     *   **Don't retry failed operations** — fix the root cause first
     *   **RED FLAGS**: Lock IDs incrementing, names appending v5->v6->v7, "I'll try one more time" repeatedly
     *   **State conflicts** (Error 409: Resource already exists): Import existing resources with `terraform import` instead of retrying creation

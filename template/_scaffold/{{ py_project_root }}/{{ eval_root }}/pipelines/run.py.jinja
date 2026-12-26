@@ -124,6 +124,22 @@ def _warn_no_targets_activated() -> None:
     )
 
 
+def _refuse_no_targets_activated(pipeline: str) -> None:
+    """--require-targets with nothing activated: exit non-zero before grading.
+
+    CD passes this flag so a project that never activated a metric cannot ship
+    a canary on a gate that measured nothing (a check that cannot run never
+    passes). Local runs keep --warn-empty.
+    """
+    print(
+        f"error: eval gate refused — no {pipeline} target is activated in "
+        "targets.yaml, so --gate would measure nothing. Activate at least one "
+        "real threshold (see DESIGN.md's Evaluation section).",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+
 def _check_targets(report: HeuristicReport, targets: dict[str, float]) -> list[str]:
     """Compare report metrics against targets.yaml; return failure descriptions.
 
@@ -398,9 +414,14 @@ def run_heuristic(backend: str) -> tuple[HeuristicReport, list[str]]:
     return report, failures
 
 
-def run_all_heuristic(gate: bool = False, warn_empty: bool = False) -> None:
-    if warn_empty and not _load_targets():
-        _warn_no_targets_activated()
+def run_all_heuristic(
+    gate: bool = False, warn_empty: bool = False, require_targets: bool = False
+) -> None:
+    if not _load_targets():
+        if require_targets:
+            _refuse_no_targets_activated("retrieval")
+        if warn_empty:
+            _warn_no_targets_activated()
     all_failures: list[str] = []
     for backend in BACKENDS:
         print(f"=== {backend} ===")
@@ -548,6 +569,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Print a loud WARNING (but still pass) when targets.yaml has no "
         "activated metric, so a vacuous --gate can't green-wash in CI.",
     )
+    heuristic_parser.add_argument(
+        "--require-targets",
+        action="store_true",
+        help="Exit non-zero before grading when targets.yaml has no activated "
+        "metric. CD uses this; a gate that measures nothing must not pass.",
+    )
     subparsers.add_parser(
         "render", help="Render the latest heuristic results as HTML, for every backend present."
     )
@@ -563,7 +590,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1)
 
     if args.command == "heuristic":
-        run_all_heuristic(gate=args.gate, warn_empty=args.warn_empty)
+        run_all_heuristic(
+            gate=args.gate, warn_empty=args.warn_empty, require_targets=args.require_targets
+        )
     elif args.command == "render":
         run_all_render()
 

@@ -20,6 +20,9 @@ Classify failures before writing retry logic. Different classes need different r
 | **Schema violation** | Model output does not match expected schema | Retry with a rephrased prompt once; fail hard on second violation |
 | **Context exhaustion** | Max tokens hit mid-run | Compact and resume from last checkpoint (see `agent-context.md §3`) |
 | **Fatal** | Unrecoverable state corruption, missing required credential | Abort. Return structured error. Log with full context. |
+| **Defect in our own code** | An error raised in our code: wrong attribute, missing key, bad type in our own function | Never retry, never fall back: it fails the same way on every model. Raise it and log with full context. |
+
+- **A successful tool result can still be a failure.** A tool result with `is_error: false` can carry a rate-limit or quota message in its body (a tool that wraps a third-party API often does). Classify it as transient before it reaches the model as evidence, so the retry policy handles it and the model does not reason from "rate limit exceeded" as if it were an answer. This is our own rule: the vendor's tool-use docs describe `is_error: true` for failures and show a rate-limit message only as an example error text; they do not say this about `is_error: false`.
 
 Refusals must never be retried as-is — retrying a refused request with identical input produces the same refusal and wastes spend. Log the refusal, emit a `refusal` span event, and route accordingly.
 
@@ -69,6 +72,8 @@ backoff:        exponential, factor 2x
 max_delay:      30s
 jitter:         ±20% of computed delay (prevents thundering herd)
 ```
+
+> **Conflict — resolved (CLAUDE.md order, step 4).** `max_retries: 3` above and `llm_kit.py`'s `DEFAULT_MAX_RETRIES = 2` (the SDK retries; do not wrap it in a second loop) disagree for Anthropic SDK calls. For those calls the narrower, stricter kit default wins; the numbers above stay the default for other transient calls. Either way, one layer owns the retries, and the deadline in `ai-reliability-contract.md §2` caps them.
 
 Retry budget is per-invocation, not per-tool. If an invocation has consumed its budget across multiple tool failures, fail the invocation — do not reset the counter for a new tool.
 
@@ -222,6 +227,10 @@ The reason it is a design concern and not a monitoring one: ***"provider availab
 
 What makes it cheap is the ordering — *"every model sits behind a single OpenAI-compatible endpoint, which is what makes swapping one for another a config change rather than an integration."* Hence: ***"uniform interface first, fallback policy second."*** Building the policy against direct SDK calls means the fallback is an integration project at the moment you need it. *(Source: `harness/production-reliability-primitives.md`)*
 
+**Fallback applies to provider failures only.** A defect in our own code (§1) is never a reason to try another model: it will fail the same way there, and the fallback would hide it.
+
+**Worked line: why the chain needs one deadline.** `template/llm/llm_kit.py` defaults to a 30 s timeout and 2 SDK retries, so 3 attempts and up to 90 s per model. A three-model chain can therefore take 270 s (4.5 min) in the worst case, unless one outer deadline, set from the caller's own time limit, caps the whole chain. Retries and fallbacks spend from that deadline; they do not each get a fresh one (`agent-runtime.md §3a`).
+
 ---
 
 ## 7. Structured error returns
@@ -254,3 +263,8 @@ Error codes must be stable across versions. Callers build routing logic on them.
 - `harness/production-reliability-primitives.md` — clarifying questions; confidence routing and quarantine; checkpointing payoff ranking and the two-store split; cross-provider fallback behind a uniform endpoint
 - `harness/harness-maturity-and-failure-modes.md` — diagnose orchestration → context → model; symmetric verification; cost ceiling; incident memory; subtraction pass
 - `loop/loop-engineering.md` — sandbox reattachment by run id; `'use step'` checkpoint boundaries
+
+## Not verified
+
+- The rule that an `is_error: false` result can carry a rate-limit body and must be classified as transient is our own. The vendor's tool-use page (`platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls`) was read on 2026-12-26 and does not say it.
+- The 270 s figure is arithmetic from the `llm_kit.py` defaults at that date; no chain was run to time it.

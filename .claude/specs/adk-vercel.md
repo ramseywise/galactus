@@ -67,4 +67,4 @@ When stateful sessions are needed:
 | RAG | AI SDK 6+ `embed`/`embedMany`; retriever as tool; no managed corpus; see `cap-rag.md` |
 | Streaming | AI SDK `StreamingTextResponse`; message parts with `type: 'image'` for vision |
 | Batch | `Promise.all` with concurrency limiter, or Workflow SDK for durable fan-out; see `cap-batch.md` |
-| A2A | A2A 1.0 ecosystem protocol; Vercel integration is proof-of-concept stage; see `cap-a2a.md` |
+| A2A | A2A 1.0 ecosystem protocol; Vercel integration is proof-of-concept stage. `cap-a2a.md`'s code is a house peer call, not the A2A specification (see its note) |

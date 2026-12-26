@@ -14,7 +14,7 @@ A long-running agent must be able to reduce its context window footprint at defi
 | LangGraph | ASSEMBLABLE | Compaction node between phases (`add_node("compact", compact_node)`); conditional edge triggers on token count |
 | Vercel AI SDK | ASSEMBLABLE | Message array trim + summary injection before each API call; no framework primitive |
 
-> **Design note:** The `compact_node` below is LangGraph-specific but the `summarize_history` async function is pure Python with no framework imports — it works in any runtime. The `should_compact` trigger is a heuristic; tune the 80% threshold and rolling window for your model and use case.
+> **Design note:** The `compact_node` below is LangGraph-specific but the `summarize_history` async function is pure Python with no framework imports — it works in any runtime. The `should_compact` trigger measures token occupancy from `usage`; tune the 80% threshold and rolling window for your model and use case.
 
 ## Design notes
 
@@ -22,6 +22,8 @@ A long-running agent must be able to reduce its context window footprint at defi
 - **Phase boundaries are compaction boundaries**: after completing a plan phase, before spawning a subagent. This is cheaper than mid-turn compaction.
 - **Preserve the summary structure**: the summary must include decisions made, active task state, and schema invariants — not just a prose summary. Use structured fields.
 - **Rolling window**: keep the last N turns verbatim for coherence; summarize everything before that. N=6 is a reasonable default for most tasks.
+- **The cut must not split a tool call from its result**: when choosing the tail to keep verbatim, move the cut earlier until every `tool_result` in the tail has its `tool_use` (match `tool_use_id` to `id`) in the tail. The Messages API rejects an orphan tool result ([tool-use docs](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls); read, not reproduced). `evict_tool_results` below drops call and result together for the same reason.
+- **A custom summarisation prompt replaces the default**: Anthropic's compaction docs say your prompt replaces the default one ([write your own summarization prompt](https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand#write-your-own-summarization-prompt)). Restate the task, the constraints that must survive (schemas, IDs, open decisions) and the output format in it; do not rely on defaults being kept.
 - **Tool-result eviction is cheaper than summarization**: evict completed-step tool results first; call the LLM summarizer only when that's not enough.
 
 ## Start here
@@ -176,23 +178,39 @@ def evict_tool_results(
 # ---------------------------------------------------------------------------
 
 
-def should_compact(state: dict[str, Any], threshold: float = _COMPACT_THRESHOLD) -> bool:
-    """Heuristic: should we compact now?
+def window_occupancy(usage: Any) -> int:
+    """Tokens the last request's input occupies in the context window.
 
-    Uses message count as a proxy for token count. Override with actual token
-    counting (e.g., tiktoken) if you have it.
-
-    Args:
-        state: LangGraph state dict with a "messages" key.
-        threshold: Fraction of a notional 200-message budget to trigger at.
-
-    Returns:
-        True if compaction is recommended.
+    Measured from the response's ``usage``: ``input_tokens`` (uncached only)
+    plus ``cache_read_input_tokens`` plus ``cache_creation_input_tokens``.
+    ``input_tokens`` alone under-counts once prompt caching is on, because
+    cached tokens fill the window too.
     """
-    messages = state.get("messages", [])
-    # 200-message budget is a rough heuristic for a 200k context model at typical verbosity.
-    notional_budget = 200
-    return len(messages) >= int(notional_budget * threshold)
+    return sum(
+        int(getattr(usage, name, None) or 0)
+        for name in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    )
+
+
+def should_compact(
+    usage: Any | None,
+    context_window: int,
+    threshold: float = _COMPACT_THRESHOLD,
+    messages: list[dict[str, Any]] | None = None,
+) -> bool:
+    """Should we compact now?
+
+    Primary signal: token occupancy from the latest response's ``usage``
+    (see ``window_occupancy``) against ``context_window``.
+
+    Fallback, only when no usage is available (e.g. before the first response
+    or on a runtime that reports none): message count against a notional
+    200-message budget. This is a rough proxy; message length varies widely.
+    """
+    if usage is not None:
+        return window_occupancy(usage) >= int(context_window * threshold)
+    notional_budget = 200  # fallback only
+    return len(messages or []) >= int(notional_budget * threshold)
 
 
 async def compact_node(state: dict[str, Any], config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -200,7 +218,7 @@ async def compact_node(state: dict[str, Any], config: dict[str, Any] | None = No
 
     Wires into the graph as:
         graph.add_node("compact", compact_node)
-        graph.add_conditional_edges("some_node", lambda s: "compact" if should_compact(s) else "next_node")
+        graph.add_conditional_edges("some_node", lambda s: "compact" if should_compact(s.get("last_usage"), CONTEXT_WINDOW, messages=s.get("messages")) else "next_node")
 
     Requires state["messages"] and state["llm"] (or pass the LLM via config).
 

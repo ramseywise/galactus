@@ -67,7 +67,11 @@ Pause and ask before: <irreversible actions, dependency changes, anything touchi
 1. Read this contract and [loop-state.md](loop-state.md).
 2. Do the one item in "What is next". One small change.
 3. Run the scorekeeper. Up: commit. Down: revert.
-4. If stuck on the same error for 2 passes, change approach or simplify.
+4. If stuck, change approach or simplify. **Stuck** means either of these, and 2 is the threshold for both:
+   - (a) The first non-empty line of the error, with timestamps, memory addresses, file paths, line numbers and any other numbers replaced by a placeholder (e.g. `<N>`, `<PATH>`), is identical on 2 consecutive passes.
+   - (b) The same tool is called with the same arguments twice in a row.
+
+   Both signals are kept because each misses what the other catches: (a) sees a repeated failure even when the agent varies its calls, and (b) sees a repeated action even when it produces no error or the error text differs. Normalise before comparing; do not use a similarity threshold, which flags unrelated errors that merely read alike.
 5. Update loop-state.md before exiting.
 
 Maker and checker prompts: [maker-prompt.md](maker-prompt.md), [checker-prompt.md](checker-prompt.md).

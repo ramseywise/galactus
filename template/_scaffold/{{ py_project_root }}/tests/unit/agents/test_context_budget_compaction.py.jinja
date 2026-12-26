@@ -1,0 +1,115 @@
+"""context_budget: compaction cut boundary and window-occupancy trigger.
+
+No network: the summariser client is a fake.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from context_budget import context_budget as cb
+from context_budget.context_budget import compact_history, track_usage
+
+
+def _use(i: int) -> dict[str, Any]:
+    return {"type": "tool_use", "id": f"toolu_{i}", "name": "lookup", "input": {"q": i}}
+
+
+def _result(i: int) -> dict[str, Any]:
+    return {"type": "tool_result", "tool_use_id": f"toolu_{i}", "content": f"result {i}"}
+
+
+def _conversation() -> list[dict[str, Any]]:
+    """user, then (assistant tool_use, user tool_result) x4, then a closing pair.
+
+    Some assistant turns call two tools, so a result block can sit more than
+    one message away from a naive cut.
+    """
+    msgs: list[dict[str, Any]] = [{"role": "user", "content": "start"}]
+    for i in range(4):
+        calls = [_use(i)] if i % 2 == 0 else [_use(i), _use(i + 10)]
+        results = [_result(i)] if i % 2 == 0 else [_result(i), _result(i + 10)]
+        msgs.append({"role": "assistant", "content": [{"type": "text", "text": "ok"}, *calls]})
+        msgs.append({"role": "user", "content": results})
+    msgs.append({"role": "assistant", "content": [{"type": "text", "text": "done"}]})
+    msgs.append({"role": "user", "content": "thanks"})
+    return msgs
+
+
+class _FakeClient:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kwargs: Any) -> SimpleNamespace:
+        self.prompts.append(kwargs["messages"][0]["content"])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="SUMMARY")])
+
+
+def _blocks(msg: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+    content = msg["content"]
+    if not isinstance(content, list):
+        return []
+    return [b for b in content if isinstance(b, dict) and b.get("type") == kind]
+
+
+def _orphans(tail: list[dict[str, Any]]) -> set[str]:
+    # The Messages API rejects a tool_result whose tool_use is not in the
+    # preceding assistant message. See
+    # https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls
+    # (tool results must immediately follow their tool_use blocks). The exact
+    # "unexpected tool_use_id found in tool_result blocks" wording is from the
+    # troubleshooting page and was read, not reproduced against the live API.
+    uses = {b["id"] for m in tail for b in _blocks(m, "tool_use")}
+    results = {b["tool_use_id"] for m in tail for b in _blocks(m, "tool_result")}
+    return results - uses
+
+
+@pytest.mark.parametrize("keep_last_n", [1, 2, 3, 4, 5])
+def test_compaction_tail_has_no_orphan_tool_result(keep_last_n: int) -> None:
+    history = _conversation()
+    out = compact_history(history, _FakeClient(), model="m", keep_last_n=keep_last_n)
+
+    # Compaction happened (or was skipped whole); either way no orphan survives.
+    tail = out[1:] if out is not history else out
+    assert _orphans(tail) == set()
+    # The tail is a verbatim suffix of the input and at least keep_last_n long.
+    assert history[len(history) - len(tail) :] == tail
+    assert len(tail) >= min(keep_last_n, len(history))
+
+
+def test_summary_input_renders_tool_blocks_readably() -> None:
+    client = _FakeClient()
+    compact_history(_conversation(), client, model="m", keep_last_n=2)
+    prompt = client.prompts[0]
+    assert "result 0" in prompt
+    assert "lookup" in prompt
+    assert "{'type'" not in prompt  # no Python repr of block dicts
+
+
+def _usage(uncached: int, read: int, created: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        usage=SimpleNamespace(
+            input_tokens=uncached,
+            output_tokens=5,
+            cache_read_input_tokens=read,
+            cache_creation_input_tokens=created,
+        )
+    )
+
+
+def test_utilisation_counts_every_input_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cb.settings, "max_context_tokens", 1_000)
+    monkeypatch.setattr(cb.settings, "compaction_threshold", 0.8)
+    usage = track_usage(_usage(100, 800, 100))
+    assert usage.utilisation == pytest.approx(1.0)
+    assert cb.should_compact(_usage(100, 800, 100)) is True
+
+
+def test_usage_without_cache_fields_still_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cb.settings, "max_context_tokens", 1_000)
+    resp = SimpleNamespace(usage=SimpleNamespace(input_tokens=100, output_tokens=5))
+    assert track_usage(resp).utilisation == pytest.approx(0.1)

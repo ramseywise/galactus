@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only by default. The reusable `ci` job below is capped by this grant, so
+# anything it needs beyond contents: read must be added here on purpose.
+permissions:
+  contents: read
+
 jobs:
 {%- if has_python %}
   # Lint + test come from the shared reusable workflow in galactus,
@@ -17,6 +22,22 @@ jobs:
     with:
       lint-paths: "{{ py_project_root }}/{{ ai_source_root }} core {{ eval_root }} tests"
       test-command: "uv run pytest tests/unit -q"
+
+  # Report-only: known-vulnerability scan of the runtime dependencies. Make it
+  # blocking (drop continue-on-error) once a run on main is clean and each finding
+  # is fixed or has a documented ignore. No uv.lock ships with the scaffold, so
+  # this resolves like `uv sync` does; once you commit uv.lock, add --frozen to
+  # audit exactly what you deploy.
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - run: uv export --no-dev --no-hashes --no-emit-project --format requirements-txt -o audit-requirements.txt
+      - run: uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt
 {%- endif %}
 {%- if scaffold_full_project and has_typescript and ts_project_root != '' and primary_backend_language in ['typescript', 'both'] and frontend_backend_topology != 'split_service' %}
 
@@ -30,10 +51,15 @@ jobs:
         working-directory: {{ ts_project_root }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: npm install
+      # Report-only; drop continue-on-error once the production tree audits clean.
+      - run: npm audit --omit=dev
+        continue-on-error: true
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -58,7 +84,9 @@ jobs:
 {%- endif %}
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
       - run: uv sync --group dev
 {%- if has_corpus_pipeline %}
       # The retrieval grade reads the corpus index — build it first.
@@ -79,7 +107,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false

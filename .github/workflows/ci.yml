@@ -12,6 +12,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -24,8 +27,9 @@ jobs:
       # base branch tip and `git diff HEAD^1 HEAD` is exactly what the PR changes.
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 2
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           python-version: "3.12"
@@ -72,7 +76,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           python-version: "3.12"
@@ -91,3 +97,50 @@ jobs:
       # Shared dep versions vs versions.toml, plus stale Claude model IDs in
       # template/ and .claude/. Consumers outside this repo are skipped in CI.
       - run: bash tools/template/check-versions.sh
+
+  # Report-only (#80.3): known-vulnerability scan of the locked runtime set.
+  # Flip continue-on-error to false once a clean run on main has been seen, and
+  # every current finding is either fixed or has a documented ignore.
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: "3.12"
+      # --no-emit-project: the project itself is not on PyPI, so pip-audit cannot resolve it.
+      - run: uv export --frozen --no-dev --no-hashes --no-emit-project --format requirements-txt -o audit-requirements.txt
+      - run: uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt
+
+  # Lints this repo's workflows, then the workflows of two renders (default
+  # docker/agentic with the eval gate, and a TypeScript backend), so a Jinja
+  # branch that emits invalid YAML or an unsafe expression is caught before push.
+  # actionlint is pinned by version and its installer by commit.
+  workflow-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: "3.12"
+      - run: uv tool install copier
+      - name: Install actionlint
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash -o "$RUNNER_TEMP/download-actionlint.bash"
+          bash "$RUNNER_TEMP/download-actionlint.bash" 1.7.12 "$RUNNER_TEMP"
+      - name: Lint this repo's workflows
+        run: |
+          "$RUNNER_TEMP/actionlint" -color .github/workflows/*.yml
+      - name: Render and lint the scaffold's workflows
+        run: |
+          copier copy --vcs-ref HEAD --trust --defaults -d "project_name_input=Render Test" \
+            -d primary_chat_agent=lg_agent -d deployment_target=single-host-aws \
+            -d "eval_metrics=[escalation,friction]" . "$RUNNER_TEMP/render-agentic"
+          copier copy --vcs-ref HEAD --trust --defaults -d "project_name_input=Render Test" \
+            -d primary_backend_language=typescript . "$RUNNER_TEMP/render-ts"
+          "$RUNNER_TEMP/actionlint" -color "$RUNNER_TEMP"/render-agentic/.github/workflows/*.yml "$RUNNER_TEMP"/render-ts/.github/workflows/*.yml
