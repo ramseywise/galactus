@@ -290,6 +290,12 @@ async def chat_resume(
     except _UNREADABLE:
         log.warning("approval.decide_failed", exc_info=True)
         raise HTTPException(status_code=503, detail="approval_unreadable") from None
+    # The requester comes from the STORED row, never from the request body: the second
+    # pause (request_approval) needs it, and a resume config with only the thread id
+    # would end an executed write as `approval_unavailable`.
+    config = {
+        "configurable": {"thread_id": request.thread_id, "requester_id": record.requester_id}
+    }
     with invoke_agent_span(
         agent_id="{{ lg_agent_dir }}",
         session_id=request.thread_id,

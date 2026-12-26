@@ -54,7 +54,12 @@ def test_removal_task_precedes_the_ai_source_root_copy():
 
 def test_validator_names_all_three_requirements_and_the_flag():
     v = COPIER["include_long_term_memory"]["validator"]
-    for needle in ("include_long_term_memory", "primary_chat_agent", "agent_topology", "split_service"):
+    for needle in (
+        "include_long_term_memory",
+        "primary_chat_agent",
+        "agent_topology",
+        "split_service",
+    ):
         assert needle in v
 
 

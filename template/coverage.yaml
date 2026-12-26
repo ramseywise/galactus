@@ -837,15 +837,13 @@ rows:
   - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "EU AI Act|\\bHIPAA\\b|\\bSOC ?2\\b|Article\\s+\\d+\\s+GDPR"}
   - {glob: "template/**/*.md.jinja", pattern: "EU AI Act|\\bHIPAA\\b|\\bSOC ?2\\b|Article\\s+\\d+\\s+GDPR"}
 - note: generative-ai/07-agentic-applications/01-internet-search-agent
-  status: lacking
-  slice: X1
-  note_text: "integrations/web_research.py (lines 26-33) delegates to gpt-researcher in one call: no StateGraph, no search-read-answer loop, no caller."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/integrations/web_research.py", pattern: "StateGraph"}
+  status: partial
+  note_text: "A search, read, cite loop exists as a LangGraph graph behind include_deep_research (agents/deep_research/graph.py, offline corpus; live search is operator opt-in and has not been run). integrations/web_research.py is unchanged and still delegates to gpt-researcher in one call. The only caller of the graph is the tracked thin run under runs/ai/deep-research, so no rendered caller exists."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/deep_research/graph.py', symbol: build_graph, where: template}
 - note: generative-ai/07-agentic-applications/02-deep-research-bot
-  status: lacking
-  slice: X1
-  note_text: "No plan, search, read, cite pipeline with a budget and a claim-to-source verifier."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)def\\s+\\w*(?:verify|check)_claims?\\w*|claims?_have_sources|citation_verifier"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)def\\s+\\w*(?:verify|check)_claims?\\w*|claims?_have_sources|citation_verifier"}
+  status: partial
+  note_text: "core/research has a plan, search, read, cite, verify pipeline with a fail-closed budget (Budget) and a claim check (verify_claims). The check proves a quote is present in the text shown to the model; it does not prove the source true or the claim entailed. No rendered caller; offline only."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/research/claims.py', symbol: verify_claims, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/research/budget.py', symbol: Budget, where: template}

@@ -1,0 +1,57 @@
+"""The deep research agent inside a render: the graph compiles and the factory fails closed.
+
+Fake clients only: no network, no spend. The loop itself is tested in tests/unit/research.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from agents.deep_research.graph import build_graph
+from agents.deep_research.model import gateway
+from core.research.budget import Budget
+from core.research.nodes import Deps, initial_state
+from core.research.offline import OfflineCorpus
+from core.research.scripted import ScriptedModel, claims_reply
+
+DOC = {"id": "doc-1", "title": "Revenue report", "text": "Revenue in 2023 was 40 million."}
+GOOD = {
+    "claim": "Revenue in 2023 was 40 million",
+    "source_id": "src-1",
+    "quote": "Revenue in 2023 was 40 million.",
+}
+
+
+@pytest.fixture
+def corpus(tmp_path):
+    (tmp_path / "doc-1.json").write_text(json.dumps(DOC))
+    return OfflineCorpus(tmp_path)
+
+
+def test_deep_research_graph_compiles_in_a_render(corpus):
+    from observability.pricing import cost_usd
+
+    budget = Budget(gateway.DEFAULT_MODEL, 0.05, 8, 20_000, 1_000, cost_usd)
+    deps = Deps(search=corpus, model=ScriptedModel(cite=[claims_reply(GOOD)]), budget=budget)
+    out = build_graph(deps).invoke(initial_state("What was the revenue in 2023?"))
+    assert len(out["kept"]) == 1 and out["partial"] is False
+
+
+def test_build_refuses_without_price_fn(corpus):
+    with pytest.raises(gateway.GatewayConfigError):
+        gateway.build(corpus, price_fn=None, client=SimpleNamespace())
+
+
+def test_client_is_built_with_max_retries_zero(monkeypatch):
+    seen = {}
+
+    def recorder(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(gateway.anthropic, "Anthropic", recorder)
+    gateway.get_client("test-key")
+    assert seen["max_retries"] == 0

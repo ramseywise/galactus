@@ -119,6 +119,17 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   tool calls via `RAG_AGENT_URL`. `make rag-up` / `make rag-chat`;
   `make rag-corpus-ingest` builds its vector store.
 {% endif -%}
+{% if include_deep_research -%}
+- `deep_research/` — a research loop over a search port: `plan -> search -> read -> (search again | cite) -> cite -> verify`.
+  Code runs the loop and the budget (`core/research/`); the model only writes claims, each with
+  a source id and an exact quote. A claim is kept only when its quote is found in the text shown
+  to the model. That proves the quote is present, not that the source is true and not that the
+  claim follows from it. Kept claims are shown as "Quoted from these sources" with source id,
+  quote and offset; nothing is called verified. The text filter is best-effort: a paraphrased
+  instruction passes it. Search is an offline corpus by default. Live search is an operator
+  opt-in (`RESEARCH_LIVE_SEARCH=true` plus a key, a search host and a per-call price above zero)
+  and is off in this render; it returns snippets and fetches no URL. No live call has been run.
+{% endif -%}
 {% if primary_chat_agent == "none" and not include_rag_agent -%}
 (No prebuilt agents were scaffolded — add your own subpackage here following
 the app-factory + `/api/v1` + `settings.py` conventions, or scaffold one with

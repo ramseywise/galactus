@@ -48,6 +48,7 @@ runs/ml/*
 !runs/ai/marketing-comms/
 !runs/ai/knowledge-graph/
 !runs/ai/document-assistant/
+!runs/ai/deep-research/
 !runs/ml/credit/
 !runs/ml/fraud/
 !runs/ml/lending/

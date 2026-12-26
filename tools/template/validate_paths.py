@@ -841,6 +841,36 @@ RENDER_MATRIX = [
         ],
     },
     {
+        # Opt-in deep research loop (X1): pure `core/research`, a LangGraph agent and tests.
+        # Needs the full scaffold, Python, core ETL and observability (the price table).
+        "label": "python deep research",
+        "flags": [
+            "-d",
+            "project_name=TestProject",
+            "-d",
+            "scaffold_full_project=true",
+            "-d",
+            "primary_backend_language=python",
+            "-d",
+            "primary_chat_agent=lg_agent",
+            "-d",
+            "include_deep_research=true",
+            "-d",
+            "include_agent_reference_library=false",
+            "-d",
+            "global_skills_source=none",
+            "-d",
+            "enable_macos_notifications=false",
+        ],
+        "expect_paths": [
+            "core/research/claims.py",
+            "core/research/budget.py",
+            "backend/src/agents/deep_research/graph.py",
+            "tests/unit/research/test_research_claims.py",
+            "tests/unit/agents/test_deep_research.py",
+        ],
+    },
+    {
         # Opt-in long-term memory (A5): a LangGraph store, recall into generate and a
         # post-answer extractor. Same shape as the approval gate (single, split_service).
         "label": "python long-term memory",

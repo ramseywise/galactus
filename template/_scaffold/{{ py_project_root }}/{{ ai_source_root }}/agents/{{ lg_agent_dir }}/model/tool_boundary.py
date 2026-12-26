@@ -446,6 +446,22 @@ def guard_tools(
         if kind == "read" or (write_gate is not None and t.name in write_set)
     ]
 
+    # A declared tenant arg that the tool's schema does not carry cannot be bound, so the
+    # tool would run unscoped: drop it (fail closed, contract 6).
+    scoped: list[tuple[Any, str]] = []
+    for t, kind in kept:
+        schema = {normalise_arg_name(p) for p in _schema_props(t)}
+        absent = sorted(tenant_args.get(t.name, frozenset()) - schema)
+        if absent:
+            log.warning(
+                "mcp.tool_dropped tool=%s: declared tenant arg %s is not in its schema",
+                t.name,
+                absent,
+            )
+            continue
+        scoped.append((t, kind))
+    kept = scoped
+
     kept_names = {t.name for t, _ in kept}
     for entry in sorted(set(tenant_args) - kept_names):
         log.warning("mcp.allowlist_unmatched tenant entry=%s matches no kept tool", entry)

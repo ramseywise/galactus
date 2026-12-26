@@ -1255,6 +1255,24 @@ observability_provider:
   # -d observability_provider=langsmith.
   when: false
 
+# Deep research loop (X1): off by default, not asked at genesis. Opt in with
+# `-d include_deep_research=true`. Declared after observability_provider and include_core_etl
+# because its validator reads both. Sits beside integrations/web_research.py, which it
+# does not touch. Needs include_core_etl because other scaffold files import
+# core.pipelines and core.retrieval, so `core` is kept whole; and observability,
+# because the loop prices every call with observability.pricing (an unpriced call
+# must never read as free).
+include_deep_research:
+  type: bool
+  help: >-
+    Add the deep research loop (plan, search, read, cite, quote check) as
+    agents/deep_research over an offline corpus? Live search stays off until an
+    operator enables it. Opt in with -d include_deep_research=true.
+  default: false
+  when: false
+  validator: >-
+    {% if include_deep_research and (not scaffold_full_project or not has_python or is_ml_shaped or observability_provider == 'none' or not include_core_etl) %}include_deep_research=true needs scaffold_full_project, a Python backend, a non-ML project_type, observability_provider != 'none' (the loop prices every call with observability.pricing) and include_core_etl (other scaffold files import core.pipelines and core.retrieval); got scaffold_full_project={{ scaffold_full_project }}, has_python={{ has_python }}, is_ml_shaped={{ is_ml_shaped }}, observability_provider={{ observability_provider }}, include_core_etl={{ include_core_etl }}.{% endif %}
+
 # Guard layers for backend/src/security/ (step 4′). Agentic-only: the three
 # layers wrap an LLM turn (untrusted input → prompt → model output), so an
 # ml-only project has nothing to guard and the subtree is removed in _tasks.
@@ -1585,6 +1603,12 @@ _tasks:
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
   - "{{ 'true' if (not scaffold_full_project) or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/rag_agent ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_hybrid.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval/test_retrieve_guard.py' }}"
+  # deep research loop (X1): the loop's staged paths go unless include_deep_research is
+  # on. Staged `_scaffold` paths, so the core copy task below never carries
+  # core/research into a project that did not opt in. Declared before the core
+  # removal task; the core tasks themselves are unchanged (the flag requires
+  # include_core_etl, so `core` is kept whole).
+  - "{{ 'true' if (not scaffold_full_project) or include_deep_research else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/research ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/deep_research ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/research ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_deep_research.py' }}"
   # job queue (E1a): the jobs/ package and its tests are removed from staging
   # unless include_job_queue is on. Staged paths only, so the cp -R of the AI
   # source root below never carries them into a project that did not opt in.

@@ -7,11 +7,12 @@
   nothing before it but a pure payload builder.
 - After resume it reads the STORED row by approval id. Requester, thread, tool and args
   come from that row, never from state or the resume request (the resume carries no
-  grant, and its config holds the thread id only).
+  grant; its config holds the thread id plus the requester id read from the stored row).
 - Order: a row with `sent_at` is `already sent` (no tool, no evaluate); a consumed row
   with no `sent_at` is `outcome unknown`; only an unconsumed row is evaluated, WITHOUT
-  consuming; the tool is resolved BEFORE the row is consumed, so a server that is down
-  keeps the approval alive; then consume once and run (the gate marks the send first).
+  consuming; the tool is resolved BEFORE the row is consumed; a tool that cannot be resolved
+  (UNAVAILABLE) is not run and the outcome asks the user to re-approve (a new request);
+  then consume once and run (the gate marks the send first).
 - The node never raises past itself (a cancel excepted): any error is a `status=error`
   outcome line with no exception text.
 
@@ -43,7 +44,10 @@ log = logging.getLogger(__name__)
 
 ALREADY_SENT = "already sent, not run again (replay)"
 UNKNOWN_REAPPROVE = "outcome unknown: approval consumed but the send was not recorded; re-approve"
-UNAVAILABLE = "not executed: tool unavailable (approval kept until expiry)"
+UNAVAILABLE = "not executed: tool unavailable; ask again to get a new approval"
+WRITE_FAILED = (
+    "attempted, tool reported failure; not retried, check the target before re-approving"
+)
 ERRORED = "not executed: error (status=error)"
 
 
@@ -61,11 +65,16 @@ def tool_approval_payload(state: State) -> dict[str, Any]:
     }
 
 
+def _kind(exc: BaseException) -> str:
+    """Class name only: exception text may carry a path, a query or a secret."""
+    return type(exc.__cause__ or exc).__name__
+
+
 async def _status(records: approvals.ApprovalStore, approval_id: str, status: str) -> None:
     try:
         await records.set_send_status(approval_id, status)  # type: ignore[arg-type]
-    except Exception:
-        log.warning("tool_approval.status_unrecorded", exc_info=True)
+    except Exception as exc:
+        log.warning("tool_approval.status_unrecorded error=%s", _kind(exc))
 
 
 async def _settle(approval_id: str | None) -> tuple[str, str | None]:
@@ -82,6 +91,8 @@ async def _settle(approval_id: str | None) -> tuple[str, str | None]:
         return UNKNOWN_REAPPROVE, name
     verdict = approvals.evaluate(record, now=approvals.utcnow(), requester_id=record.requester_id)
     if verdict != "approved":
+        if verdict != "expired" and record.decision is None:
+            return "not executed: approval not decided", name
         return f"not executed: approval {'expired' if verdict == 'expired' else 'denied'}", name
     tool = next((t for t in await get_mcp_tools() if t.name == name), None)
     if tool is None:
@@ -98,12 +109,10 @@ async def _settle(approval_id: str | None) -> tuple[str, str | None]:
     try:
         result = await tool.ainvoke(body.get("args") or {})
     except ToolWriteFailed as exc:
+        # The exception text may carry a path, a query or a secret: log the class only.
+        log.warning("tool_approval.write_failed tool=%s error=%s", name, _kind(exc))
         await _status(records, record.approval_id, "failed")
-        return (
-            f"attempted, tool reported failure: {exc}; "
-            "not retried, check the target before re-approving",
-            name,
-        )
+        return WRITE_FAILED, name
     except ToolOutcomeUnknown:
         await _status(records, record.approval_id, "failed")
         return "outcome unknown, not retried", name
@@ -128,9 +137,9 @@ async def tool_approval_node(state: State) -> dict[str, Any]:
         outcome, name = await _settle(approval_id)
     except asyncio.CancelledError:
         raise
-    except Exception:
-        # No exception text reaches the user: it may carry a path, a query or a secret.
-        log.warning("tool_approval.error", exc_info=True)
+    except Exception as exc:
+        # No exception text reaches the user or the log: it may carry a secret.
+        log.warning("tool_approval.error error=%s", _kind(exc))
         outcome = ERRORED
     line = f"write {name}: {outcome}" if name else outcome
     entries = [e for e in state.get("tool_refusals") or [] if e.get("approval_id") != approval_id]

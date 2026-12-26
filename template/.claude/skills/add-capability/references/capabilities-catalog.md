@@ -168,6 +168,18 @@ scale vector store or the project already has a Postgres dependency.
 
 ---
 
+## deep-research
+
+**Label:** Deep research loop (offline by default; live search is operator opt-in)
+
+| Field | Value |
+|-------|-------|
+| sets | `include_deep_research=true` |
+| requires | `scaffold_full_project=true`; Python; `include_core_etl=true`; `observability_provider` not `none`; not an ML-shaped project |
+| adds | `core/research/` (plan, search, read, cite, quote check, fail-closed budget) + a LangGraph agent (agents/deep_research, in the AI source root) |
+
+---
+
 ## integration-meeting-intelligence
 
 **Label:** Meeting intelligence (transcript → action items/decisions)

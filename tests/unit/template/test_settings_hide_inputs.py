@@ -39,7 +39,9 @@ def _settings_files() -> list[Path]:
     return sorted(
         p
         for p in SCAFFOLD.rglob("*")
-        if p.is_file() and p.suffix in {".py", ".jinja"} and "SettingsConfigDict(" in p.read_text(errors="ignore")
+        if p.is_file()
+        and p.suffix in {".py", ".jinja"}
+        and "SettingsConfigDict(" in p.read_text(errors="ignore")
     )
 
 

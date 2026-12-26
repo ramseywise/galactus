@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from langchain_core.tools import StructuredTool
+from langchain_core.tools import StructuredTool, ToolException
 
 from agents.{{ lg_agent_dir }} import approvals
+from agents.{{ lg_agent_dir }} import main as main_module
 from agents.{{ lg_agent_dir }}.approvals import ApprovalStore
 from agents.{{ lg_agent_dir }}.model.tool_boundary import (
     ToolApprovalPending,
@@ -23,11 +26,15 @@ from agents.{{ lg_agent_dir }}.model.tool_boundary import (
     tool_scope,
 )
 from agents.{{ lg_agent_dir }}.nodes import tool_approval as node_module
+from agents.{{ lg_agent_dir }}.nodes.approval import request_approval_node
+from agents.{{ lg_agent_dir }}.schema import ResumeRequest
+from agents.{{ lg_agent_dir }}.settings import settings
 from agents.{{ lg_agent_dir }}.nodes.tool_approval import (
     ALREADY_SENT,
     ERRORED,
     UNAVAILABLE,
     UNKNOWN_REAPPROVE,
+    WRITE_FAILED,
     tool_approval_node,
     tool_approval_payload,
 )
@@ -213,6 +220,7 @@ async def test_a_failing_tool_reports_attempted_and_not_retried(records, tools, 
     out = await tool_approval_node(_state(approval_id))
     assert "attempted, tool reported failure" in out["answer"]
     assert "model prose" not in out["answer"]
+    assert "quota" not in out["answer"]  # the exception text is logged, never shown
     assert (await records.get(approval_id)).send_status == "failed"
 
 
@@ -251,7 +259,7 @@ async def test_resume_reads_the_stored_requester_not_the_state(records, tools, e
     assert (await records.get(approval_id)).requester_id == "alice"
 
 
-async def test_a_missing_tool_keeps_the_approval_alive(
+async def test_a_missing_tool_does_not_use_the_approval_up(
     records, tools, effects, monkeypatch
 ) -> None:
     approval_id = await _propose(tools)
@@ -263,6 +271,7 @@ async def test_a_missing_tool_keeps_the_approval_alive(
     monkeypatch.setattr(node_module, "get_mcp_tools", _none)
     out = await tool_approval_node(_state(approval_id))
     assert UNAVAILABLE in out["answer"]
+    assert "kept" not in UNAVAILABLE  # nothing re-enters the node, so no claim to keep it
     assert (await records.get(approval_id)).consumed == 0
 
 
@@ -274,10 +283,43 @@ async def test_the_outcome_line_overrides_the_model_prose(records, tools, effect
     assert out["tool_pending"] is None
 
 
-async def test_no_forbidden_arg_reaches_the_row_or_the_interrupt(records, tools) -> None:
+async def test_an_adapter_toolexception_never_leaks_its_text(
+    records, tools, effects, caplog
+) -> None:
+    effects.fail = ToolException("token=sk-secret in /home/x")
+    approval_id = await _propose(tools)
+    await records.decide(approval_id, "t1", "bob", "approve")
+    with caplog.at_level(logging.DEBUG):
+        out = await tool_approval_node(_state(approval_id))
+    assert out["answer"] == f"write post: {WRITE_FAILED}"
+    assert "sk-secret" not in out["answer"]
+    assert any("tool_approval.write_failed" in r.getMessage() for r in caplog.records)
+    for r in caplog.records:
+        blob = f"{r.getMessage()} {r.args} {r.msg} {r.exc_info} {r.exc_text}"
+        assert "sk-secret" not in blob and r.exc_info is None
+
+
+async def test_an_undecided_row_is_not_reported_as_denied(records, tools, effects) -> None:
+    approval_id = await _propose(tools)
+    out = await tool_approval_node(_state(approval_id))
+    assert "denied" not in out["answer"] and "not decided" in out["answer"]
+
+
+async def test_no_forbidden_arg_reaches_the_row_or_the_interrupt(records, tools, monkeypatch) -> None:
+    calls: list[Any] = []
+    real = ToolApprovalGate.authorize
+
+    async def _spy(self, name: str, args: dict) -> Any:
+        calls.append(name)
+        return await real(self, name, args)
+
+    monkeypatch.setattr(ToolApprovalGate, "authorize", _spy)
     tool_scope.set(_scope())
     with pytest.raises(ToolRefused):
         await tools[0].ainvoke({"body": "x", "idempotency_key": "k", "tenant_id": "z"})
+    assert calls == []  # refused before the gate was asked
+    async with records._conn.execute("SELECT COUNT(*) FROM approvals") as cur:  # noqa: SLF001
+        assert (await cur.fetchone())[0] == 0
     payload = tool_approval_payload(
         {
             "tool_pending": "a1",
@@ -302,7 +344,7 @@ async def test_a_changed_call_at_execution_is_refused(records, tools, effects) -
 
 
 async def test_an_unexpected_error_is_a_status_error_line(
-    records, tools, effects, monkeypatch
+    records, tools, effects, monkeypatch, caplog
 ) -> None:
     approval_id = await _propose(tools)
 
@@ -310,8 +352,10 @@ async def test_an_unexpected_error_is_a_status_error_line(
         raise RuntimeError("secret path /etc/x")
 
     monkeypatch.setattr(records, "get", _boom)
-    out = await tool_approval_node(_state(approval_id))
+    with caplog.at_level(logging.DEBUG):
+        out = await tool_approval_node(_state(approval_id))
     assert out["answer"] == ERRORED and "secret" not in out["answer"]
+    assert "secret" not in caplog.text and all(r.exc_info is None for r in caplog.records)
 
 
 async def test_cancellation_is_not_swallowed(records, tools, monkeypatch) -> None:
@@ -338,3 +382,37 @@ async def test_cancel_after_mark_sent_leaves_the_row_marked(records, tools, effe
     assert row.sent_at and row.consumed == 1
     again = await tool_approval_node(_state(approval_id))
     assert ALREADY_SENT in again["answer"] and effects.runs == []
+
+
+async def test_resume_carries_the_stored_requester_so_the_answer_gate_can_run(
+    records, tools, effects, monkeypatch
+) -> None:
+    """RT-001: after an approved write, the second pause needs the requester from the row."""
+    approval_id = await _propose(tools)
+    monkeypatch.setattr(settings, "approver_ids", ["bob"])
+    configs: list[dict] = []
+
+    class _Graph:
+        async def aget_state(self, config: dict) -> Any:
+            task = SimpleNamespace(interrupts=[SimpleNamespace(value={"approval_id": approval_id})])
+            return SimpleNamespace(tasks=[task], next=("request_approval",))
+
+        async def ainvoke(self, _input: Any, config: dict) -> dict:
+            configs.append(config)
+            if len(configs) == 1:
+                state = _state(approval_id)
+                return await tool_approval_node(state) | {"turn_id": "turn-1"}
+            return {"answer": "write post: executed", "terminal": None}
+
+    monkeypatch.setattr(main_module, "_graph", _Graph())
+    request = ResumeRequest(thread_id="t1", approval_id=approval_id, decision="approve")
+    # The decision is written by chat_resume itself; the fake graph only reads it back.
+    out = await main_module.chat_resume(request, approver_id="bob")
+    assert out.message == "write post: executed"
+    assert len(effects.runs) == 1
+    assert [c["configurable"].get("requester_id") for c in configs] == ["alice", "alice"]
+    # The same config lets the answer gate propose a row instead of ending approval_unavailable.
+    stopped = await request_approval_node(
+        {"turn_id": "turn-2", "answer": "write post: executed"}, configs[-1]
+    )
+    assert stopped.get("terminal") is None and stopped["approval_id"]

@@ -13,12 +13,13 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
-from langchain_core.tools import StructuredTool
+from langchain_core.tools import StructuredTool, ToolException
 from pydantic import ValidationError
 
 from agents.{{ lg_agent_dir }}.model import mcp as mcp_module
 from agents.{{ lg_agent_dir }}.model import tool_boundary as tb
 from agents.{{ lg_agent_dir }}.model.tool_boundary import (
+    ToolApprovalPending,
     ToolBoundaryError,
     ToolRefused,
     ToolScope,
@@ -140,6 +141,33 @@ def test_changed_definition_makes_the_attestation_stale(caplog) -> None:
     assert "mcp.read_attestation_stale" in caplog.text
 
 
+def test_changed_input_schema_makes_the_attestation_stale(caplog) -> None:
+    tool = make_tool()
+    pinned = {"lookup": tool_fingerprint(tool)}
+    changed = make_tool(props={"q": {"type": "string"}, "extra": {"type": "string"}})
+    with caplog.at_level(logging.WARNING):
+        assert classify(changed, pinned) == "write"
+    assert "mcp.read_attestation_stale" in caplog.text
+    assert f"new={tool_fingerprint(changed)}" in caplog.text
+
+
+def test_stale_warning_truncates_a_long_description(caplog) -> None:
+    tool = make_tool()
+    long = make_tool(description="x" * 2000)
+    with caplog.at_level(logging.WARNING):
+        classify(long, {"lookup": tool_fingerprint(tool)})
+    assert "x" * 500 in caplog.text and "x" * 501 not in caplog.text
+
+
+def test_describe_tool_shows_the_definition_and_both_hashes() -> None:
+    tool = make_tool()
+    changed = make_tool(description="new text")
+    text = tb.describe_tool(changed, {"lookup": tool_fingerprint(tool)})
+    assert f"lookup={tool_fingerprint(changed)}" in text
+    assert f"pinned hash: {tool_fingerprint(tool)}" in text
+    assert "description: new text" in text and "input schema:" in text
+
+
 def test_hints_only_demote() -> None:
     tool = make_tool(hint={"readOnlyHint": False})
     assert classify(tool, {"lookup": tool_fingerprint(tool)}) == "write"
@@ -159,6 +187,7 @@ def test_fingerprint_is_pinned() -> None:
     digest = tool_fingerprint(tool)
     assert digest is not None and re.fullmatch(r"[0-9a-f]{16}", digest)
     assert digest == tool_fingerprint(make_tool("lookup", {"q": {"type": "string"}}))
+    assert digest == "8aa3e467ac6ab522"  # a hard-coded value: a changed canonical form fails here
     assert tb.canonical_tool_form("lookup", "does a thing", {"required": ["b", "a"]}) == (
         tb.canonical_tool_form("lookup", "does a thing", {"required": ["a", "b"]})
     )
@@ -196,6 +225,17 @@ async def test_forbidden_arg_names_are_refused_in_any_spelling(key: str) -> None
     (tool,) = guard([make_tool(props={"q": {"type": "string"}})])
     with pytest.raises(ToolRefused, match="supplied by the session"):
         await tool.ainvoke({"q": "x", key: "evil"})
+
+
+@pytest.mark.parametrize(
+    "key", ["orgId", "org_id", "teamId", "workspaceId", "customer-id", "customerId", "accountId"]
+)
+async def test_tenant_name_backstop_is_refused(key: str) -> None:
+    tool = make_tool(props={"q": {"type": "string"}})
+    (kept,) = guard([tool])
+    with pytest.raises(ToolRefused, match="supplied by the session"):
+        await kept.ainvoke({"q": "x", key: "other-tenant"})
+    assert tool.calls == []
 
 
 async def test_forbidden_arg_nested_is_refused() -> None:
@@ -259,6 +299,14 @@ async def test_missing_scope_refuses_a_tenant_tool() -> None:
     tool_scope.set(None)
     with pytest.raises(ToolRefused, match="tenant scope"):
         await kept.ainvoke({"q": "x"})
+
+
+def test_declared_tenant_arg_missing_from_the_schema_drops_the_tool(caplog) -> None:
+    tool = make_tool(props={"q": {"type": "string"}})  # no tenant_id property
+    with caplog.at_level(logging.WARNING):
+        kept = guard([tool], tenant_args=parse_tenant_args(["lookup=tenant_id"]))
+    assert kept == []
+    assert "declared tenant arg" in caplog.text and "not in its schema" in caplog.text
 
 
 def test_kept_tool_without_a_tenant_declaration_raises() -> None:
@@ -350,6 +398,38 @@ async def test_authorize_is_bounded_by_the_timeout() -> None:
     with pytest.raises(ToolRefused, match="could not be checked"):
         await kept.ainvoke({"q": "x"})
     assert tool.calls == []
+
+
+async def test_authorize_timeout_after_mark_sent_says_reapprove() -> None:
+    class SentThenStuck:
+        async def authorize(self, name: str, args: dict) -> WriteGrant:
+            tool_scope.get().marked_sent = True  # the gate claimed the send, then hung
+            await asyncio.sleep(5)
+            return WriteGrant("k")
+
+    tool = make_tool(
+        "put", {"q": {"type": "string"}, "idempotency_key": {"type": "string"}}, hint={}
+    )
+    (kept,) = guard(
+        [tool], read_allow={}, write_allow=["put"], write_gate=SentThenStuck(), timeout=0.05
+    )
+    with pytest.raises(ToolRefused, match="re-approve"):
+        await kept.ainvoke({"q": "x"})
+    assert tool.calls == []
+
+
+async def test_write_toolexception_is_tool_write_failed_not_a_string() -> None:
+    async def boom(**kw: Any) -> str:
+        raise ToolException("server said no")
+
+    tool = make_tool(
+        "put",
+        {"q": {"type": "string"}, "idempotency_key": {"type": "string"}},
+        coroutine=boom,
+    )
+    (kept,) = guard([tool], read_allow={}, write_allow=["put"], write_gate=FakeGate())
+    with pytest.raises(ToolWriteFailed):
+        await kept.ainvoke({"q": "x"})
 
 
 async def test_write_gets_the_gate_key_not_the_models() -> None:
@@ -453,7 +533,17 @@ async def test_unreachable_and_guard_failed_are_distinct_logs(
     )
     with caplog.at_level(logging.WARNING):
         assert await mcp_module.get_mcp_tools() == []
-    assert "mcp.guard_failed" in caplog.text or "write_tools_dropped" in caplog.text
+    assert "write_tools_dropped" in caplog.text  # unattested: a write, dropped without a gate
+
+    caplog.clear()
+    tool = make_tool()
+    monkeypatch.setattr(s, "tool_read_allowlist", [f"lookup={tool_fingerprint(tool)}"])
+    monkeypatch.setattr(
+        mcp_module, "_client", lambda: SimpleNamespace(get_tools=lambda: _async([tool]))
+    )
+    with caplog.at_level(logging.WARNING):  # attested read, no tenant declaration
+        assert await mcp_module.get_mcp_tools() == []
+    assert "mcp.guard_failed" in caplog.text
 
 
 async def _async(value: Any) -> Any:
@@ -524,3 +614,74 @@ async def test_refused_call_is_reported_and_the_loop_continues(
     assert out["answer"] == "final"
     assert out["tool_refusals"] and "supplied by the session" in str(out["tool_refusals"])
     assert tool.calls == []
+
+
+# ---- a pending write is carried out of every generate exit ----------------------------
+
+
+def _resp(stop: str, text: str = "", tool_input: dict | None = None) -> SimpleNamespace:
+    content = [SimpleNamespace(type="text", text=text)] if text else []
+    if stop == "tool_use":
+        content.append(
+            SimpleNamespace(type="tool_use", name="put", input=tool_input or {}, id="u1")
+        )
+    return SimpleNamespace(
+        stop_reason=stop, usage=SimpleNamespace(input_tokens=1, output_tokens=1), content=content
+    )
+
+
+async def _run_generate(monkeypatch: pytest.MonkeyPatch, responses: list[Any]) -> dict:
+    async def _pending(**kw: Any) -> str:
+        raise ToolApprovalPending("ap-1", tool="put", args={"q": "x"}, deadline="2099-01-01")
+
+    tool = make_tool("put", coroutine=_pending)
+    queue = iter(responses)
+
+    async def _agenerate(system_prompt: str, messages: list[dict], tools=None):
+        return next(queue)
+
+    async def _tools() -> list[Any]:
+        return [tool]
+
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _tools)
+    monkeypatch.setattr(generate_module, "agenerate", _agenerate)
+    state = {"message": "hi", "blocked": False, "context_snippets": []}
+    return await generate_module.generate_node(state)
+
+
+async def test_pending_write_is_offered_on_the_final_answer_exit(monkeypatch) -> None:
+    out = await _run_generate(
+        monkeypatch, [_resp("tool_use", "a", {"q": "x"}), _resp("end_turn", "done")]
+    )
+    assert out["tool_pending"] == "ap-1"
+
+
+async def test_pending_write_is_offered_on_the_max_turns_exit(monkeypatch) -> None:
+    turns = [_resp("tool_use", f"turn {i}", {"q": str(i)}) for i in range(10)]
+    out = await _run_generate(monkeypatch, turns)
+    assert out["tool_pending"] == "ap-1"
+
+
+async def test_pending_write_is_offered_on_the_stall_exit(monkeypatch) -> None:
+    turns = [_resp("tool_use", "same", {"q": "x"}) for _ in range(10)]
+    out = await _run_generate(monkeypatch, turns)
+    assert out["tool_pending"] == "ap-1"
+
+
+async def test_refusal_sets_the_span_attribute(monkeypatch: pytest.MonkeyPatch) -> None:
+    attrs: dict[str, Any] = {}
+
+    class _Span:
+        def set_attribute(self, key: str, value: Any) -> None:
+            attrs[key] = value
+
+    class _Ctx:
+        def __enter__(self) -> _Span:
+            return _Span()
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(generate_module, "execute_tool_span", lambda **kw: _Ctx())
+    await _run_generate(monkeypatch, [_resp("tool_use", "a", {"q": "x"}), _resp("end_turn", "d")])
+    assert attrs.get("tool.refusal") == "approval_pending"
