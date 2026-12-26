@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
+from agents.{{ lg_agent_dir }} import main as main_module
 from agents.{{ lg_agent_dir }}.main import app
 
 
@@ -54,6 +58,25 @@ def test_chat_endpoint_rejects_missing_thread_id() -> None:
         )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_unhandled_exception_is_logged_but_not_returned(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """#77 item 3: the catch-all keeps the detail out of the response and in the log."""
+    request = SimpleNamespace(url=SimpleNamespace(path="/chat"))
+
+    with caplog.at_level(logging.ERROR, logger=main_module.log.name):
+        response = await main_module.unhandled_exception_handler(
+            request, RuntimeError("secret detail")
+        )
+
+    assert response.status_code == 500
+    assert b"secret detail" not in response.body
+    (record,) = [r for r in caplog.records if r.getMessage() == "http.unhandled"]
+    assert record.exc_info is not None
+    assert str(record.exc_info[1]) == "secret detail"
 
 
 # ---------------------------------------------------------------------------

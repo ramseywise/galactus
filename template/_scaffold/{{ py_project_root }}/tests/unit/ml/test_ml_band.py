@@ -133,7 +133,9 @@ def test_large_input_returns_quickly():
     y = (rng.random(n) < p).astype(int)
     t0 = time.perf_counter()
     choose_band(y, p, _folds(n), cost_fp=1.0, cost_fn=4.0, review_cost=0.5)
-    assert time.perf_counter() - t0 < 5.0
+    # A guard against a quadratic pass (hours at this n), not a benchmark: 5 s failed on
+    # a loaded shared CI runner at 6.4 s (2026-12-26), so the bound leaves headroom.
+    assert time.perf_counter() - t0 < 20.0
 
 
 def test_band_never_worse_than_single_on_selection_rows():

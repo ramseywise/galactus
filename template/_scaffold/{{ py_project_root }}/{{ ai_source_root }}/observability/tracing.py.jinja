@@ -85,12 +85,24 @@ def trace_span(name: str, **attributes: Any) -> Iterator[Any]:
     """
     tracer = get_tracer()
     safe_attributes = redact(attributes)
+    # Only tracing's own failures are swallowed; the caller's exception, thrown in at
+    # the yield, leaves unchanged (yielding again would replace it with a RuntimeError).
+    yielded = False
+    body_failed = False
     try:
         with tracer.span(name, **safe_attributes) as span:
-            yield span
+            yielded = True
+            try:
+                yield span
+            except BaseException:
+                body_failed = True
+                raise
     except Exception as exc:  # tracing must not break the caller
+        if body_failed:
+            raise
         log.warning("observability.span.failed", extra={"span": name, "error": str(exc)})
-        yield None
+        if not yielded:
+            yield None
 
 
 def record_feedback(

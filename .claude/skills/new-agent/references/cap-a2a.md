@@ -6,6 +6,8 @@
 
 One agent must be able to address another as a peer, transmit a structured request across a trust boundary, authenticate the caller, receive a schema-conformant response, and handle partial failure when fanning out to multiple peers — without either agent sharing the other's process, memory, or model context. The "not sharing context" clause is what separates true peer A2A from in-process delegation (subagents/subgraphs), which is a distinct capability. The transport-level content here — exponential backoff (`_BACKOFF_BASE * 2^attempt`), 4xx-no-retry / 5xx-retry split, `asyncio.gather(return_exceptions=True)` broadcast with per-agent error isolation — is genuine HTTP client hygiene portable across all runtimes.
 
+> **House convention, not the A2A specification.** The code below is a house peer call: a shared-secret HTTP POST (`POST /a2a/{agent_name}`, `X-A2A-Secret` header, body `{query, session_id, context, source_agent}`) between our own agents. It is not the [A2A specification](https://a2a-protocol.org): it publishes no agent card (`/.well-known/agent-card.json`), has no task lifecycle and no JSON-RPC, and will not interoperate with an A2A client. When specification interop is needed, use the official A2A SDK (`a2a-sdk`, `a2aproject/a2a-python`) instead. The runtime table's "A2A" notes refer to the specification, not to this code.
+
 | Runtime | Support | Notes |
 |---|---|---|
 | Claude API (raw) | ASSEMBLABLE | No first-party A2A protocol; MCP is the recommended assembly route for cross-process structured tool exposure |

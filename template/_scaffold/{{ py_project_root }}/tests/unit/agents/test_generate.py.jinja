@@ -144,6 +144,112 @@ async def test_generate_node_executes_real_tool_use_loop(monkeypatch: pytest.Mon
     assert calls["n"] == 2
 
 
+def _tool_turn_then_answer(tool_name: str, seen: list[list[dict]]):
+    """A fake model: one tool_use turn for `tool_name`, then a final answer. Records the
+    messages of each call so a test can read the tool_result the second call received."""
+
+    async def _fake_agenerate(system_prompt: str, messages: list[dict], tools=None):
+        seen.append(list(messages))
+        if len(seen) == 1:
+            return SimpleNamespace(
+                stop_reason="tool_use",
+                usage=SimpleNamespace(input_tokens=8, output_tokens=3),
+                content=[SimpleNamespace(type="tool_use", name=tool_name, input={}, id="t1")],
+            )
+        return _text_response("final answer")
+
+    return _fake_agenerate
+
+
+def _tool_result_sent(seen: list[list[dict]]) -> dict:
+    (result,) = seen[1][-1]["content"]
+    assert result["type"] == "tool_result"
+    return result
+
+
+@pytest.mark.asyncio
+async def test_unknown_tool_is_refused_by_policy_and_flagged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#77 item 3: a tool name the session does not offer is an error result and a
+    recorded refusal, not ordinary text the model may read as a success."""
+    seen: list[list[dict]] = []
+
+    async def _no_tools() -> list[object]:
+        return []
+
+    monkeypatch.setattr(generate_module, "agenerate", _tool_turn_then_answer("delete_all", seen))
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+
+    state: State = {"message": "do it", "blocked": False, "context_snippets": []}
+    result = await generate_node(state)
+
+    sent = _tool_result_sent(seen)
+    assert sent["is_error"] is True
+    assert "unknown tool" in sent["content"]
+    assert result["answer"] == "final answer"
+    assert result["tool_refusals"] == [{"tool": "delete_all", "reason": "unknown_tool"}]
+
+
+@pytest.mark.asyncio
+async def test_tool_exception_is_flagged_and_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: list[list[dict]] = []
+
+    class _BrokenTool:
+        name = "lookup"
+        description = "a tool whose backend is down"
+        args_schema: ClassVar[dict] = {"type": "object", "properties": {}}
+
+        async def ainvoke(self, args: dict) -> str:
+            raise RuntimeError("backend down")
+
+    async def _one_tool() -> list[object]:
+        return [_BrokenTool()]
+
+    monkeypatch.setattr(generate_module, "agenerate", _tool_turn_then_answer("lookup", seen))
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _one_tool)
+
+    state: State = {"message": "look it up", "blocked": False, "context_snippets": []}
+    with caplog.at_level(logging.WARNING, logger=generate_module.log.name):
+        result = await generate_node(state)
+
+    sent = _tool_result_sent(seen)
+    assert sent["is_error"] is True
+    assert "backend down" in sent["content"]
+    assert result["answer"] == "final answer"
+    (record,) = [r for r in caplog.records if r.getMessage() == "tool.error"]
+    assert record.exc_info is not None
+
+
+@pytest.mark.asyncio
+async def test_successful_tool_result_carries_no_error_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[list[dict]] = []
+
+    class _Tool:
+        name = "lookup"
+        description = "works"
+        args_schema: ClassVar[dict] = {"type": "object", "properties": {}}
+
+        async def ainvoke(self, args: dict) -> str:
+            return "found it"
+
+    async def _one_tool() -> list[object]:
+        return [_Tool()]
+
+    monkeypatch.setattr(generate_module, "agenerate", _tool_turn_then_answer("lookup", seen))
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _one_tool)
+
+    state: State = {"message": "look it up", "blocked": False, "context_snippets": []}
+    result = await generate_node(state)
+
+    assert "is_error" not in _tool_result_sent(seen)
+    assert "tool_refusals" not in result
+
+
 # ---------------------------------------------------------------------------
 # Wiring tests — each fails if the named module is removed from generate.py
 # ---------------------------------------------------------------------------

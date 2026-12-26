@@ -10,6 +10,9 @@ on:
   schedule:
     - cron: "17 3 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -144,6 +147,8 @@ jobs:
             assert_gate: absent
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -151,7 +156,7 @@ jobs:
 
       # No enable-cache: renders resolve their own deps, so a cache keyed on the
       # repo's uv.lock would never hit for them.
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Install copier
         run: uv tool install copier
@@ -222,7 +227,8 @@ jobs:
           grep -q 'eval-report' "$CI" || { echo "FAIL: ci.yml missing eval-report job"; exit 1; }
           test -f "$CD" || { echo "FAIL: cd.yml did not render for agentic+docker"; exit 1; }
           grep -q -- '--gate' "$CD" || { echo "FAIL: cd.yml build-canary missing hard --gate step"; exit 1; }
-          grep -q -- '--warn-empty' "$CD" || { echo "FAIL: cd.yml gate missing --warn-empty"; exit 1; }
+          grep -q -- '--require-targets' "$CD" || { echo "FAIL: cd.yml gate missing --require-targets"; exit 1; }
+          if grep -q -- '--gate --warn-empty' "$CD"; then echo "FAIL: cd.yml gate still passes on an empty targets.yaml (--warn-empty)"; exit 1; fi
           # The gate must run BEFORE the image build/push (docker/login).
           awk '/eval gate/{g=NR} /docker\/login-action/{d=NR} END{exit !(g>0 && g<d)}' "$CD" \
             || { echo "FAIL: eval gate is not before docker/login in cd.yml"; exit 1; }
@@ -409,7 +415,7 @@ jobs:
       - name: TS MCP server — install/build
         if: matrix.tier == 'test-mcp-ts'
         run: |
-          ! ls -d out/mcp/*__unchosen* 2>/dev/null
+          if ls -d out/mcp/*__unchosen* >/dev/null 2>&1; then echo "FAIL: unchosen MCP tree survived the prune"; exit 1; fi
           cd out/mcp/render-test
           npm install
           npm run build
@@ -417,13 +423,16 @@ jobs:
       # Guards the __unchosen_* prune: the chosen language must survive at the
       # real slug and the other must be gone. A naive alias where both slugs
       # resolved to mcp_server_slug deleted BOTH trees, leaving only README.md.
-      - name: Python MCP server — assert tree + sync
+      - name: Python MCP server — assert tree, sync, test
         if: matrix.tier == 'test-mcp-py'
         run: |
           test -f out/mcp/render-test/src/server.py
           test -f out/mcp/render-test/pyproject.toml
-          ! ls -d out/mcp/*__unchosen* 2>/dev/null
+          if ls -d out/mcp/*__unchosen* >/dev/null 2>&1; then echo "FAIL: unchosen MCP tree survived the prune"; exit 1; fi
           cd out/mcp/render-test && uv sync
+          # The first scaffold test (#72 item 4): tool list, read-only hint, and a
+          # backend failure that must reach the client as an error result.
+          uv run pytest -q
 
   # ml/deep (include_deep_learning) installs torch, a large wheel: scheduled and
   # manual runs only. The step at the end fails when the torch tests were skipped,
@@ -433,12 +442,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Install copier
         run: uv tool install copier
@@ -447,7 +458,7 @@ jobs:
         run: |
           copier copy --vcs-ref HEAD --trust --defaults \
             -d "project_name_input=Render Test" \
-            -d include_ml=true -d optional_features=[dev_companion,deep_learning] \
+            -d include_ml=true -d 'optional_features=[dev_companion,deep_learning]' \
             . "$GITHUB_WORKSPACE/out"
 
       - name: Lint rendered project

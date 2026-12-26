@@ -22,6 +22,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Default-deny; build-canary and promote add packages: write on their own.
+permissions:
+  contents: read
+
 jobs:
   # ── Canary build (automatic on push to main) ──────────────────────────────
   # Pushes ONLY the sha tag. The `latest` (stable) tag is NOT moved here — a
@@ -39,40 +43,47 @@ jobs:
       VECTORDB_PATH: ":memory:"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 {%- if has_corpus_pipeline or include_interaction_evals %}
       # ── Eval gate (hard) — runs BEFORE the docker build/push ──────────────
       # A threshold miss aborts the canary (--gate exits non-zero). Free
       # heuristic layer only; judges are opt-in for repos that add
-      # ANTHROPIC_API_KEY as a real secret. --warn-empty makes a fresh scaffold
-      # with no activated targets.yaml metric loud instead of a silent no-op:
-      # the gate passes (canary iteration isn't hostage to eval setup) but CI
-      # can't green-wash it — /deploy-check's G2 holds the real pre-prod line.
-      - uses: astral-sh/setup-uv@v3
+      # ANTHROPIC_API_KEY as a real secret. --require-targets fails the gate
+      # when no targets.yaml metric is activated: a canary does not ship on a
+      # gate that measured nothing. Activate one real threshold to unblock it.
+      # Local runs are unchanged (`make eval-gate`; add --warn-empty for a warning).
+      # Conflict — resolved (CLAUDE.md order, step 2): this step used to pass
+      # with --warn-empty (warn-but-pass, no dated user decision behind it).
+      # Contract 6 ("missing configuration changes nothing") wins: an empty
+      # targets.yaml is missing configuration, and shipping a canary is a
+      # change. Issue #77 item 2.
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
       - run: uv sync --group dev
 {%- if has_corpus_pipeline %}
       # The retrieval gate reads the corpus index — build it first.
       - run: make corpus-ingest
       - name: Retrieval eval gate
-        run: PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run python -m {{ eval_root }}.pipelines.run heuristic --gate --warn-empty
+        run: PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run python -m {{ eval_root }}.pipelines.run heuristic --gate --require-targets
 {%- endif %}
 {%- if include_interaction_evals %}
       - name: Interaction eval gate
-        run: PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run python -m {{ eval_root }}.pipelines.grade run --no-judges --gate --warn-empty
+        run: PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run python -m {{ eval_root }}.pipelines.grade run --no-judges --gate --require-targets
 {%- endif %}
 {%- endif %}
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: {% raw %}${{ github.actor }}{% endraw %}
           password: {% raw %}${{ secrets.GITHUB_TOKEN }}{% endraw %}
       # metadata-action also lowercases the image name (GHCR requires it).
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: {% raw %}ghcr.io/${{ github.repository }}{% endraw %}/{{ lg_agent_dir }}
           # sha only — the immutable canary tag. `latest` moves in `promote`.
           tags: type=sha
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: infrastructure/containers/{{ lg_agent_dir }}/Dockerfile
@@ -94,7 +105,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: {% raw %}${{ github.actor }}{% endraw %}

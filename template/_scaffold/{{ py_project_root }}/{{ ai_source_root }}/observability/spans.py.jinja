@@ -169,12 +169,25 @@ def _span(name: str, attributes: dict[str, Any]) -> Generator[Any, None, None]:
         return
 
     safe = redact(attributes)
+    # Only tracing's own failures are absorbed. An exception from the caller's block is
+    # thrown in at the yield and must leave unchanged: catching it here and yielding
+    # again turned every tool or model error into "generator didn't stop after throw()".
+    yielded = False
+    body_failed = False
     try:
         with _tracer.start_as_current_span(name, attributes=safe) as span:
-            yield span
+            yielded = True
+            try:
+                yield span
+            except BaseException:
+                body_failed = True
+                raise
     except Exception as exc:
+        if body_failed:
+            raise
         log.warning("otel.span.failed", extra={"span": name, "error": str(exc)})
-        yield None
+        if not yielded:
+            yield None
 
 
 # ---------------------------------------------------------------------------

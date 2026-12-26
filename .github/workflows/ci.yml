@@ -12,6 +12,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -20,8 +23,13 @@ jobs:
       ANTHROPIC_API_KEY: "test-key-not-real"
       LANGSMITH_TRACING: "false"
     steps:
+      # Depth 2: on a pull_request the checkout is the merge commit, so HEAD^1 is the
+      # base branch tip and `git diff HEAD^1 HEAD` is exactly what the PR changes.
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           python-version: "3.12"
@@ -30,13 +38,29 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest -q
+      # Which suites a PR can skip: a runs/<track>/<name>/ suite whose folder and shared
+      # dependencies are untouched, and the capability renders when nothing they read
+      # changed. Pushes to main and manual runs skip nothing; so does an unreadable diff
+      # (select_suites.py fails toward running more).
+      - id: select
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --name-only HEAD^1 HEAD > changed.txt || rm -f changed.txt
+          fi
+          python3 tools/ci/select_suites.py changed.txt ignores.txt >> "$GITHUB_OUTPUT"
+          { echo "### Suites skipped (unchanged runs)"; sed 's/^/- /' ignores.txt; } >> "$GITHUB_STEP_SUMMARY"
+      # -n auto: one pytest worker per runner core (pytest-xdist).
+      - run: |
+          args=()
+          while IFS= read -r p; do [ -n "$p" ] && args+=(--ignore "$p"); done < ignores.txt
+          uv run pytest -q -n auto "${args[@]}"
       # Capability renders (topology, approval gate, tool boundary, memory, deep
       # research, token streaming, voice, audio): each renders with its flag on and
       # runs the render's own agent tests with this job's full env (the template
       # job syncs only the dev group). Slow (~4-5 min), so excluded from the plain run.
-      - run: >-
-          uv run pytest -m slow -q
+      - if: steps.select.outputs.render == 'true'
+        run: >-
+          uv run pytest -m slow -q -n auto
           tools/template/tests/test_agent_topology_render.py
           tools/template/tests/test_approval_gate_render.py
           tools/template/tests/test_tool_boundary_render.py
@@ -52,7 +76,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           python-version: "3.12"
@@ -71,3 +97,51 @@ jobs:
       # Shared dep versions vs versions.toml, plus stale Claude model IDs in
       # template/ and .claude/. Consumers outside this repo are skipped in CI.
       - run: bash tools/template/check-versions.sh
+
+  # Report-only (#80.3): known-vulnerability scan of the locked runtime set.
+  # continue-on-error sits on the step, not the job: a job-level one still shows a
+  # red check. Remove it once a clean run on main has been seen, and every current
+  # finding is either fixed or has a documented ignore.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: "3.12"
+      # --no-emit-project: the project itself is not on PyPI, so pip-audit cannot resolve it.
+      - run: uv export --frozen --no-dev --no-hashes --no-emit-project --format requirements-txt -o audit-requirements.txt
+      - run: uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt
+        continue-on-error: true
+
+  # Lints this repo's workflows, then the workflows of two renders (default
+  # docker/agentic with the eval gate, and a TypeScript backend), so a Jinja
+  # branch that emits invalid YAML or an unsafe expression is caught before push.
+  # actionlint is pinned by version and its installer by commit.
+  workflow-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: "3.12"
+      - run: uv tool install copier
+      - name: Install actionlint
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash -o "$RUNNER_TEMP/download-actionlint.bash"
+          bash "$RUNNER_TEMP/download-actionlint.bash" 1.7.12 "$RUNNER_TEMP"
+      - name: Lint this repo's workflows
+        run: |
+          "$RUNNER_TEMP/actionlint" -color .github/workflows/*.yml
+      - name: Render and lint the scaffold's workflows
+        run: |
+          copier copy --vcs-ref HEAD --trust --defaults -d "project_name_input=Render Test" \
+            -d primary_chat_agent=lg_agent -d deployment_target=single-host-aws \
+            -d "eval_metrics=[escalation,friction]" . "$RUNNER_TEMP/render-agentic"
+          copier copy --vcs-ref HEAD --trust --defaults -d "project_name_input=Render Test" \
+            -d primary_backend_language=typescript . "$RUNNER_TEMP/render-ts"
+          "$RUNNER_TEMP/actionlint" -color "$RUNNER_TEMP"/render-agentic/.github/workflows/*.yml "$RUNNER_TEMP"/render-ts/.github/workflows/*.yml

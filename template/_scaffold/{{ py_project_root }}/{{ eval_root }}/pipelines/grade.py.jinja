@@ -79,6 +79,28 @@ def _warn_no_targets_activated() -> None:
     )
 
 
+def _own_targets(targets: dict[str, float]) -> dict[str, float]:
+    """The activated targets this pipeline grades (targets.yaml is shared with run.py)."""
+    keys = {definition.targets_key for definition in METRICS.values()}
+    return {key: value for key, value in targets.items() if key in keys}
+
+
+def _refuse_no_targets_activated() -> None:
+    """--require-targets with no interaction metric activated: exit non-zero.
+
+    CD passes this flag so a project that never activated a metric cannot ship
+    a canary on a gate that measured nothing. A retrieval target in the shared
+    targets.yaml does not count: this gate would still measure nothing.
+    """
+    print(
+        "error: eval gate refused — no interaction-eval target is activated in "
+        "targets.yaml, so --gate would measure nothing. Activate at least one "
+        "real threshold (see DESIGN.md's Evaluation section).",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+
 def run_grading(
     input_path: Path,
     use_judges: bool,
@@ -87,7 +109,10 @@ def run_grading(
     seed: int,
     gate: bool,
     warn_empty: bool = False,
+    require_targets: bool = False,
 ) -> InteractionReport:
+    if require_targets and not _own_targets(_load_targets()):
+        _refuse_no_targets_activated()
     records = _load_interactions(input_path)
     if sample_n is not None:
         records = sample_records(records, sample_n, seed=seed)
@@ -239,6 +264,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Print a loud WARNING (but still pass) when targets.yaml has no "
         "activated metric, so a vacuous --gate can't green-wash in CI.",
     )
+    run_parser.add_argument(
+        "--require-targets",
+        action="store_true",
+        help="Exit non-zero before grading when no interaction-eval metric is "
+        "activated in targets.yaml. CD uses this; a gate that measures nothing "
+        "must not pass.",
+    )
 
     subparsers.add_parser("report", help="Render the latest graded results as HTML.")
 
@@ -252,6 +284,7 @@ def main(argv: list[str] | None = None) -> None:
             seed=args.seed,
             gate=args.gate,
             warn_empty=args.warn_empty,
+            require_targets=args.require_targets,
         )
     elif args.command == "report":
         run_report()

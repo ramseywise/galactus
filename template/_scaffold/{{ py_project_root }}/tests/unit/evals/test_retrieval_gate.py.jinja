@@ -1,0 +1,44 @@
+"""The retrieval eval gate refuses to pass when it would measure nothing (#77.2).
+
+No index, no model: the refusal happens before any backend is graded.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+
+def _fail_if_graded(backend: str):
+    raise AssertionError(f"backend {backend} graded although the gate should refuse first")
+
+
+def test_require_targets_refuses_with_no_activated_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from evals.pipelines import run as run_mod
+
+    targets = tmp_path / "targets.yaml"
+    targets.write_text("# hit_rate: 0.8\n", encoding="utf-8")
+    monkeypatch.setattr(run_mod, "TARGETS_PATH", targets)
+    monkeypatch.setattr(run_mod, "run_heuristic", _fail_if_graded)
+
+    with pytest.raises(SystemExit) as exc:
+        run_mod.run_all_heuristic(gate=True, warn_empty=True, require_targets=True)
+
+    assert exc.value.code == 1
+    assert "no retrieval target is activated" in capsys.readouterr().err
+
+
+def test_warn_empty_alone_still_passes_for_local_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from evals.pipelines import run as run_mod
+
+    monkeypatch.setattr(run_mod, "TARGETS_PATH", tmp_path / "absent.yaml")
+    monkeypatch.setattr(run_mod, "BACKENDS", [])
+
+    run_mod.run_all_heuristic(gate=True, warn_empty=True)
+
+    assert "NOT enforcing" in capsys.readouterr().err

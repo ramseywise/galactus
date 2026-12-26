@@ -34,6 +34,7 @@ they are linked in the same way.
 | `agent-runtime.md` | Agent conventions: stateless function vs long-lived process vs managed runtime |
 | `agent-reliability.md` | Agent conventions: tool errors, rate limits, refusals, timeouts |
 | `agent-safety.md` | Agent conventions: what the agent can't do and where that's enforced |
+| `ai-reliability-contract.md` | Policies every project built from this template conforms to (error classes, one deadline, tool errors, spend reservations, cancellation, eval failures, approvals), each with a conformance check. **Load when** writing or reviewing retry, spend, cancellation or eval-client code |
 | `agent-eval.md` | Agent conventions: proving a change made it better |
 | `agent-observability.md` | Agent conventions: what a trace must contain |
 | `agent-uncertainty.md` | Agent conventions: behavior when the system doesn't know |
