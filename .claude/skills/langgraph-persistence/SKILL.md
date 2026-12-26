@@ -101,13 +101,19 @@ console.log(result2.messages.length);  // 4 (previous + new)
 Configure PostgreSQL-backed checkpointing for production deployments.
 ```python
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 with PostgresSaver.from_conn_string(
     "postgresql://user:pass@localhost/db"
 ) as checkpointer:
+    # Strict: only LangGraph's safe types plus the ones listed load. The permissive
+    # default imports and calls whatever a stored checkpoint names.
+    checkpointer.serde = JsonPlusSerializer(allowed_msgpack_modules=[MyStateModel])
     checkpointer.setup()  # only needed on first use to create tables
     graph = builder.compile(checkpointer=checkpointer)
 ```
+
+Checkpoints are deserialised strictly (only listed types load) because the permissive default imports and runs any stored callable; a type left off the list loads as a plain dict, not an error. In the scaffold, register new state types in `STATE_TYPES` in the factory and see `agents/checkpoint_serde.py`. Needs `langgraph-checkpoint>=4.0.1` and `langgraph-checkpoint-postgres>=3.1.0`. The scaffold's SQLite saver (approval-gate profile) is not covered yet.
 </python>
 <typescript>
 Configure PostgreSQL-backed checkpointing for production deployments.
@@ -465,7 +471,9 @@ checkpointer = InMemorySaver()  # In-memory only!
 
 # CORRECT: Use persistent storage for production
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 with PostgresSaver.from_conn_string("postgresql://...") as checkpointer:
+    checkpointer.serde = JsonPlusSerializer(allowed_msgpack_modules=[MyStateModel])  # strict
     checkpointer.setup()  # only needed on first use to create tables
     graph = builder.compile(checkpointer=checkpointer)
 ```

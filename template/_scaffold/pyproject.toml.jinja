@@ -15,6 +15,10 @@ dependencies = [
 {%- else %}
     "langgraph>=0.2.60",
 {%- endif %}
+    # >=4.0.1 is the first langgraph-checkpoint with allowed_msgpack_modules, which the
+    # strict checkpoint deserialisation in agents/checkpoint_serde.py needs. langgraph>=1.2
+    # already requires >=4.1; the default profile's langgraph>=0.2.60 does not.
+    "langgraph-checkpoint>=4.0.1",
     "langchain-core>=0.3.28",
 {%- if primary_chat_agent in ["lg_agent", "both"] %}
     "langchain-mcp-adapters>=0.1.0",
@@ -34,7 +38,7 @@ dependencies = [
     "pgvector>=0.3.6",
 {%- endif %}
 {%- if enable_postgres_checkpointer %}
-    "langgraph-checkpoint-postgres>=2.0.0",
+    "langgraph-checkpoint-postgres>=3.1.0",
 {%- endif %}
 {%- if include_calendar_integration %}
     "google-api-python-client>=2.150.0",
