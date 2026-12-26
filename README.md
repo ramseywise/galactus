@@ -170,6 +170,7 @@ Each run is working code with its own tests and documentation.
 | Run | What it is | Docs |
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
+| `runs/ai/marketing-comms-ts` | The TypeScript reference run: the same contract-bounded copy generator on Hono and zod, with a scripted model; eval harness not built yet | [README](runs/ai/marketing-comms-ts/README.md), [design](runs/ai/marketing-comms-ts/docs/DESIGN.md) |
 | `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
 | `runs/ai/deep-research` | Offline demo of the template's deep research loop: quoted claims checked against fetched text, a code-enforced budget, scripted model, no live search | [README](runs/ai/deep-research/README.md) |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |
