@@ -7,7 +7,7 @@ SDK: these are regex and length checks, independent of `observability_provider`
 - `guards.py` — the three layers: `check_input()`, `filter_content()`,
   `check_output()`, plus `guard_turn()` showing the reference ordering.
 - `settings.py` — pydantic-settings, reads `.env`. Per-layer off-switches,
-  `max_input_chars`, `refusal_message`.
+  `max_input_chars`, `max_content_chars`, `refusal_message`.
 
 ## Which layer catches what
 
@@ -19,6 +19,20 @@ SDK: these are regex and length checks, independent of `observability_provider`
 
 `filter_content` is the indirect-injection seam: a poisoned document is not a
 user turn, so `check_input` never sees it.
+
+## Normalise, then scan: the patterns are a detector
+
+Every layer first strips invisible and control characters (zero-width, soft hyphen,
+bidi overrides, Unicode tag characters, C0/C1 controls other than tab and newline),
+then matches its patterns against an NFKC-folded copy, so `ignore\u200b previous`
+or full-width letters still match. `filter_content` also caps each tool or
+retrieved text at `max_content_chars` (`MAX_CONTENT_CHARS`, default 20000) and
+logs `content.truncated`.
+
+The scan is a detector, not the boundary. What keeps untrusted text from acting as
+instructions is the structural separation: tool and retrieved text enter the prompt
+as data, never as a system or user turn. A pattern list will always miss a phrasing;
+the separation does not depend on it.
 
 ## Where each layer is already wired
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+{%- set has_route_guard = (not is_ml_shaped) or include_rag_agent %}
 {% if has_corpus_pipeline %}
 from pathlib import Path
 
@@ -37,6 +38,10 @@ def indexed_db(tmp_path: Path) -> str:
     build_index(jsonl_path, db_path)
     return db_path
 {% else %}
+{%- if frontend_backend_topology == 'split_service' or has_route_guard %}
+import pytest
+
+{% endif -%}
 # This project has no corpus pipeline, so no shared fixtures are defined here.
 # The `corpus_dir` / `indexed_db` fixtures (a real DuckDB FTS index over an
 # example corpus) exist only in a retrieval shape. If you add retrieval later
@@ -45,9 +50,6 @@ def indexed_db(tmp_path: Path) -> str:
 # with `make corpus-ingest`.
 {% endif -%}
 {%- if frontend_backend_topology == 'split_service' %}
-{%- if not has_corpus_pipeline -%}
-import pytest
-{% endif %}
 
 @pytest.fixture(autouse=True)
 def _auth_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,4 +61,17 @@ def _auth_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     from middleware.settings import settings as auth_settings
 
     monkeypatch.setattr(auth_settings, "auth_disabled", True)
+{% endif %}
+{%- if has_route_guard %}
+
+@pytest.fixture(autouse=True)
+def _fresh_route_limits() -> None:
+    """Start every test with empty rate-limit buckets.
+
+    The route limiter (agents/route_guard.py) is per process, so without this a suite
+    that calls /chat more than ROUTE_LIMIT_SPEND_PER_MIN times starts answering 429.
+    """
+    from agents.route_guard import limiter
+
+    limiter.reset()
 {% endif -%}

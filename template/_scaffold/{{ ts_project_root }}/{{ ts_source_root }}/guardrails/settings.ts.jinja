@@ -6,6 +6,23 @@
  * Read process.env here and nowhere else in guardrails/.
  */
 
+/**
+ * A positive whole number from the environment, or the default when unset.
+ * Anything else stops the process at load (app-boundaries.md section 5.4): a cap
+ * read as NaN compares false against every length and turns the cap off.
+ */
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} must be a positive whole number, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
 export const settings = {
   // Master off-switch per layer. Guards fail OPEN when disabled and fail
   // CLOSED on internal error (see guards.ts) — the two are deliberately
@@ -17,7 +34,13 @@ export const settings = {
 
   // Longest accepted user turn. Oversized input is the cheapest injection and
   // cost-blowup vector, so it is rejected before any model call.
-  maxInputChars: Number(process.env.MAX_INPUT_CHARS ?? 8000),
+  maxInputChars: positiveInt("MAX_INPUT_CHARS", 8000),
+
+  // Longest tool result or retrieved passage passed on to the model. Larger than
+  // maxInputChars because a passage legitimately runs longer than a question;
+  // 20k characters is about 5k tokens, a whole page of a manual. Past the cap the
+  // text is cut and marked "[truncated]", not refused.
+  maxContentChars: positiveInt("MAX_CONTENT_CHARS", 20000),
 
   // Blocked verdicts return this to the caller instead of the model output —
   // never the reason, which would teach a probing caller what tripped.

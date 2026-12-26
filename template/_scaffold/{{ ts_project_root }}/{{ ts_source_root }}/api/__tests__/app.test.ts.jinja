@@ -14,9 +14,20 @@ describe("health check", () => {
 {%- if ts_agent_framework == "vercel_ai_sdk" %}
 
 describe("agent chat", () => {
+  const env = { AGENT_API_KEY: "test-key" };
+
+  it("POST /agent/chat refuses a caller without the key", async () => {
+    const res = await request(createApp(env)).post("/agent/chat").send({});
+    expect(res.status).toBe(401);
+  });
+
+  it("POST /agent/chat refuses when no key is configured", async () => {
+    const res = await request(createApp({})).post("/agent/chat").send({});
+    expect(res.status).toBe(503);
+  });
+
   it("POST /agent/chat rejects a missing messages array", async () => {
-    const app = createApp();
-    const res = await request(app).post("/agent/chat").send({});
+    const res = await request(createApp(env)).post("/agent/chat").set("x-api-key", "test-key").send({});
     expect(res.status).toBe(400);
   });
 });

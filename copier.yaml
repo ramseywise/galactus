@@ -1626,8 +1626,12 @@ _tasks:
   # voice keeps both. See agent_surface above.
   - "{{ 'true' if (not scaffold_full_project) or agent_surface == 'voice' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/voice ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_voice.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_audio.py' }}"
   - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent in ['adk_agent', 'both'] else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ adk_agent_dir ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/adk_stream' }}"
-  # streaming.py is shared by the chat agents; its tests go with the agents dir on ml shapes.
-  - "{{ 'true' if (not scaffold_full_project) or not is_ml_shaped or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/streaming' }}"
+  # streaming.py and route_guard.py are shared by the chat agents; their tests go with the
+  # agents dir on ml shapes.
+  - "{{ 'true' if (not scaffold_full_project) or not is_ml_shaped or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/streaming ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/routes' }}"
+  # The route enumeration test walks the chat apps; with none rendered it would pass on an
+  # empty list, which reads like every route is guarded.
+  - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent != 'none' or include_rag_agent else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/routes/test_route_guards.py' }}"
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.

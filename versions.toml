@@ -17,7 +17,7 @@
 # pinning it here buys churn, not safety.
 
 [meta]
-updated = "2026-10-28"
+updated = "2026-12-26"
 issue = "https://github.com/ramseywise/ai-project-template/issues/70"
 
 # ---------------------------------------------------------------------------
@@ -61,8 +61,8 @@ tailwindcss = "^4.1.14"
 [py]
 requires-python = ">=3.12"
 
-anthropic = ">=0.40"
-pydantic = ">=2.9"
+anthropic = ">=2.23.0"
+pydantic = ">=2.14.4"
 "pydantic-settings" = ">=2.6.0"
 
 # ---------------------------------------------------------------------------
