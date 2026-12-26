@@ -20,7 +20,11 @@ jobs:
       ANTHROPIC_API_KEY: "test-key-not-real"
       LANGSMITH_TRACING: "false"
     steps:
+      # Depth 2: on a pull_request the checkout is the merge commit, so HEAD^1 is the
+      # base branch tip and `git diff HEAD^1 HEAD` is exactly what the PR changes.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -30,13 +34,29 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest -q
+      # Which suites a PR can skip: a runs/<track>/<name>/ suite whose folder and shared
+      # dependencies are untouched, and the capability renders when nothing they read
+      # changed. Pushes to main and manual runs skip nothing; so does an unreadable diff
+      # (select_suites.py fails toward running more).
+      - id: select
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --name-only HEAD^1 HEAD > changed.txt || rm -f changed.txt
+          fi
+          python3 tools/ci/select_suites.py changed.txt ignores.txt >> "$GITHUB_OUTPUT"
+          { echo "### Suites skipped (unchanged runs)"; sed 's/^/- /' ignores.txt; } >> "$GITHUB_STEP_SUMMARY"
+      # -n auto: one pytest worker per runner core (pytest-xdist).
+      - run: |
+          args=()
+          while IFS= read -r p; do [ -n "$p" ] && args+=(--ignore "$p"); done < ignores.txt
+          uv run pytest -q -n auto "${args[@]}"
       # Capability renders (topology, approval gate, tool boundary, memory, deep
       # research, token streaming, voice, audio): each renders with its flag on and
       # runs the render's own agent tests with this job's full env (the template
       # job syncs only the dev group). Slow (~4-5 min), so excluded from the plain run.
-      - run: >-
-          uv run pytest -m slow -q
+      - if: steps.select.outputs.render == 'true'
+        run: >-
+          uv run pytest -m slow -q -n auto
           tools/template/tests/test_agent_topology_render.py
           tools/template/tests/test_approval_gate_render.py
           tools/template/tests/test_tool_boundary_render.py
