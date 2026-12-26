@@ -10,7 +10,7 @@ PYTHONPATH. The fault is chosen by one environment variable; with none set it is
   artifact is on disk and before the node returns, so before its checkpoint. Every draft the
   process writes carries ``MARK``, so a test can tell its output from a later process's.
 - ``FAULT_KILL_IN_CHECKPOINT=<node>``: SIGKILL inside the checkpoint write that follows that
-  node, after the INSERT and before the commit.
+  node, after the INSERT and before the commit. That node's draft carries ``MARK`` too.
 - ``FAULT_HOLD=<node>`` with ``FAULT_HOLD_DIR``: the node's model call creates ``entered`` in
   that directory and waits for ``go`` to appear, so a test can act while the run is mid-node.
 """
@@ -102,7 +102,9 @@ def kill_in_checkpoint_after(node: str) -> dict:
         return real_put(self, config, checkpoint, *args, **kwargs)
 
     SqliteSaver.put = put
-    return {}
+    # The kill can land after the node's writes are stored, and then the resume keeps this
+    # process's draft instead of rerunning the node: the draft must carry MARK to be told apart.
+    return {node: marked(default_script()[node])}
 
 
 def hold_in(node: str, where: Path) -> dict:

@@ -96,7 +96,10 @@ sequenceDiagram
 exists and has never made a call: it is tested against recorded reply shapes only. Without
 `--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set; with it set and no
 `ANTHROPIC_API_KEY`, the run ends with exit 1 before anything is sent. Spend to date is
-zero, and the metering and the ceiling are tested with a priced fake.
+zero, and the metering and the ceiling are tested with a priced fake. The live ceiling is
+1 USD (an explicit `--ceiling-usd` above it exits 2) and is checked before each paid call.
+`prototyper reconcile --run-dir D --provider-usage F` compares the ledger and trace with the
+provider's own usage export; it has never been run against a real bill.
 
 **Real.** The graph, the checkpoints, both gates, the schema checks, the deterministic
 checks on each draft, the review verdict, and the copier render. The rendered scaffold is

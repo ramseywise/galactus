@@ -51,6 +51,13 @@ class Meter:
     def spent(self) -> float:
         return self._spent
 
+    @property
+    def tripped(self) -> bool:
+        """True when no paid call may start: spend has passed the ceiling, started past it, or
+        sits exactly on it (nothing left to spend; ceiling 0 pays for nothing). Read-only;
+        `charge` still trips only on spend strictly above the ceiling."""
+        return self._tripped or not (self._spent < self.ceiling_usd)
+
     def charge(self, usage: Usage) -> float:
         """Record a call's cost. Raises once spend exceeds the ceiling, and on every
         charge after that."""

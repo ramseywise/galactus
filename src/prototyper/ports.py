@@ -129,6 +129,9 @@ class GuardedPort:
             raise LiveCallBlocked(
                 f"{self.inner.name} is a paid port; PROTOTYPER_LIVE=1 and no --dry-run required"
             )
+        if self.inner.is_paid and self.meter.tripped:
+            # Checked before the call: a meter already past its ceiling pays for nothing.
+            raise SpendCeilingExceeded(self.meter.spent)
         try:
             result = self.inner.complete(node=node, system=system, user=user, schema=schema)
         except ModelReplyUnusable as unusable:
@@ -220,6 +223,15 @@ class AnthropicPort:
             raise LiveCallFailed(text) from None
         except anthropic.APIConnectionError as err:  # includes APITimeoutError
             raise TransientModelError(f"{node}: {type(err).__name__}") from None
+        except anthropic.APIError as err:
+            # Neither status nor connection: a response existed (for example it failed the
+            # SDK's own validation), so it may have been billed. Not retried: a retry pays again.
+            raise LiveCallFailed(
+                _scrub(
+                    f"{node}: {type(err).__name__}: the call may have been billed and not recorded",
+                    key,
+                )
+            ) from None
         finally:
             client.close()
         return self._result(node, message)
@@ -228,11 +240,21 @@ class AnthropicPort:
         got = message.usage
         usage = Usage(
             model=self.model,
-            input_tokens=got.input_tokens or 0,
-            output_tokens=got.output_tokens or 0,
+            input_tokens=getattr(got, "input_tokens", None) or 0,
+            output_tokens=getattr(got, "output_tokens", None) or 0,
             cache_creation_tokens=getattr(got, "cache_creation_input_tokens", None) or 0,
             cache_read_tokens=getattr(got, "cache_read_input_tokens", None) or 0,
         )
+        if (
+            getattr(got, "input_tokens", None) is None
+            or getattr(got, "output_tokens", None) is None
+        ):
+            # Billed but unreadable: charge what is readable and say the rest is unrecorded.
+            raise ModelReplyUnusable(
+                f"{node}: reply usage is incomplete; the call may have been billed and not recorded",
+                usage=usage,
+                reason="usage_malformed",
+            )
         # The stop reason is read before the content: a refused or cut-off reply can still
         # carry text, and half an object must never be mistaken for an empty one.
         stop = message.stop_reason
