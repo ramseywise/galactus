@@ -38,12 +38,15 @@ review again. Resolve it and stop:
 
 ```
 Review: passed
+Review-ref: self
 Completed: YYYY-MM-DD
 Status: COMPLETE
 From: EXECUTED
 ```
 
-Write all four lines in **one** Edit. The hook validates `COMPLETE` by value, not presence —
+Write all five lines in **one** Edit (`Review-ref:` is `self`, the path of the review you
+ran, or a run id; the transition hook rejects `COMPLETE` without one, and rejects it while
+a step the plan lists is neither `✓ DONE` nor `SKIPPED: <reason>`). The hook validates `COMPLETE` by value, not presence —
 it rejects `COMPLETE` unless `Review:` reads `passed` and a `Completed:` date is present — so
 an edit that lands `Status: COMPLETE` before flipping `Review:` is blocked rather than
 leaving a doc that reads "done" over a review that never resolved.

@@ -14,6 +14,7 @@ from tools.benchmark import build, harness, reasons
 from tools.benchmark.record import ARMS, validate_record
 from tools.benchmark.tests.build_helpers import (
     CAP,
+    CLEAN_SOURCE,
     OTHER_MODEL,
     Tty,
     accepted_scorer,
@@ -607,7 +608,7 @@ def test_start_refuses_on_an_unreadable_harness_source(env, monkeypatch):
         "checkout_source",
         lambda *a, **k: {"commit": "unknown", "dirty": True, "dirty_paths": ["<git unreadable>"]},
     )
-    code, out = env.start(build_id="b1")
+    code, _out = env.start(build_id="b1")
     assert code != 0 and not env.has_marker()
 
 

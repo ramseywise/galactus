@@ -49,6 +49,37 @@ GALACTUS_BENCH_HIDDEN=<dir> uv run pytest tools/benchmark/tests -q -rs --require
 Without the variable the hidden checks are skipped with `HIDDEN_TESTS_NOT_READABLE`, which is
 never a pass. `--require-hidden` turns that skip into a failure.
 
+## Before a paid build
+
+Run the empty-build control: it scores a near-empty directory against each task's real suite and
+expects every test to fail with a clean canary. It makes no record and calls no model.
+
+```bash
+GALACTUS_BENCH_HIDDEN=<dir> uv run python -m tools.benchmark.harness control --all
+```
+
+One line per task (`<task>: ok n=<n>` or `<task>: FAILED <reason>`); exit 1 on any failure.
+A suite that cannot collect on an empty build (a top-level `import` of the build) reports
+`COLLECTION_ERROR`, which is `FAILED`, not ok. The control shows the suite is not vacuous, not
+that it is passable: that is the reference dry run below. "Refuse arms when the controls are
+older than the suite" is not enforced.
+
+A build is also refused at `build start` when the harness source (`tools/benchmark/*.py`,
+`tools/benchmark/tasks/`, the guard hook, `uv.lock`, `pyproject.toml`) is modified.
+
+## Reference dry run
+
+Once per task, by the owner, with `GALACTUS_BENCH_HIDDEN` set: run the control above and, if a
+known-good solution exists, score it once through `score_build`. That scoring runs inside a
+build session with `CLAUDE_TELEMETRY_DIR` set: `score_build` refuses with `GUARD_NOT_ARMED`
+without in-window guard telemetry, and a refusal is recorded as "not run", never as a result.
+
+| Task | Date | Control | Known-good solution scored |
+|---|---|---|---|
+| `document_assistant` | not run | not run | not run |
+| `pure_code_agent` | not run | not run | not run |
+| `ml_planted_leak` | not run | not run | not run |
+
 ## Limits
 
 - Three tasks, one run per cell: a direction, not a rate.

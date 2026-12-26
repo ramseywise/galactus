@@ -317,7 +317,8 @@ Write `Status:` with a single Edit to the existing line. It must remain exactly 
 canonical token — `plan_status_validate.sh` rejects suffixes, so
 `READY (pending review)` blocks the write.
 
-Write `From:` alongside it, naming the state you are advancing *from* — `From: PLANNED`
+Write `From:` alongside it, in the same Edit as `Status:` (the hook rejects a status move
+with no `From:` in the same write), naming the state you are advancing *from* — `From: PLANNED`
 for `PLANNED → REFINED`, `From: REFINED` for `REFINED → READY`. The hook validates the
 pair against the legal-edge table and rejects a skipped state.
 

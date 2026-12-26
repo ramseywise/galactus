@@ -24,6 +24,57 @@ all_changed=$( { git diff --name-only HEAD 2>/dev/null; git ls-files -o --exclud
 changed_py=$(printf '%s\n' "$all_changed" | grep '\.py$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
 changed_ts=$(printf '%s\n' "$all_changed" | grep -E '\.(ts|tsx)$' | grep -Ev "$VENDOR_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
 
+# Scope warning (#93 item 7): warn, never block, when a changed file is named by no
+# IN_PROGRESS plan's `**Files**` lines. Placed BEFORE the early exit below so a docs-only
+# diff is checked too. The whole block is a subshell that starts with `set +euo pipefail`,
+# initialises every variable it reads and guards every grep: this file runs under
+# `set -euo pipefail`, so an unguarded no-match grep would abort the hook with exit 1
+# before lint and tests ever ran (FA-001). It cannot change the parent's variables or
+# exit status; its only output is one `systemMessage` JSON object on stdout.
+# Plans are picked by `Status: IN_PROGRESS` in the working tree, whether or not they are
+# in the diff (a diff-keyed pick goes silent once the mark is committed). A plan with no
+# `**Files**` line is not in scope and not silent: it is named as `scope unchecked`.
+(
+  set +euo pipefail
+  plans=""; covered=""; unchecked=""; outside=""; count=0; msg=""; pl=""; f=""; tok=""; hit=0
+  plans=$(grep -lE '^Status:[[:space:]]*IN_PROGRESS' .claude/docs/plans/*.md 2>/dev/null || true)
+  [ -n "$plans" ] || exit 0
+  while IFS= read -r pl; do
+    [ -n "$pl" ] || continue
+    flines=$(grep -E '\*\*Files\*\*' "$pl" 2>/dev/null || true)
+    if [ -z "$flines" ]; then
+      unchecked="${unchecked:+$unchecked, }$(basename "$pl" .md)"
+      continue
+    fi
+    toks=$(printf '%s\n' "$flines" | grep -o '`[^`]*`' 2>/dev/null | tr -d '`' || true)
+    covered="${covered}${toks}"$'\n'
+  done <<<"$plans"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in .claude/docs/plans/*|.claude/docs/CHANGELOG.md) continue ;; esac
+    hit=0
+    while IFS= read -r tok; do
+      [ -n "$tok" ] || continue
+      case "$tok" in
+        */) case "$f" in "$tok"*) hit=1; break ;; esac ;;
+        *) if [ "$f" = "$tok" ]; then hit=1; break; fi ;;
+      esac
+    done <<<"$covered"
+    if [ "$hit" -eq 0 ]; then
+      count=$((count + 1))
+      if [ "$count" -le 25 ]; then outside="${outside:+$outside, }$f"; fi
+    fi
+  done <<<"$all_changed"
+  if [ "$count" -gt 25 ]; then outside="$outside, +$((count - 25)) more"; fi
+  if [ "$count" -gt 0 ]; then
+    msg="scope: $count changed files are not in any **Files** line of the IN_PROGRESS plans: $outside"
+  fi
+  if [ -n "$unchecked" ]; then
+    msg="${msg:+$msg"$'\n'"}scope unchecked: $unchecked"
+  fi
+  if [ -n "$msg" ]; then jq -n --arg m "$msg" '{systemMessage:$m}' 2>/dev/null || true; fi
+) || true
+
 # No code changes → nothing to check
 if [ -z "$changed_py" ] && [ -z "$changed_ts" ]; then
   exit 0

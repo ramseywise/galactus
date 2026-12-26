@@ -21,8 +21,8 @@ from tools.benchmark.record import (
     SCHEMA,
     SCHEMA_KINDED,
     SCHEMA_PRICED,
-    SCHEMA_SOURCED,
     SCHEMA_SCORED,
+    SCHEMA_SOURCED,
     SCORE_TRUST_HONEST,
     SCORE_TRUST_NONE,
     checkout_source,
@@ -565,7 +565,7 @@ def test_schema_old_value_new_key_refused() -> None:
 def test_writer_emits_the_new_schema_value(world) -> None:
     record = scored_record(world, seeded_defects=seeded())
     assert record["schema"] == SCHEMA_SOURCED != SCHEMA_PRICED != SCHEMA_SCORED != SCHEMA
-    assert record["schema"] != SCHEMA_KINDED and "kind" not in record
+    assert record["schema"] != SCHEMA_KINDED and record["kind"] == "build"
     validate_record(record)
     assert record["acceptance"]["canary"] == "clean"
 
@@ -1302,6 +1302,7 @@ def test_sentinel_dirty_paths_validate() -> None:
     for sentinel in ("<git unreadable>", "HEAD"):
         record = v5_fixture()
         record["harness_source"] = {"commit": "unknown", "dirty": True, "dirty_paths": [sentinel]}
+        record.update(accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
         validate_record(record)
 
 
@@ -1364,6 +1365,7 @@ def test_checkout_source_without_git_is_unknown_and_dirty(tmp_path) -> None:
     assert got == {"commit": "unknown", "dirty": True, "dirty_paths": ["<git unreadable>"]}
     record = v5_fixture()
     record["harness_source"] = got
+    record.update(accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
     validate_record(record)
 
 

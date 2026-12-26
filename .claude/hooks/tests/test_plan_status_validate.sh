@@ -377,6 +377,24 @@ PY
   [ "$edge_res" = "ok" ] && pass "pipeline.md legal-edge list equals LEGAL_EDGES (both directions)" || fail "pipeline.md legal edges: $edge_res"
 fi
 
+# A MultiEdit payload reaches this hook too (#93 CL-2): it reads the file on disk, and
+# MultiEdit carries .tool_input.file_path like Write and Edit, so the verdict is the same.
+run_multi_payload() {
+  local p="$1" err="$TMP/stderr.$$"
+  printf '{"tool_name":"MultiEdit","tool_input":{"file_path":"%s","edits":[{"old_string":"a","new_string":"b"}]}}' "$p" > "$TMP/payload.json"
+  set +e
+  bash "$HOOK" < "$TMP/payload.json" 2>"$err"
+  LAST_RC=$?
+  set -e
+  LAST_MSG=$(cat "$err")
+}
+write_doc "m-illegal.md" "Status: COMPLETE\nFrom: PLANNED\nReview: passed\nCompleted: 2026-08-14\n"
+run_multi_payload "$PLANS/m-illegal.md"
+assert_blocked "MultiEdit payload on a doc left with an illegal edge (PLANNED -> COMPLETE)"
+write_doc "m-legal.md" "Status: COMPLETE\nFrom: EXECUTED\nReview: passed\nCompleted: 2026-08-14\n"
+run_multi_payload "$PLANS/m-legal.md"
+assert_exit0 "MultiEdit payload on a doc left with a legal edge"
+
 echo
 echo "=== Epistemic: gates by value, never by presence ==="
 # Coherence, not presence: requiring the field on READY would rebuild the

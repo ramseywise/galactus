@@ -336,6 +336,126 @@ run
 eq "$RC" 0 "exit"; has "$CALLS" "venv-ruff check" "venv ruff lints"; hasnt "$CALLS" "uvx" "uvx not used"
 end_case
 
+# ---- scope warning (#93 item 7): warn when a change is in no IN_PROGRESS plan's Files ----
+# plan_doc <name> <status> [<Files-line>]: write a plan doc in the throwaway repo.
+plan_doc() {
+  mkdir -p "$REPO/.claude/docs/plans"
+  { printf 'Status: %s\n\n## Steps\n' "$2"; [ -n "${3:-}" ] && printf '#### Step 1: x\n**Files**: %s\n' "$3"; } > "$REPO/.claude/docs/plans/$1.md"
+}
+commit_all() { git -C "$REPO" add -A; git -C "$REPO" -c user.email=t@example.invalid -c user.name=t commit -q -m more; }
+OUTV() { cat "$T/out"; }
+
+begin "scope: an in-scope edit gives no message"
+new_repo src/a.py tests/test_a.py
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+commit_all
+touch_file src/a.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; eq "$(OUTV)" "" "stdout"
+end_case
+
+begin "scope: one out-of-scope file is named, exit code unchanged"
+new_repo src/a.py src/b.py tests/test_a.py
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+commit_all
+touch_file src/a.py; touch_file src/b.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$(OUTV)" "systemMessage" "message"; has "$(OUTV)" "src/b.py" "names the file"; hasnt "$(OUTV)" "src/a.py" "in-scope file not named"
+jq -e . "$T/out" >/dev/null 2>&1 || CASE_ERR="$CASE_ERR [stdout is not valid JSON]"
+end_case
+
+begin "scope: no IN_PROGRESS plan in the tree is silent"
+new_repo src/a.py tests/test_a.py
+plan_doc p1 READY '`src/other.py`'
+commit_all
+touch_file src/a.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; eq "$(OUTV)" "" "stdout"
+end_case
+
+begin "scope: an IN_PROGRESS plan already committed (not in the diff) still warns"
+new_repo src/a.py src/b.py tests/test_a.py
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+commit_all
+touch_file src/b.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$(OUTV)" "src/b.py" "names the file"
+end_case
+
+begin "scope: two IN_PROGRESS plans give the union of their Files"
+new_repo src/a.py src/b.py src/c.py tests/test_a.py
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+plan_doc p2 IN_PROGRESS '`src/b.py`'
+commit_all
+touch_file src/a.py; touch_file src/b.py; touch_file src/c.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$(OUTV)" "src/c.py" "names the uncovered file"; hasnt "$(OUTV)" "src/a.py" "a covered"; hasnt "$(OUTV)" "src/b.py" "b covered"
+end_case
+
+begin "scope: a trailing-slash Files entry is a prefix"
+new_repo src/a.py src/sub/b.py tests/test_a.py
+plan_doc p1 IN_PROGRESS '`src/sub/`'
+commit_all
+touch_file src/sub/b.py; touch_file src/a.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$(OUTV)" "src/a.py" "outside the prefix is named"; hasnt "$(OUTV)" "src/sub/b.py" "inside the prefix is covered"
+end_case
+
+begin "scope: a docs-only diff with an out-of-scope file still warns"
+new_repo src/a.py README.md
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+commit_all
+printf 'changed\n' > "$REPO/README.md"
+run
+eq "$RC" 0 "exit"; has "$(OUTV)" "README.md" "names the docs file"; eq "$CALLS" "" "no runner calls (no code changed)"
+end_case
+
+begin "scope: a plan with no Files lines is named as unchecked, no error"
+new_repo src/a.py tests/test_a.py
+plan_doc nofiles IN_PROGRESS
+commit_all
+touch_file src/a.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$(OUTV)" "scope unchecked: nofiles" "unchecked line"
+end_case
+
+begin "scope: a file named a\"b\\c.py yields valid JSON"
+new_repo src/a.py
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+commit_all
+printf 'x = 1\n' > "$REPO"'/a"b\c.py'
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; jq -e .systemMessage "$T/out" >/dev/null 2>&1 || CASE_ERR="$CASE_ERR [stdout is not valid JSON with a systemMessage]"
+end_case
+
+begin "scope (FA-001): an IN_PROGRESS plan with no Files lines plus a ruff error still exits 2 with the feedback"
+new_repo src/a.py tests/test_a.py
+plan_doc nofiles IN_PROGRESS
+commit_all
+touch_file src/a.py
+UVX_RC=1; UVX_OUT="E999 bad"
+run
+eq "$RC" 2 "exit"; has "$ERR" "LINT ERRORS" "lint feedback survives the scope block"; has "$(OUTV)" "scope unchecked" "scope message also printed"
+end_case
+
+begin "scope (FA-001): an out-of-scope file plus a clean run does not change the exit code (set -u path)"
+new_repo src/a.py src/b.py tests/test_a.py
+plan_doc p1 IN_PROGRESS '`src/a.py`'
+commit_all
+touch_file src/b.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "unbound" "no unset-variable error"
+end_case
+
 echo
 echo "passed: $PASSES  failed: $FAILS"
 [ "$FAILS" -eq 0 ]
