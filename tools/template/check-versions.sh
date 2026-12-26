@@ -102,9 +102,15 @@ for consumer in spec.get("consumers", []):
             skipped.append(f"{name} — could not parse ({exc})")
             continue
         # PEP 621 dependency strings ("anthropic>=0.40") split into name + spec.
+        # The `learning` dependency group is read too: it pins the frameworks the
+        # tests/learning suite runs against, so a bump there must show up as drift.
+        # Other groups are not read (`dev` carries its own ranges, e.g. langgraph>=1.3.5).
+        # Extras ("google-adk[mcp]==2.17.1") are dropped from the name.
         deps = {}
-        for entry in data.get("project", {}).get("dependencies", []):
-            m = re.match(r"^([A-Za-z0-9._-]+)\s*(.*)$", entry.strip())
+        entries = list(data.get("project", {}).get("dependencies", []))
+        entries += data.get("dependency-groups", {}).get("learning", [])
+        for entry in entries:
+            m = re.match(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?\s*(.*)$", entry.strip())
             if m and m.group(2):
                 deps[m.group(1)] = m.group(2).strip()
         compare(name, deps)

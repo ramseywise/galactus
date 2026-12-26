@@ -47,9 +47,9 @@ class LLMJudge:
 
     def grade(self, interaction: EvalInteraction) -> GraderResult | None:
         try:
-            import anthropic
+            from integrations.model.gateway import get_client
 
-            client = anthropic.Anthropic()
+            client = get_client()
             response = client.messages.create(
                 model=self.model,
                 max_tokens=4096,  # Opus 5.5 always thinks; thinking shares this budget

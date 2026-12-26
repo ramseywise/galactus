@@ -10,6 +10,8 @@
 # `tools/template/check-versions.sh` reads the consumer manifests and reports drift; it
 # never writes to them. Bumping a version here is a deliberate act — run the
 # check, then update each consumer on its own branch with its own test run.
+# After bumping `google-adk` or `langgraph`, run `make test-learning`: it reruns the
+# tests that pin the framework behaviour the scaffold relies on.
 #
 # A version belongs here only if more than one repo depends on it AND a mismatch
 # would actually break something (an API change, a type change, a runtime
@@ -64,6 +66,9 @@ requires-python = ">=3.12"
 anthropic = ">=2.23.0"
 pydantic = ">=2.14.4"
 "pydantic-settings" = ">=2.6.0"
+# Pinned exactly in galactus's `learning` dependency group, which tests/learning runs against.
+google-adk = "==2.17.1"
+langgraph = "==1.3.5"
 
 # ---------------------------------------------------------------------------
 # Claude models

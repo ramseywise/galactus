@@ -1,7 +1,7 @@
 # Personal targets (ship, pull, md-lint, ...) — optional, absent in CI.
 -include ~/.claude/Makefile.common
 
-.PHONY: help lint lint-render render-baseline render-diff test test-hooks librarian-check new_project new_project_dev run_copier check_tools preview_defaults project
+.PHONY: help lint lint-render render-baseline render-diff test test-learning test-hooks librarian-check new_project new_project_dev run_copier check_tools preview_defaults project
 
 input_dir := .
 
@@ -94,6 +94,9 @@ test:  ## Validate paths + catalog check
 	@uv run python tools/template/validate_paths.py
 	@uv run python tools/template/validate_paths.py --catalog-check
 	@uv run pytest tools/benchmark/tests -q
+
+test-learning:  ## Pin google-adk / langgraph behaviour at the versions in versions.toml (real framework, no model, no network)
+	@uv run --group learning pytest tests/learning -m learning -q
 
 test-hooks:  ## Run the shell tests for .claude/hooks
 	@failed=""; for t in .claude/hooks/tests/test_*.sh; do \

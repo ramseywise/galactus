@@ -44,6 +44,10 @@ dev = [
 kg = [
     "neo4j>=5",
 ]
+learning = [
+    "google-adk[mcp]==2.17.1",
+    "langgraph==1.3.5",
+]
 # `runs/ml/customer segmentation/` and the template's `tests/unit/ml` import these directly. They
 # already resolved transitively, which meant the POC's imports worked by accident;
 # declaring them makes the dependency real. Contrast `runs/ml/fraud/`, which keeps a
@@ -181,8 +185,9 @@ asyncio_mode = "auto"
 markers = [
     "integration: needs a local Postgres (ORDER_VOICE_TEST_DATABASE_URL); skipped when it is unset",
     "slow: renders a real copier scaffold (about 5 s each) or syncs and collects it (up to a minute); run with -m slow",
+    "learning: calls the real google-adk / langgraph at the versions pinned in the `learning` group; run with `make test-learning`",
 ]
-addopts = "-m 'not slow'"
+addopts = "-m 'not slow and not learning'"
 # `package = false` means nothing installs `galactus` into the venv, so the import root
 # has to be declared here. `runs/ai/marketing-comms/` is on the path too: `evals/` is a
 # script directory imported as `evals.run` by the case study's `tests/test_evals.py`.

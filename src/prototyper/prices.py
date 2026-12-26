@@ -11,8 +11,11 @@ The page lists two cache-write rates, 5-minute and 1-hour; this table holds one,
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_CEILING, Decimal
+from pathlib import Path
 
 SOURCE_URL = "https://platform.claude.com/docs/en/about-claude/pricing"
 SOURCE_DATE = "2026-12-17"
@@ -27,33 +30,45 @@ class ModelPrice:
     cache_write_per_mtok: float | None = None
 
 
-PRICES: dict[str, ModelPrice] = {
-    # Base rate for prompts up to 100K tokens; longer prompts cost 5x and are not modeled.
-    "claude-haiku-5-5": ModelPrice(
-        input_per_mtok=0.10,
-        output_per_mtok=0.50,
-        cache_read_per_mtok=0.01,
-        cache_write_per_mtok=0.20,
-    ),
-    "claude-sonnet-5-5": ModelPrice(
-        input_per_mtok=2.00,
-        output_per_mtok=10.00,
-        cache_read_per_mtok=0.10,
-        cache_write_per_mtok=4.00,
-    ),
-    "claude-opus-5-5": ModelPrice(
-        input_per_mtok=4.00,
-        output_per_mtok=20.00,
-        cache_read_per_mtok=0.20,
-        cache_write_per_mtok=8.00,
-    ),
-    "claude-fable-5-2": ModelPrice(
-        input_per_mtok=8.00,
-        output_per_mtok=40.00,
-        cache_read_per_mtok=0.20,
-        cache_write_per_mtok=16.00,
-    ),
-}
+PRICES_PATH = Path(__file__).with_name("prices.json")
+# A table nobody has compared to the vendor page for this long is treated as stale.
+MAX_AGE_DAYS = 45
+
+
+def load_table(path: Path = PRICES_PATH) -> tuple[dict[str, ModelPrice], date | None]:
+    """Read the one price table: (prices by model, the date a person last checked it).
+
+    The kit's table (template/llm/llm_kit.py) is generated from the same file. Base rate
+    for prompts up to 100K tokens; longer prompts cost more and are not modeled.
+    """
+    raw = json.loads(path.read_text())
+    prices = {
+        name: ModelPrice(
+            input_per_mtok=row["input"],
+            output_per_mtok=row["output"],
+            cache_read_per_mtok=row["cache_read"],
+            cache_write_per_mtok=row["cache_write"],
+        )
+        for name, row in raw["models"].items()
+    }
+    checked = raw["checked"]
+    return prices, (date.fromisoformat(checked) if checked else None)
+
+
+def staleness(checked: date | None, today: date, max_age_days: int = MAX_AGE_DAYS) -> str | None:
+    """None when ``checked`` is within the limit, else why the table cannot be trusted."""
+    if checked is None:
+        return "rates not checked against the vendor page: prices.json `checked` is null"
+    age = (today - checked).days
+    if age > max_age_days:
+        return (
+            f"rates last checked {checked} ({age} days ago, limit {max_age_days}); "
+            f"re-check against {SOURCE_URL} and update `checked` in prices.json"
+        )
+    return None
+
+
+PRICES, CHECKED = load_table()
 
 
 class UnpricedModel(KeyError):

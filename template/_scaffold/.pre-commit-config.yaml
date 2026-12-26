@@ -41,3 +41,9 @@ repos:
         language: fail
         entry: ".env file must not be committed — use .env.example for templates"
         files: ^\.env$
+      - id: check-model-clients
+        name: model clients come from a factory with a timeout and retry budget
+        language: system
+        entry: python3 scripts/check_model_clients.py
+        pass_filenames: false
+        files: \.py$

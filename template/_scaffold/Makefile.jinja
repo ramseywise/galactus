@@ -21,7 +21,7 @@
         promptfoo-eval \
 {%- endif %}
         {% if has_corpus_pipeline %}nbks-corpus {% endif %}test{% if has_python %} test-smoke test-integration{% endif %} \
-        lint lint-check check-imports typecheck \
+        lint lint-check check-imports check-model-clients typecheck \
 {%- if primary_backend_language in ["typescript", "both"] %}
         ts-install ts-lint ts-typecheck ts-test ts-build ts-dev \
 {%- endif %}
@@ -248,6 +248,11 @@ lint-check:
 check-imports:
 	uv run python scripts/check_imports.py
 
+# Fails on a model client built outside a model/gateway.py factory, or without a
+# timeout and max_retries (galactus#80; contract 6: eval clients share production's budget).
+check-model-clients:
+	uv run python scripts/check_model_clients.py
+
 typecheck:
 	@python3 scripts/quiet.py typecheck uv run pyright
 {% else -%}
@@ -259,6 +264,9 @@ lint-check:
 
 check-imports:
 	@echo "Python check-imports skipped (primary_backend_language={{ primary_backend_language }})"
+
+check-model-clients:
+	@echo "Python check-model-clients skipped (primary_backend_language={{ primary_backend_language }})"
 
 typecheck:
 	@echo "Python typecheck skipped (primary_backend_language={{ primary_backend_language }})"

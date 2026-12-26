@@ -27,5 +27,8 @@ def test_cost_of_a_fixed_usage(model: str) -> None:
     assert cost_micro_usd(model, USAGE) == EXPECTED_MICRO_USD[model]
 
 
-def test_every_listed_model_has_an_expected_figure() -> None:
-    assert set(PRICES) == set(EXPECTED_MICRO_USD)
+def test_every_cache_priced_model_has_an_expected_figure() -> None:
+    # Models with no cache rate (kit-only names) are refused for cache tokens; they have
+    # no hand-computed figure for the cache-inclusive USAGE above.
+    with_cache = {m for m, p in PRICES.items() if p.cache_read_per_mtok is not None}
+    assert with_cache == set(EXPECTED_MICRO_USD)

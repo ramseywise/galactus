@@ -76,9 +76,9 @@ def grade_with_ragas(
         from ragas.metrics import answer_relevancy, context_precision, faithfulness
 
         if llm is None:
-            from langchain_anthropic import ChatAnthropic
+            from integrations.model.gateway import get_chat_client
 
-            llm = ChatAnthropic(model=judge_model())
+            llm = get_chat_client(judge_model())
         if embeddings is None:
             embeddings = _local_embeddings()
     except Exception as exc:
