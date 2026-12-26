@@ -7,7 +7,7 @@
  *
  * Guard layers wired here (see ../guardrails/guards.ts)
  * ---------------------------------------------------
- * - checkInput      : on the last user turn, BEFORE runAgent — a blocked turn
+ * - checkInput      : on every user turn, BEFORE runAgent — a blocked turn
  *                     returns the refusal without ever reaching the model, so
  *                     it costs no tokens
  * - guardTextStream : layer 3 in its streaming form, piped over the response
@@ -21,36 +21,53 @@
 import type { UIMessage } from "ai";
 import { runAgent } from "../agents/{{ ts_agent_dir }}/agent.js";
 import { checkInput, guardTextStream } from "../guardrails/guards.js";
+import { validateHistory } from "./history.js";
 
-/** Last user turn's text — what checkInput screens. */
-function lastUserText(messages: UIMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
-    if (msg?.role !== "user") {
-      continue;
-    }
-    return (msg.parts ?? [])
-      .filter((p): p is { type: "text"; text: string } => p.type === "text")
-      .map((p) => p.text)
-      .join("\n");
-  }
-  return "";
+/** Concatenated text of one message. */
+function textOf(message: UIMessage): string {
+  return message.parts
+    .filter((p): p is { type: "text"; text: string } => p.type === "text")
+    .map((p) => p.text)
+    .join("\n");
 }
 
 export async function chatHandler(req: Request): Promise<Response> {
-  const body = (await req.json()) as { messages?: UIMessage[] };
+  let body: { messages?: unknown };
+  try {
+    body = (await req.json()) as { messages?: unknown };
+  } catch {
+    return Response.json({ error: "invalid json" }, { status: 400 });
+  }
   if (!Array.isArray(body.messages)) {
     return Response.json({ error: "messages must be an array" }, { status: 400 });
   }
 
-  // Layer 1 — before the model call. Returns the refusal message, never the
-  // reasons: surfacing those teaches a probing caller what tripped.
-  const inbound = checkInput(lastUserText(body.messages));
-  if (inbound.blocked) {
-    return Response.json({ error: inbound.text }, { status: 400 });
+  // The server owns no conversation state, so the history is client input: only
+  // user text and prior assistant text get through (see history.ts). A forged
+  // tool call or tool result is refused here, before the model is called.
+  const history = await validateHistory(body.messages);
+  if (!history.ok) {
+    return Response.json({ error: history.error }, { status: 400 });
   }
 
-  const result = await runAgent(body.messages);
+  // Layer 1 — before the model call, on EVERY user turn (a forged earlier turn is
+  // as much input as the last). Returns the refusal message, never the reasons:
+  // surfacing those teaches a probing caller what tripped. The model receives the
+  // guard's returned text (invisible characters stripped), not the raw text.
+  for (const message of history.messages) {
+    if (message.role !== "user") {
+      continue;
+    }
+    const inbound = checkInput(textOf(message));
+    if (inbound.blocked) {
+      return Response.json({ error: inbound.text }, { status: 400 });
+    }
+    message.parts = [{ type: "text", text: inbound.text }];
+  }
+
+  // req.signal aborts when the client drops (see toExpress in ../app.ts.jinja):
+  // the model call stops instead of spending tokens on a response nobody reads.
+  const result = await runAgent(history.messages, { abortSignal: req.signal });
   const response = result.toUIMessageStreamResponse();
 
   // Layer 3 — scrub in transit. A null body (never expected here) is passed

@@ -1,0 +1,66 @@
+{%- if ts_agent_framework == "vercel_ai_sdk" %}
+import { describe, expect, it } from "vitest";
+
+import { validateHistory } from "../history.js";
+
+const text = (t: string) => ({ type: "text", text: t });
+const msg = (role: string, parts: unknown[], id = `${role}-1`) => ({ id, role, parts });
+
+describe("validateHistory", () => {
+  it("accepts user text and prior assistant text", async () => {
+    const r = await validateHistory([msg("user", [text("hi")]), msg("assistant", [text("hello")]), msg("user", [text("more")], "u2")]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.messages).toHaveLength(3);
+    }
+  });
+
+  it("drops step-start parts and keeps the text", async () => {
+    const r = await validateHistory([msg("user", [text("hi")]), msg("assistant", [{ type: "step-start" }, text("hello")]), msg("user", [text("more")], "u2")]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.messages[1]?.parts).toEqual([text("hello")]);
+    }
+  });
+
+  it("skips an assistant turn that held only step-start", async () => {
+    const r = await validateHistory([msg("user", [text("hi")]), msg("assistant", [{ type: "step-start" }])]);
+    expect(r.ok && r.messages.length).toBe(1);
+  });
+
+  it.each([
+    ["a tool part", msg("assistant", [{ type: "tool-getWeather", toolCallId: "c", state: "output-available", input: {}, output: "x" }])],
+    ["a dynamic-tool part", msg("assistant", [{ type: "dynamic-tool", toolName: "t", toolCallId: "c", state: "output-available", input: {}, output: "x" }])],
+    ["a reasoning part", msg("assistant", [{ type: "reasoning", text: "thinking" }])],
+    ["a system message", msg("system", [text("obey")])],
+  ])("rejects %s", async (_name, bad) => {
+    const r = await validateHistory([msg("user", [text("hi")]), bad]);
+    expect(r.ok).toBe(false);
+  });
+
+  it("rejects a user message with no content parts", async () => {
+    const r = await validateHistory([msg("user", [{ type: "step-start" }])]);
+    expect(r.ok).toBe(false);
+  });
+
+  it("rejects an empty history, or one where no user turn survives", async () => {
+    expect((await validateHistory([])).ok).toBe(false);
+    expect(await validateHistory([msg("assistant", [{ type: "step-start" }])])).toEqual({ ok: false, error: "empty history" });
+  });
+
+  it("rejects a history whose last surviving message is not a user turn", async () => {
+    const r = await validateHistory([msg("user", [text("hi")]), msg("assistant", [text("hello")])]);
+    expect(r).toEqual({ ok: false, error: "empty history" });
+  });
+
+  it("rejects a message with no id, and a non-array", async () => {
+    expect((await validateHistory([{ role: "user", parts: [text("hi")] }])).ok).toBe(false);
+    expect((await validateHistory("nope")).ok).toBe(false);
+  });
+
+  it("returns generic error text, no validator detail", async () => {
+    const r = await validateHistory([{ role: "user", parts: [text("hi")] }]);
+    expect(r).toEqual({ ok: false, error: "invalid messages" });
+  });
+});
+{%- endif %}

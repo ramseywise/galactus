@@ -46,9 +46,18 @@ Call sites, so you know what to change rather than what to add:
 
 | Layer | Call site | What it guards |
 |---|---|---|
-| `checkInput` | `agent/handler.ts` | the last user turn, before `runAgent` — a blocked turn never reaches the model, so it costs no tokens |
+| `checkInput` | `agent/handler.ts` | every user turn, before `runAgent` — a blocked turn never reaches the model, so it costs no tokens; the model receives the guard's stripped text |
 | `filterContent` | `guardrails/tools.ts`, wired in `agents/*/agent.ts` | every tool result, before it re-enters the prompt |
 | `guardTextStream` | `agent/handler.ts` | the response body, scrubbed in transit |
+
+The server keeps no conversation state, so `chatHandler` treats the posted history
+as client input (`api/history.ts`): only user text and prior assistant text are
+accepted, and a tool call, tool result, system message or any other part is refused
+with 400 before the model is called. Consequence for clients: a conversation whose
+earlier turns used tools can no longer be replayed with those tool parts; only the
+text of those turns survives. A client can still forge prior assistant or user
+*text* (closing that needs server state or signing), which is why layer 2 and the
+output scrub stay on regardless of what the history says.
 
 Layer 2 is wired at the tool boundary rather than in the handler because tool
 output re-enters the prompt *inside* the agent loop, which `chatHandler` never
