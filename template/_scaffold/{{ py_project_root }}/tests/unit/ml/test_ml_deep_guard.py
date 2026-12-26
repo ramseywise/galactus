@@ -6,6 +6,7 @@ run, in a render that has no `ml/deep` and no torch.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import sys
 import types
@@ -38,6 +39,12 @@ def _require_mlp():
         pytest.skip(reason)
 
 
+def _require_deep_rendered():
+    """The torch-hidden tests need `ml/deep` on the path; a render without it skips them."""
+    if importlib.util.find_spec("ml.deep") is None:
+        pytest.skip("ml/deep not rendered (include_deep_learning is off)")
+
+
 def _forget_deep(monkeypatch):
     for name in ("ml.deep.torch_mlp", "ml.deep"):
         monkeypatch.delitem(sys.modules, name, raising=False)
@@ -56,6 +63,7 @@ def _break_deep_import(monkeypatch, exc: Exception) -> None:
 
 
 def test_toolkit_imports_and_mlp_skips_when_torch_is_hidden(monkeypatch, caplog):
+    _require_deep_rendered()
     monkeypatch.setitem(sys.modules, "torch", None)
     _forget_deep(monkeypatch)
     skipped: dict[str, str] = {}
@@ -81,6 +89,7 @@ def test_none_entry_for_ml_deep_is_a_skip(monkeypatch):
 
 
 def test_missing_torch_is_a_skip(monkeypatch):
+    _require_deep_rendered()
     monkeypatch.setitem(sys.modules, "torch", None)
     _forget_deep(monkeypatch)
     assert _optional_import("ml.deep.torch_mlp") == "torch not installed"

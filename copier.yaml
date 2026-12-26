@@ -1654,7 +1654,8 @@ _tasks:
     {{ 'true' if include_core_etl or (not scaffold_full_project) else 'rm -rf '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval' }}
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/migrations' }}
   # llm/ and the agentic lifecycle docs render straight to the destination, not
   # under _scaffold/, so they are gated in _exclude at the top of this file.
   # The per-stage ML notebooks (00–06, plus their _sample_data helper) are the ML
