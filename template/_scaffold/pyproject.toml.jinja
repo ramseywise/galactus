@@ -10,6 +10,8 @@ dependencies = [
     "langgraph>=1.2,<2",
     "langgraph-checkpoint-sqlite>=3.1,<4",
     "aiosqlite>=0.20",
+{%- elif include_long_term_memory %}
+    "langgraph>=1.2,<2",
 {%- else %}
     "langgraph>=0.2.60",
 {%- endif %}

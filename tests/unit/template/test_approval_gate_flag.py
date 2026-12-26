@@ -66,4 +66,4 @@ def test_sqlite_dependency_and_floor_only_inside_the_flag_block():
     end = text.index("{%- endif %}", start)
     block = text[start:end]
     assert text.count("langgraph-checkpoint-sqlite") == block.count("langgraph-checkpoint-sqlite") == 1
-    assert "langgraph>=1.2,<2" in block and text.count("langgraph>=1.2,<2") == 1
+    assert "langgraph>=1.2,<2" in block and text.count("langgraph>=1.2,<2") == 2

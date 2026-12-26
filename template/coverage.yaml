@@ -482,19 +482,18 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/checkpointer.py.jinja', symbol: aget_checkpointer, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/main.py.jinja', symbol: chat_resume, where: template}
 - note: ai-engineering/02-context-engineering/06-memory
-  status: lacking
-  slice: A5
-  note_text: "No long-term memory store, write policy or recall policy; only per-thread checkpoint state and the in-window history compaction recorded under compression."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "BaseStore|InMemoryStore|PostgresStore|class\\s+\\w*Memory(?:Store)?\\b|def\\s+(?:remember|recall)\\w*"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "BaseStore|InMemoryStore|PostgresStore|class\\s+\\w*Memory(?:Store)?\\b|def\\s+(?:remember|recall)\\w*"}
+  status: partial
+  note_text: "Opt-in (include_long_term_memory, off by default; no run uses it): a LangGraph store behind get_store(), a user-scoped namespace built in code, a bounded and filtered write policy (closed topics, grounding, per-user cap, daily extractor budget) and a bounded recall. Missing: semantic recall, a forget route (forget() exists, no HTTP route), consolidation, episodic or procedural memory; the extractor has only run against fakes."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: get_store, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: remember, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: recall, where: template}
 - note: generative-ai/04-agentic-frameworks/03-long-term-memory-with-langgraph
-  status: lacking
-  slice: A5
-  note_text: "No LangGraph Store is passed to compile() and no node reads or writes memory across threads."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "store\\s*=\\s*|\\.aput\\(|\\.asearch\\(|\\.put\\(\\s*\\(?namespace|BaseStore"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "store\\s*=\\s*|\\.aput\\(|\\.asearch\\(|\\.put\\(\\s*\\(?namespace|BaseStore"}
+  status: partial
+  note_text: "Opt-in (include_long_term_memory): the store is passed to compile() and two nodes recall and write across threads, with the namespace built from the session user id. In-memory by default (lost on restart, per process); PostgresStore is written but never run against a live database; no semantic index."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: get_store, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: namespace_for, where: template}
 - note: ai-engineering/09-safety-and-security/04-tool-and-execution-sandboxing
   status: lacking
   slice: A6

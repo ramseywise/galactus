@@ -1,5 +1,5 @@
 from __future__ import annotations
-{%- if has_corpus_pipeline or include_approval_gate %}
+{%- if has_corpus_pipeline or include_approval_gate or include_long_term_memory %}
 
 import pytest
 {%- if include_approval_gate %}
@@ -27,7 +27,7 @@ def wired_vectordb(indexed_db: str, monkeypatch: pytest.MonkeyPatch) -> str:
     """
     monkeypatch.setattr(settings, "vectordb_path", indexed_db)
     return indexed_db
-{%- else %}{{ "\n" if include_approval_gate }}
+{%- else %}{{ "\n" if include_approval_gate or include_long_term_memory }}
 # lg_agent is corpus-free in this render — the fixture that points its settings
 # at a temp index exists only when the corpus demo layer is scaffolded.
 {%- endif %}
@@ -94,4 +94,16 @@ def fake_model(monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setattr(generate_module, "agenerate", _agenerate)
     monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
     return answer
+{%- endif %}
+{%- if include_long_term_memory %}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_memory_store():
+    """get_store() is cached per process; every test starts and ends with a clean one."""
+    from agents.{{ lg_agent_dir }}.memory import get_store
+
+    get_store.cache_clear()
+    yield
+    get_store.cache_clear()
 {%- endif %}

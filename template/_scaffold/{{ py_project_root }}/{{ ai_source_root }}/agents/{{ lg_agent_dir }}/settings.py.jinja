@@ -4,10 +4,13 @@ from __future__ import annotations
 import json
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import field_validator{% if include_long_term_memory %}, model_validator{% endif %}
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 {%- else %}
 
+{% if include_long_term_memory -%}
+from pydantic import model_validator
+{% endif -%}
 from pydantic_settings import BaseSettings, SettingsConfigDict
 {%- endif %}
 
@@ -72,6 +75,38 @@ class Settings(BaseSettings):
     lg_checkpointer: str = "memory"  # memory | postgres
 {%- endif %}
     postgres_dsn: str = ""  # used by the postgres checkpointer
+{%- if include_long_term_memory %}
+
+    # Long-term memory (include_long_term_memory). One extractor call per qualifying turn,
+    # bounded by the switch, the skip rule, the identity gate and the daily cap below.
+    memory_extract_enabled: bool = True
+    memory_extract_model: str = ""  # empty means lg_model
+    memory_extract_timeout_seconds: float = 8.0
+    # Extractor calls per user per UTC day, counted per process. A missing, zero,
+    # negative or non-int value means no calls (a setting that cannot be read never
+    # spends).
+    memory_daily_extract_cap: int = 50
+    # Minutes a stored fact lives. None keeps it until forgotten. Needs a store that
+    # supports expiry (Postgres); with the in-memory store, memory switches itself off.
+    memory_ttl_minutes: int | None = None
+    memory_min_message_words: int = 3
+    memory_max_new_per_turn: int = 3
+    memory_max_facts: int = 10  # per-user item cap
+    memory_max_per_topic: int = 3  # multi-valued topics (language, interests)
+    memory_max_chars: int = 200
+    memory_recall_limit: int = 10
+    memory_recall_timeout_seconds: float = 2.0
+    memory_write_timeout_seconds: float = 2.0
+
+    @model_validator(mode="after")
+    def _recall_covers_every_fact(self) -> Settings:
+        if self.memory_recall_limit < self.memory_max_facts:
+            raise ValueError(
+                "memory_recall_limit must be at least memory_max_facts, or stored facts "
+                "would never be recalled"
+            )
+        return self
+{%- endif %}
 {%- if has_corpus_pipeline %}
 
     retrieval_top_k: int = 5

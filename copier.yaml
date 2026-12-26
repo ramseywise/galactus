@@ -340,9 +340,10 @@ agent_memory:
   type: str
   help: >-
     Will the agent store memory? conversation = per-thread history (LangGraph
-    checkpointer, the scaffold's default). long_term = durable cross-session
-    memory — seeds the postgres checkpointer dependency so persistence has
-    somewhere real to live. Recorded in DESIGN.md.
+    checkpointer, the scaffold's default). long_term = seeds the postgres
+    checkpointer dependency so persistence has somewhere real to live; it does not
+    turn on cross-user-thread memory, which is the separate opt-in
+    include_long_term_memory. Recorded in DESIGN.md.
   choices:
     "No memory (stateless calls)": none
     "Conversation history": conversation
@@ -822,6 +823,26 @@ include_approval_gate:
     needs primary_chat_agent=lg_agent (or both), agent_topology=single and
     frontend_backend_topology=split_service (only split_service has the session identity
     that tells the requester from the approver); got primary_chat_agent={{ primary_chat_agent }},
+    agent_topology={{ agent_topology }}, frontend_backend_topology={{ frontend_backend_topology }}.{% endif %}
+
+# Long-term memory (A5): off by default, asked only for the supported shape, never
+# derived from agent_memory. Opt in with `-d include_long_term_memory=true`. Declared after
+# frontend_backend_topology and agent_topology because its validator reads them. Needs
+# split_service: only that shape has a verified session user id to scope memory to.
+include_long_term_memory:
+  type: bool
+  help: >-
+    Remember a signed-in user's stated facts across threads (LangGraph store, a recall
+    step, a cheap extractor call per qualifying turn)? In-memory by default: lost on
+    restart and per worker process. No memory under AUTH_DISABLED. Single topology,
+    split_service only.
+  default: false
+  when: "{{ primary_chat_agent in ['lg_agent', 'both'] and agent_topology == 'single' and frontend_backend_topology == 'split_service' }}"
+  validator: >-
+    {% if include_long_term_memory and (primary_chat_agent not in ['lg_agent', 'both'] or agent_topology != 'single' or frontend_backend_topology != 'split_service') %}include_long_term_memory=true
+    needs primary_chat_agent=lg_agent (or both), agent_topology=single and
+    frontend_backend_topology=split_service (only split_service has the verified session
+    user id memory is scoped to); got primary_chat_agent={{ primary_chat_agent }},
     agent_topology={{ agent_topology }}, frontend_backend_topology={{ frontend_backend_topology }}.{% endif %}
 
 # Q5 row 6 (new flag): whether a frontend/ tree renders at all. Independent of
@@ -1572,6 +1593,9 @@ _tasks:
   # include_approval_gate is on. rm -f, so a render without the lg agent (whose tree is
   # removed above) is not an error.
   - "{{ 'true' if (not scaffold_full_project) or include_approval_gate else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/approvals.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/nodes/approval.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_approval_gate.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_approval_routes.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_checkpointer.py' }}"
+  # long-term memory (A5): the memory files are removed from staging unless
+  # include_long_term_memory is on. rm -f, so a render without the lg agent is not an error.
+  - "{{ 'true' if (not scaffold_full_project) or include_long_term_memory else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/memory.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/nodes/memory.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_memory.py' }}"
   # observability/ (step 3′) is agentic-only — an ml-only or non-agent project
   # has no LLM calls to trace. Removed from staging (not the final path), same
   # reasoning as the rag_agent/ml cleanups. It otherwise rides the AI source-root
