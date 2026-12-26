@@ -399,3 +399,50 @@ async def test_a_sent_row_says_sent(graph, store: ApprovalStore) -> None:
     await store.decide(aid, "g21", "bob", "approve")
     await _resume(graph, "g21")
     assert (await store.get(aid)).send_status == "sent"
+
+
+async def test_an_ungraded_draft_is_rejected_not_released(graph, store: ApprovalStore) -> None:
+    class _NoGrade:
+        def grade(self, interaction):
+            return None
+
+    result = await _run(graph, "g21", grader=_NoGrade())
+    assert "__interrupt__" not in result and result["terminal"] == "draft_rejected"
+    assert await _rows(store) == 0 and await store.count_sends() == 0
+
+
+async def test_the_default_grader_checks_the_draft_in_code() -> None:
+    from agents.{{ lg_agent_dir }}.verification_loop import DraftGrader
+    from evals.models import EvalInteraction
+
+    grader = DraftGrader()
+
+    def _grade(text: str):
+        return grader.grade(EvalInteraction(id="x", query="q", response=text))
+
+    assert _grade(ANSWER).score == 1.0
+    assert _grade("   ").score == 0.0
+    assert _grade("x" * 2000).score == 1.0
+    assert _grade("x" * 2001).score == 0.0
+
+
+async def test_an_old_schema_file_gains_send_status(tmp_path) -> None:
+    import sqlite3
+
+    path = str(tmp_path / "old.sqlite")
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE approvals (approval_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, "
+        "requester_id TEXT NOT NULL, args TEXT NOT NULL, args_hash TEXT NOT NULL, "
+        "deadline TEXT NOT NULL, approver_id TEXT, decision TEXT, "
+        "consumed INTEGER NOT NULL DEFAULT 0, sent_at TEXT, UNIQUE(thread_id, args_hash))"
+    )
+    conn.execute("INSERT INTO approvals VALUES ('a','t','alice','{}','h','d',NULL,NULL,0,NULL)")
+    conn.commit()
+    conn.close()
+    for _ in range(2):  # idempotent: a second setup changes nothing
+        old = ApprovalStore(path)
+        await old.setup()
+        record = await old.get("a")
+        await old.close()
+        assert record is not None and record.send_status is None

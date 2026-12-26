@@ -31,6 +31,6 @@ class State(TypedDict):
     requester_id: NotRequired[Annotated[str, _last]]
     approval_id: NotRequired[Annotated[str | None, _last]]
     approval_deadline: NotRequired[Annotated[str | None, _last]]
-    # sent | approval_denied | approval_expired | approval_unavailable
+    # sent | approval_denied | approval_expired | approval_unavailable | draft_rejected
     terminal: NotRequired[Annotated[str | None, _last]]
 {%- endif %}

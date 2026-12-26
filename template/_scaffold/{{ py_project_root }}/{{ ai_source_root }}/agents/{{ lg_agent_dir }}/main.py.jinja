@@ -29,7 +29,7 @@ from .checkpointer import aclose_checkpointer, aget_checkpointer, require_durabl
 from .graph import build_graph
 from .schema import {% if include_approval_gate %}ApprovalView, {% endif %}ChatRequest, ChatResponse{% if include_approval_gate %}, ResumeRequest{% endif %}
 from .settings import settings
-from .verification_loop import run_with_verification
+from .verification_loop import {% if include_approval_gate %}DraftGrader, {% endif %}run_with_verification
 
 _graph = None
 {%- if include_approval_gate %}
@@ -175,7 +175,9 @@ async def chat(request: ChatRequest) -> ChatResponse:
             "approval_deadline": None,
             "terminal": None,
         }
-        result, _attempts = await run_with_verification(_graph, turn_input, config)
+        result, _attempts = await run_with_verification(
+            _graph, turn_input, config, grader=DraftGrader()
+        )
     return _chat_response(result)
 {%- else %}
         result, _attempts = await run_with_verification(

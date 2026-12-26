@@ -42,7 +42,9 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   from an approver who is on the `APPROVER_IDS` allow-list (comma-separated session ids;
   empty refuses every decision) and is not the requester. The approver reads the stored
   args with `GET /chat/approvals/{id}?thread_id=...` first. A draft is graded before
-  approval is requested. Both the paused run and the approval record live in SQLite. The first decision is final. Approvals expire after
+  approval is requested by a code-side check (`DraftGrader`: non-empty, at most 2000
+  characters; it does not judge accuracy). A draft that fails, or that cannot be graded,
+  ends as `draft_rejected` with no approval row. Both the paused run and the approval record live in SQLite. The first decision is final. Approvals expire after
   `approval_ttl_seconds` (900) with no cleanup job. With `AUTH_DISABLED` there is no
   approver, so every approval is refused. A crash between consuming an approval and
   sending reports `approval_denied`; it never sends twice. The gated action is a

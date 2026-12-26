@@ -126,6 +126,11 @@ class ApprovalStore:
         await configure_connection(self._conn)
         for ddl in _DDL:
             await self._conn.execute(ddl)
+        # CREATE TABLE IF NOT EXISTS leaves an older file as it was: add what it lacks.
+        async with self._conn.execute("PRAGMA table_info(approvals)") as cursor:
+            columns = {row[1] for row in await cursor.fetchall()}
+        if "send_status" not in columns:
+            await self._conn.execute("ALTER TABLE approvals ADD COLUMN send_status TEXT")
         await self._conn.commit()
 
     async def close(self) -> None:

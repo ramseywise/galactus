@@ -40,6 +40,37 @@ _REJECTED = {
 }
 
 
+_MAX_DRAFT_CHARS = 2000  # the longest message /chat accepts; a longer draft is not sent
+
+
+class DraftGrader:
+    """The gate's default grader: deterministic checks only, no model call.
+
+    Code counts, the model writes content: the draft must be non-empty and within
+    ``_MAX_DRAFT_CHARS``. It does not judge accuracy; swap in an ``LLMJudge`` (through the
+    gateway) for that. Passing ``grader=`` to ``run_with_verification`` replaces it.
+    """
+
+    metric = "draft_contract"
+
+    def grade(self, interaction: EvalInteraction) -> GraderResult:
+        draft = interaction.response
+        problems = []
+        if not draft.strip():
+            problems.append("empty draft")
+        if len(draft) > _MAX_DRAFT_CHARS:
+            problems.append(f"draft is {len(draft)} chars, limit {_MAX_DRAFT_CHARS}")
+        ok = not problems
+        return GraderResult(
+            interaction_id=interaction.id,
+            metric=self.metric,
+            grader="heuristic",
+            is_correct=ok,
+            score=1.0 if ok else 0.0,
+            reasoning="; ".join(problems) or "within contract",
+        )
+
+
 async def _paused_before_approval(graph, config: RunnableConfig) -> bool:
     if not hasattr(graph, "aget_state"):  # a bare stub, not a checkpointed graph
         return False
@@ -122,16 +153,21 @@ async def run_with_verification(
         last_grade = grader.grade(interaction)
 
         if last_grade is None:
+{%- if include_approval_gate %}
+            if paused:
+                # Fail closed (contract 6): an ungraded draft is not released to an approver.
+                log.warning(
+                    "verification-loop grader returned None attempt=%d — draft rejected", attempt
+                )
+                return {**last_result, **_REJECTED}, attempt
+{%- endif %}
+            # Without a pause (no approval gate on this run) an ungraded response is accepted.
             log.warning(
                 "verification-loop grader returned None (API/parse failure) "
                 "attempt=%d — accepting response",
                 attempt,
             )
-{%- if include_approval_gate %}
-            return await _release(graph, config, last_result, paused), attempt
-{%- else %}
             return last_result, attempt
-{%- endif %}
 
         log.debug(
             "verification-loop attempt=%d score=%.3f pass=%s",

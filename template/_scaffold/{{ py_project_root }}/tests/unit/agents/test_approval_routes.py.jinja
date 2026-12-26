@@ -284,3 +284,27 @@ async def test_verification_loop_fails_closed_on_a_pause_before_grading() -> Non
         await run_with_verification(
             _Graph(), {"message": "hi"}, {"configurable": {"thread_id": "v"}}, grader=_Grader()
         )
+
+
+def test_chat_rejects_a_draft_that_fails_grading_and_asks_no_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Fail:
+        def grade(self, interaction):
+            return SimpleNamespace(score=0.0, is_correct=False, reasoning="no")
+
+    monkeypatch.setattr("agents.{{ lg_agent_dir }}.main.DraftGrader", _Fail)
+    with TestClient(app) as client:
+        response = _chat(client, "r30")
+    assert response.status_code == 200
+    assert response.json()["status"] == "draft_rejected"
+    assert _db("SELECT COUNT(*) FROM approvals") == [(0,)]
+
+
+def test_startup_warns_when_no_approvers_are_configured(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(settings, "approver_ids", [])
+    with caplog.at_level(logging.WARNING), TestClient(app):
+        pass
+    assert "approval.no_approvers" in caplog.text
