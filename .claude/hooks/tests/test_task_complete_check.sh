@@ -456,6 +456,101 @@ run
 eq "$RC" 0 "exit"; hasnt "$ERR" "unbound" "no unset-variable error"
 end_case
 
+# ---- reviewed-diff warning (#92 step 8) --------------------------------------
+# `uv run python -m review.cli diff-hash` is answered by the real, stdlib-only
+# review/diffhash.py (loaded by path, so no venv is needed); every other uv call keeps the
+# stub behaviour. A failing uv (UV_RC != 0) fails the diff-hash call too.
+DH_PY='import importlib.util as u,sys; s=u.spec_from_file_location("dh",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.diff_hash(sys.argv[2]))'
+cat > "$BIN/uv" <<UVSTUB
+#!/usr/bin/env bash
+printf 'uv %s\n' "\$*" >> "\$STUB_LOG"
+if [ "\${UV_RC:-0}" != "0" ]; then
+  [ -n "\${UV_OUT:-}" ] && printf '%s\n' "\$UV_OUT"
+  exit "\$UV_RC"
+fi
+case "\$*" in
+  *diff-hash*) exec python3 -c '$DH_PY' "$ROOT/review/diffhash.py" "\$PWD" ;;
+esac
+[ -n "\${UV_OUT:-}" ] && printf '%s\n' "\$UV_OUT"
+exit 0
+UVSTUB
+chmod +x "$BIN/uv"
+
+# executed_doc <name> <hash>: an EXECUTED plan doc whose ## Review body records <hash>.
+executed_doc() {
+  mkdir -p "$REPO/.claude/docs/plans"
+  { printf 'Status: EXECUTED\nReview: pending\n\n## Review\n'; [ -n "${2:-}" ] && printf 'Reviewed-diff: %s\n' "$2"; printf 'ok\n'; } > "$REPO/.claude/docs/plans/$1.md"
+}
+real_hash() { python3 -c "$DH_PY" "$ROOT/review/diffhash.py" "$REPO"; }
+ignore_docs() { printf '.claude/docs/\n' > "$REPO/.gitignore"; }
+
+begin "review-diff: unchanged tree since review prints no warning, exit unchanged"
+new_repo src/a.py tests/test_a.py
+ignore_docs
+touch_file src/a.py
+executed_doc p1 "$(real_hash)"
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "diff changed since review" "no warning"
+end_case
+
+begin "review-diff: an edit after the recorded hash warns, exit unchanged"
+new_repo src/a.py tests/test_a.py
+ignore_docs
+touch_file src/a.py
+executed_doc p1 "$(real_hash)"
+printf 'x = 3\n' > "$REPO/src/a.py"
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$ERR" "diff changed since review" "warning"
+end_case
+
+begin "review-diff: an edit to an untracked file after the recorded hash warns"
+new_repo src/a.py tests/test_a.py
+ignore_docs
+printf 'y = 1\n' > "$REPO/src/new.py"
+executed_doc p1 "$(real_hash)"
+printf 'y = 2\n' > "$REPO/src/new.py"
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; has "$ERR" "diff changed since review" "warning"
+end_case
+
+begin "review-diff: no EXECUTED plan doc prints nothing"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "diff changed" "silent"
+end_case
+
+begin "review-diff: EXECUTED plan with no Reviewed-diff line prints nothing"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+executed_doc p1 ""
+UVX_OUT="All checks passed!"; UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "diff changed" "silent"
+end_case
+
+begin "review-diff (P-F5): uv failing plus a ruff error still exits 2 with the ruff feedback"
+new_repo src/a.py tests/test_a.py
+touch_file src/a.py
+executed_doc p1 "deadbeef"
+UV_RC=1; UV_OUT="boom"; UVX_RC=1; UVX_OUT="E999 bad"
+run
+eq "$RC" 2 "exit"; has "$ERR" "LINT ERRORS" "ruff feedback"; hasnt "$ERR" "diff changed" "no warning from a failed hash"
+end_case
+
+begin "review-diff (P-F5): uv failing on a docs-only diff exits 0, silent"
+new_repo src/a.py README.md
+executed_doc p1 "deadbeef"
+printf 'changed\n' > "$REPO/README.md"
+UV_RC=1
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "diff changed" "silent"
+end_case
+
 echo
 echo "passed: $PASSES  failed: $FAILS"
 [ "$FAILS" -eq 0 ]

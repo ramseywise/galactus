@@ -56,18 +56,30 @@ not, say so and leave `Status:` at `EXECUTED`. Never write `COMPLETE` in the sam
 writes `EXECUTED`: a skill cannot write both ends of an edge it is the midpoint of, and the
 `EXECUTED → COMPLETE` edge means "a human read the review and accepted it."
 
-Otherwise, determine the review scope from the branch and repo state:
+Otherwise, compute the review scope with the CLI. Do not apply rules by eye:
 
-1. **Check branch prefix**: `bug/` or `spike/` → lightweight. Feature branch with plan doc → full.
-2. **Check for plan doc**: `find .claude/docs/plans/ -name "*$(branch-slug)*"`. Present → full. Absent → lightweight.
-3. **Check commit types**: if all commits are `chore`, `style`, `fix`, `docs` → lightweight. Any `feat` → full.
+```bash
+# stdin: changed paths, one per line (git diff --name-only main...HEAD)
+git diff --name-only main...HEAD | uv run python -m review.cli scope \
+  --branch "$(git branch --show-current)" \
+  --plan-doc "$(find .claude/docs/plans/ -name "*<branch-slug>*" | head -1)" \
+  --commit-types "<comma-separated types from git log main..HEAD>"
+```
+
+It prints `{"scope": "full" | "lightweight", "rule": "..."}`. Name the `rule` on the Stage 0
+line of the report. The order lives in `review/scope.py`: no paths, then a sensitive path
+(`.claude/hooks/`, `.claude/settings.json`, a `guards*` file under `template/`), then a
+`bug/` or `spike/` branch, then a plan doc, then a `feat` commit; otherwise lightweight.
+Shipped hooks under `template/.claude/hooks/` are not on the sensitive list. If the CLI
+exits nonzero or prints nothing, use `full` and print `rule: scope-cli-failed`: a check
+that cannot run does not choose the lighter review.
 
 | Scope | What runs | What's skipped |
 |-------|-----------|----------------|
 | **Full** | All stages (1-8) | Nothing |
 | **Lightweight** | Context brief (slim), lint/tests, worktree check, DoD, verdict | conditional dimensions, plan fidelity |
 
-The review artifact is always written regardless of scope — `check-review` in `make ship` gates on it.
+The review artifact is always written regardless of scope.
 
 ## Stage 0.5: Worktree & Branch Cleanup Check
 
@@ -234,7 +246,7 @@ If the always-on dimensions surface agent-system signal that `detect-signals` mi
 LLM call, a tool definition, a prompt template in a file the detector did not classify —
 dispatch `runtime` and `safeguards` **once, with the newly-identified files.** 
 
-This round is entered **at most once per review and is never re-entered.** Findings from
+This round is entered **at most once per review and is never re-entered.** This cap is prose; `round-policy` does not model it (it counts whole review rounds, not this inner one). Findings from
 the corrective round do not trigger another corrective round, however much new signal they
 surface. Record in §11 that the corrective round ran and what triggered it. An unbounded
 "one more look" loop is how a review stops terminating.
@@ -431,6 +443,11 @@ listed. Note here if the bounded corrective round ran and what triggered it.
 [1-2 sentence rationale]
 ```
 
+If plan doc exists, record the diff you reviewed: the first line of the `## Review` body
+is `Reviewed-diff: <sha256>`, from `uv run python -m review.cli diff-hash` (the body, not the
+header, so no new header key). The Stop hook recomputes it and warns, never blocks, when
+the tree has changed since.
+
 If plan doc exists, append the review section to the plan doc and set `Status: EXECUTED`
 on approval, plus `Review: pending` on the next line (`Review: passed` once the verdict is
 a pass). `Status:` carries exactly one enum member — no suffix.
@@ -468,7 +485,13 @@ skill on it takes the Stage 0 resolution path to `COMPLETE`.
 - Never auto-fix findings — report only. Fixes are the operator's call.
 - Read-only by default; GH review submission requires explicit authorization.
 - Per-reporter failures are reported (not retried infinitely), noted in dispatch summary.
-- Max 3 review rounds — if issues persist, escalate to user.
+- Review rounds are counted by `review.cli round-policy`, not by you: after each verdict, pipe
+  one entry (`{round, verdict, blockers:[{reporter,file}], kind}`) into
+  `uv run python -m review.cli round-policy --slug <slug>` and act on its `action`. `escalate`
+  (a blocker theme recurring, or the third counted round) goes to the user. Exit 2 is
+  `escalate`. When its output says `"history": "none"`, Stage 7 prints "no review history
+  found; round count starts here". The history is machine-local (`.claude/notes/` is
+  git-ignored).
 
 ## Exit
 

@@ -19,7 +19,7 @@ is the shared ground truth.
 | `changed_files` | Derived from the diff | Paths, relative to repo root |
 | `changed_symbols` | Function/class names touched | Feeds the caller lookup below |
 | `callers` | Grep for each changed symbol | The most common source of missed blast radius |
-| `repo_context` | `CLAUDE.md`, `SANYI.md` if present | Conventions the diff must satisfy |
+| `repo_context` | `CLAUDE.md`, `REVIEW.md` if present, `SANYI.md` if present | Conventions the diff must satisfy |
 | `plan_doc` | `.claude/docs/plans/*.md` matched by slug or branch | Absent for `bug/` and `spike/` branches |
 | `ci_status` | `gh pr checks <n>` | PR mode only |
 | `profile` | Inferred: `general` or `agent-system` | See below |

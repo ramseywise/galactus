@@ -75,8 +75,31 @@ changed_ts=$(printf '%s\n' "$all_changed" | grep -E '\.(ts|tsx)$' | grep -Ev "$V
   if [ -n "$msg" ]; then jq -n --arg m "$msg" '{systemMessage:$m}' 2>/dev/null || true; fi
 ) || true
 
+# Reviewed-diff warning (#92 step 8): warn, never block. A plan doc at `Status: EXECUTED`
+# carries `Reviewed-diff: <sha256>` in its `## Review` body, recorded by /proto-review; when
+# the tree hashes differently now, the code changed after the review. The function ends in
+# `return 0` on every path and is called as `diff_review_warn || true`: this file runs under
+# `set -euo pipefail`, and an uncaught `uv` failure would exit 1, which a Stop hook treats
+# as non-blocking, skipping lint and tests entirely. A missing plan doc, a missing hash line,
+# a failing `uv` and a non-matching grep all end in silence.
+diff_review_warn() {
+  local pl recorded now
+  pl=""; recorded=""; now=""
+  pl=$(grep -lE '^Status:[[:space:]]*EXECUTED' .claude/docs/plans/*.md 2>/dev/null | while read -r d; do grep -qE '^Reviewed-diff:[[:space:]]*[0-9a-f]+' "$d" 2>/dev/null && echo "$d"; done | head -1 || true)
+  [ -n "$pl" ] || return 0
+  recorded=$(grep -E '^Reviewed-diff:[[:space:]]*[0-9a-f]+' "$pl" 2>/dev/null | head -1 | sed -E 's/^Reviewed-diff:[[:space:]]*//' || true)
+  [ -n "$recorded" ] || return 0
+  now=$(uv run python -m review.cli diff-hash 2>/dev/null) || return 0
+  [ -n "$now" ] || return 0
+  if [ "$now" != "$recorded" ]; then
+    echo "diff changed since review ($(basename "$pl" .md)): re-run /proto-review before committing" >&2
+  fi
+  return 0
+}
+
 # No code changes → nothing to check
 if [ -z "$changed_py" ] && [ -z "$changed_ts" ]; then
+  diff_review_warn || true
   exit 0
 fi
 
@@ -254,6 +277,9 @@ if [ -n "$test_dirs" ]; then
   done <<< "$test_dirs"
   rm -f "$test_out_file"
 fi
+
+# --- Reviewed-diff warning (after the lint and test gate; warn only) ---
+diff_review_warn || true
 
 # --- Verdict ---
 if [ -n "$errors" ]; then
