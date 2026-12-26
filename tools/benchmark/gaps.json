@@ -3,6 +3,7 @@
   "ai/document-assistant": "Design only: docs/ holds design files and nothing has been run.",
   "ai/knowledge-graph": "docs/records/ is empty. The only printed numbers come from evals/run.py --dry-run, a scripted seat.",
   "ai/marketing-comms": "No live summary exists. evals/run.py --dry-run --json prints rates from the scripted adapter only.",
+  "ai/marketing-comms-ts": "Design and offline tests only: evals/run.ts --dry-run runs a scripted client; no live summary exists.",
   "ai/order-voice": "Summaries under evals/reports/ are git-ignored and do not say live or scripted; the end-to-end ones come from a scripted oracle and carry no scored count.",
   "ml/best-time-to-call-challenge": "No machine-readable summary: artifacts/ is empty and REPORT.md is prose.",
   "ml/columnar-transforms": "No summary: the run prints a scan report and has no live or scripted source field.",

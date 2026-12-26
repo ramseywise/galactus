@@ -419,3 +419,95 @@ def test_a_malformed_finding_is_a_schema_failure_but_a_wrong_prefix_is_not():
     wrong_prefix = finding("intent", prefix="AR")
     assert ReviewerFindings.model_validate({"findings": [wrong_prefix]}).findings
     assert ReviewerFindings.model_validate(reporter_responder("", "")).findings == []
+
+
+# --- the SDK floor (#60 step 1) -------------------------------------------------------------
+
+
+def _version_tuple(text):
+    return tuple(int(p) for p in text.split(".")[:2])
+
+
+def test_sdk_floor_is_2_23_in_the_pin_and_in_the_environment():
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    deps = tomllib.loads((root / "pyproject.toml").read_text())["project"]["dependencies"]
+    (pin,) = [d for d in deps if d.replace(" ", "").startswith("anthropic")]
+    lower = pin.replace(" ", "").split(">=")[1].split(",")[0]
+    assert _version_tuple(lower) >= (2, 23), pin
+    assert _version_tuple(anthropic.__version__) >= (2, 23), anthropic.__version__
+
+
+# --- the five shapes on real SDK types (#60 step 2) -----------------------------------------
+
+FIXTURES = __import__("pathlib").Path(__file__).parent / "fixtures"
+
+
+def _fixture_message(name):
+    body = json.loads((FIXTURES / f"{name}.json").read_text())
+    body.pop("_note")  # the fixture header says these are hand-written, not captured
+    return Message.model_validate(body)
+
+
+def _timeout():
+    return anthropic.APITimeoutError(request=REQUEST)
+
+
+@pytest.mark.parametrize(
+    ("reply", "outcome", "charged"),
+    [
+        (lambda: _fixture_message("message_valid"), "ModelResult", True),
+        (lambda: _fixture_message("message_refusal"), "ModelRefused", True),
+        (lambda: _fixture_message("message_truncated"), "ModelReplyTruncated", True),
+        (
+            lambda: status_error(anthropic.RateLimitError, 429, "rate_limit_error"),
+            "Transient",
+            False,
+        ),
+        (_timeout, "Transient", False),
+    ],
+    ids=["valid", "refusal", "truncated", "rate_limit", "timeout"],
+)
+def test_real_sdk_shapes_map_to_the_scripted_outcomes(reply, outcome, charged):
+    port, _, meter = live([reply()])
+    expected = {
+        "ModelResult": None,
+        "ModelRefused": ModelRefused,
+        "ModelReplyTruncated": ModelReplyTruncated,
+        "Transient": TransientModelError,
+    }[outcome]
+    if expected is None:
+        assert port.complete(node="n", system="s", user="u", schema=Answer).parsed == {"x": 7}
+    else:
+        with pytest.raises(expected):
+            port.complete(node="n", system="s", user="u", schema=Answer)
+    assert (meter.spent > 0) is charged
+
+
+def test_real_sdk_malformed_usage_is_typed():
+    """A billed reply whose usage cannot be read must not escape as an AttributeError, and
+    must say the call may have been billed and not recorded."""
+    from types import SimpleNamespace
+
+    reply = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[SimpleNamespace(type="text", text='{"x": 1}')],
+        usage=SimpleNamespace(output_tokens=50),  # no input_tokens
+    )
+    port, _, _ = live([reply])
+    with pytest.raises(ModelReplyUnusable, match="may have been billed"):
+        port.complete(node="n", system="s", user="u", schema=Answer)
+
+
+def test_real_sdk_other_api_errors_are_typed_and_not_retried():
+    """An APIError that is neither a status nor a connection error arrives after a response
+    existed, so it may have been billed. Typed, scrubbed, and never retried."""
+    err = anthropic.APIResponseValidationError(
+        response=httpx.Response(200, request=REQUEST), body=None, message=f"bad {KEY}"
+    )
+    port, client, _ = live([err])
+    with pytest.raises(LiveCallFailed, match="may have been billed") as exc:
+        port.complete(node="n", system="s", user="u", schema=Answer)
+    assert KEY not in str(exc.value) and len(client.requests) == 1

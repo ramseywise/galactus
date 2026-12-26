@@ -1,0 +1,65 @@
+{%- if ts_agent_framework == "vercel_ai_sdk" %}
+/**
+ * Client-sent chat history: what the server will accept.
+ *
+ * The server keeps no conversation state, so the history a caller posts is
+ * client input and nothing in it is known to have been produced here. Two steps:
+ *
+ * 1. Shape: validateUIMessages from the AI SDK (throws on a malformed message,
+ *    for example one with no id).
+ * 2. Allow-list: roles `user` and `assistant` only, parts `text` only. The
+ *    validator alone cannot do this job: without a tool schema it cannot tell a
+ *    real tool result from a fabricated one, so a tool or dynamic-tool part, a
+ *    system message, a file, reasoning or data part is refused outright. A
+ *    `step-start` part carries no content and is dropped.
+ *
+ * Accepted limit: a client can still forge prior assistant or user TEXT. Closing
+ * that needs server state or signing, which this endpoint does not have.
+ */
+
+import { validateUIMessages, type UIMessage } from "ai";
+
+export type HistoryResult = { ok: true; messages: UIMessage[] } | { ok: false; error: string };
+
+// Generic text on purpose: validator detail would tell a probing caller what tripped.
+function reject(error: string): HistoryResult {
+  return { ok: false, error };
+}
+
+export async function validateHistory(raw: unknown): Promise<HistoryResult> {
+  let validated: UIMessage[];
+  try {
+    validated = await validateUIMessages({ messages: raw });
+  } catch {
+    return reject("invalid messages");
+  }
+
+  const messages: UIMessage[] = [];
+  for (const message of validated) {
+    if (message.role !== "user" && message.role !== "assistant") {
+      return reject("unsupported message role");
+    }
+    const kept: UIMessage["parts"] = [];
+    for (const part of message.parts) {
+      if (part.type === "text") {
+        kept.push(part);
+      } else if (part.type !== "step-start") {
+        return reject("unsupported message part");
+      }
+    }
+    if (kept.length === 0) {
+      // An assistant turn that held only step-start parts has nothing to replay.
+      if (message.role === "assistant") {
+        continue;
+      }
+      return reject("empty message");
+    }
+    messages.push({ ...message, parts: kept });
+  }
+  // The agent answers a user turn: nothing to run on an empty history or one that ends on an assistant turn.
+  if (messages.length === 0 || messages[messages.length - 1]?.role !== "user") {
+    return reject("empty history");
+  }
+  return { ok: true, messages };
+}
+{%- endif %}

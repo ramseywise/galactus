@@ -91,7 +91,7 @@ pipeline at all. Full band, state-machine and tool reference:
 | A pain point or idea with no design yet | `/proto-scope` (`discovery` if no design vocabulary) | inline — it is a conversation |
 | A plan or spec resting on a guess | `/assumption-audit` | CROSS |
 | A plan about to ship | `/review-defense` | CROSS |
-| A design that must handle not-knowing | `/fog` | CROSS |
+| A design that must handle not-knowing | `fog-advisor` agent (dispatched by `proto-refine`; the global `/fog` skill, owned by guacamayo, also runs it) | CROSS |
 | "Is this done?" before commit | `/proto-review` | haiku ×dims |
 | An afternoon thesis, a library trial | `/spike` | inline |
 | Where should new work live (run vs repo, AI vs ML) | `/new` (typed) | inline |

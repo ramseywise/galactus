@@ -73,6 +73,10 @@ class FakeCopier:
         return json.loads(self.record.read_text())
 
     def pids_alive(self) -> list[int]:
+        # No file: the copier was killed before it started its child (interpreter start-up
+        # can outlast a short timeout under parallel load), so there is nothing to outlive it.
+        if not self.pids.exists():
+            return []
         alive = []
         for pid in json.loads(self.pids.read_text()):
             for _ in range(40):  # an orphan is reaped by init a moment after the kill

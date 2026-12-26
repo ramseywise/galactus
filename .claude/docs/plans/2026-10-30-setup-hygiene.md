@@ -1,6 +1,7 @@
 # Setup hygiene — CI repoint, global settings, stale cruft
 
-Status: PLANNED
+Status: SUPERSEDED
+Superseded-by: `2026-12-26-ci-repoint-hermetic-tests.md` (S1 for atlas and listen-wiseer, S4) and `2026-12-26-setup-hygiene-carried-decisions.md` (SC1-SC4, AT1-AT5, IR1-IR6)
 Track: agent
 Describes: partly (S2, S3 and part of S1 done; S4, S5 and the carried items open)
 Date: 2026-10-30

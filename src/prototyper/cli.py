@@ -46,6 +46,7 @@ from prototyper.ports import (
     live_enabled,
 )
 from prototyper.prices import SOURCE_DATE
+from prototyper.reconcile import ReconcileRefused, reconcile
 from prototyper.runfs import RunDir, default_run_dir, make_run_id, make_slug
 from prototyper.schemas import GateDecision
 from prototyper.scripted import ScriptedModelPort, default_script
@@ -56,6 +57,7 @@ EXIT_COMPLETE, EXIT_ERROR, EXIT_LIVE_GUARD, EXIT_RENDER_FAILED, EXIT_ABANDONED =
 EXIT_PAUSED = 10
 ESTIMATE_MODEL = "claude-sonnet-5-5"
 DEFAULT_CEILING_USD = 5.0
+LIVE_CEILING_USD = 1.0  # issue #60: the approved cap on the first paid runs
 LIVE_REQUIRED = "live calls require PROTOTYPER_LIVE=1"
 LOCK_FILE = "run.lock"
 STATUS_EXIT = {
@@ -99,6 +101,22 @@ def _estimate_line() -> str:
         f"estimate for one full run on {ESTIMATE_MODEL} (prices as of {SOURCE_DATE}): "
         f"nominal {nominal:.2f} USD, worst case {worst:.2f} USD"
     )
+
+
+def _effective_ceiling(args: argparse.Namespace, env: Mapping[str, str]) -> float:
+    """The ceiling this run or resume uses. Unset: 1 USD live, 5 USD otherwise. An explicit
+    value is honoured as given (0 included); one above the live cap is refused, not clamped.
+    `resume` stores no ceiling, so it re-resolves here exactly as `run` does."""
+    given = getattr(args, "ceiling_usd", None)
+    live = live_enabled(env, args.dry_run)
+    if given is None:
+        return LIVE_CEILING_USD if live else DEFAULT_CEILING_USD
+    if live and given > LIVE_CEILING_USD:
+        raise LiveCallBlocked(
+            f"--ceiling-usd {given:g} is above the live cap of {LIVE_CEILING_USD:g} USD; "
+            "nothing was changed"
+        )
+    return given
 
 
 def _pending(snap: Any) -> dict[str, Any] | None:
@@ -202,6 +220,7 @@ def _exclusive(run_dir: Path) -> Iterator[None]:
 
 
 def cmd_run(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
+    args.ceiling_usd = _effective_ceiling(args, env)  # before anything is read or created
     prd = Path(args.prd).expanduser()
     try:
         data = prd.read_bytes()
@@ -244,7 +263,7 @@ def _run(
     }
     with open_checkpointer(run_dir) as saver:
         graph = build_graph(ctx, saver)
-        _guarded_invoke(ctx, lambda: graph.invoke(initial, config))
+        _guarded_invoke(ctx, lambda: graph.invoke(initial, config, durability=DURABILITY))
         return _report(graph, config, run_dir, args.dry_run)
 
 
@@ -270,6 +289,12 @@ def _read_decision(args: argparse.Namespace) -> dict[str, Any] | None:
         raise CliError(f"invalid gate decision: {err}") from err
 
 
+# Each step's checkpoint is committed before the next step starts. With LangGraph's default
+# ("async") a SIGKILL in the step after a gate can land before that gate's checkpoint is
+# written: the decision is lost and the artifact on disk is the killed process's redraft.
+DURABILITY = "sync"
+
+
 def _unsaved_step(snap: Any) -> bool:
     """A node's writes are stored but the checkpoint after it is not.
 
@@ -281,6 +306,7 @@ def _unsaved_step(snap: Any) -> bool:
 
 
 def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
+    args.ceiling_usd = _effective_ceiling(args, env)
     run_dir = Path(args.run_dir).resolve()
     if not (run_dir / CHECKPOINT_FILE).is_file():
         raise CliError(f"no {CHECKPOINT_FILE} in {run_dir}")
@@ -315,7 +341,9 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
                     f"decision token {sent!r} is not for the pending gate (expected "
                     f"{expected!r}); nothing was changed"
                 )
-            _guarded_invoke(ctx, lambda: graph.invoke(Command(resume=decision), config))
+            _guarded_invoke(
+                ctx, lambda: graph.invoke(Command(resume=decision), config, durability=DURABILITY)
+            )
         elif snap.next or _unsaved_step(snap):
             if decision is not None:
                 raise CliError(
@@ -323,7 +351,7 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
                 )
             # A run killed mid-node, or one whose node finished and whose checkpoint was not
             # written: the node's stored writes are applied, it is not run a second time.
-            _guarded_invoke(ctx, lambda: graph.invoke(None, config))
+            _guarded_invoke(ctx, lambda: graph.invoke(None, config, durability=DURABILITY))
         elif decision is not None:
             raise CliError("the run has finished; the decision would be ignored")
         return _report(graph, config, run_dir, args.dry_run)
@@ -348,7 +376,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--dry-run", action="store_true", help="scripted model, no paid call")
-        sp.add_argument("--ceiling-usd", type=_ceiling_usd, default=DEFAULT_CEILING_USD)
+        sp.add_argument(
+            "--ceiling-usd",
+            type=_ceiling_usd,
+            default=None,
+            help=f"USD cap per run; unset: {LIVE_CEILING_USD:g} live, {DEFAULT_CEILING_USD:g} dry run",
+        )
 
     run = sub.add_parser("run", help="start a run on a PRD and go to the first gate")
     run.add_argument("prd")
@@ -361,7 +394,31 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--decision", help="gate decision as JSON")
     group.add_argument("--decision-file")
     common(res)
+    rec = sub.add_parser(
+        "reconcile", help="compare a run's ledger and trace with the provider's usage export"
+    )
+    rec.add_argument("--run-dir", required=True)
+    rec.add_argument("--provider-usage", required=True, help="JSON export, shape in reconcile.py")
     return p
+
+
+def cmd_reconcile(args: argparse.Namespace) -> int:
+    try:
+        report, code = reconcile(Path(args.run_dir), Path(args.provider_usage))
+    except ReconcileRefused as err:
+        _err(f"error: reconcile refused: {err}")
+        return EXIT_ERROR
+    _out(report)
+    if report["provider_above_ledger"]:
+        _err(
+            "provider usage is ABOVE the ledger: a billed call left no ledger line "
+            "(timeout, malformed reply or a failed ledger write)"
+        )
+    if code == EXIT_ERROR:
+        _err("error: ledger and provider differ by a cent or more")
+    elif code != EXIT_COMPLETE:
+        _err("price table unchecked: the provider file has no cost_usd; this is not a pass")
+    return code
 
 
 def main(
@@ -373,6 +430,8 @@ def main(
     """`script` overrides scripted responders per node; it only applies under --dry-run."""
     env = os.environ if env is None else env
     args = build_parser().parse_args(argv)
+    if args.command == "reconcile":
+        return cmd_reconcile(args)
     refused = _guard(args, env)
     if refused is not None:
         return refused

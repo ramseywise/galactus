@@ -96,7 +96,10 @@ sequenceDiagram
 exists and has never made a call: it is tested against recorded reply shapes only. Without
 `--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set; with it set and no
 `ANTHROPIC_API_KEY`, the run ends with exit 1 before anything is sent. Spend to date is
-zero, and the metering and the ceiling are tested with a priced fake.
+zero, and the metering and the ceiling are tested with a priced fake. The live ceiling is
+1 USD (an explicit `--ceiling-usd` above it exits 2) and is checked before each paid call.
+`prototyper reconcile --run-dir D --provider-usage F` compares the ledger and trace with the
+provider's own usage export; it has never been run against a real bill.
 
 **Real.** The graph, the checkpoints, both gates, the schema checks, the deterministic
 checks on each draft, the review verdict, and the copier render. The rendered scaffold is
@@ -170,6 +173,7 @@ Each run is working code with its own tests and documentation.
 | Run | What it is | Docs |
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
+| `runs/ai/marketing-comms-ts` | The TypeScript reference run: the same contract-bounded copy generator on Hono and zod, with a scripted model; eval harness not built yet | [README](runs/ai/marketing-comms-ts/README.md), [design](runs/ai/marketing-comms-ts/docs/DESIGN.md) |
 | `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
 | `runs/ai/deep-research` | Offline demo of the template's deep research loop: quoted claims checked against fetched text, a code-enforced budget, scripted model, no live search | [README](runs/ai/deep-research/README.md) |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |

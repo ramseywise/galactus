@@ -1,0 +1,19 @@
+{
+  "_note": "HAND-WRITTEN to the documented Messages API shape; not captured from a live call (issue #60).",
+  "id": "msg_01RecordedShape",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "I can't help."
+    }
+  ],
+  "stop_reason": "refusal",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 900,
+    "output_tokens": 12
+  }
+}

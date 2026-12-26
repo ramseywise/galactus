@@ -27,22 +27,51 @@ function toExpress(handler: GuardedHandler) {
     }
     headers.set("content-type", "application/json");
     headers.delete("content-length");
+    // One AbortController per request, aborted when the connection closes before
+    // the response finished, so the model call behind the handler is cancelled.
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) {
+        ac.abort();
+      }
+    });
     const request = new globalThis.Request(`http://localhost${req.url}`, {
       method: req.method,
       headers,
       body: JSON.stringify(req.body ?? {}),
+      signal: ac.signal,
     });
-    const response = await handler(request, { clientAddress: req.ip });
-    res.status(response.status);
-    response.headers.forEach((value, key) => res.setHeader(key, value));
-    if (!response.body) {
+    // Express 4 does not catch a rejected async handler, so everything after the
+    // request is built sits in one try/catch. When the client dropped, a rejection
+    // (handler or upstream stream) is expected: end quietly. Any other error is
+    // answered with a generic 500 if nothing was sent yet, else the socket is closed.
+    try {
+      const response = await handler(request, { clientAddress: req.ip });
+      res.status(response.status);
+      response.headers.forEach((value, key) => res.setHeader(key, value));
+      if (!response.body) {
+        res.end();
+        return;
+      }
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        if (ac.signal.aborted) {
+          break;
+        }
+        res.write(chunk);
+      }
+    } catch {
+      if (ac.signal.aborted) {
+        return;
+      }
+      if (!res.headersSent) {
+        res.status(500).json({ error: "internal error" });
+      } else {
+        res.destroy();
+      }
+    }
+    if (!ac.signal.aborted) {
       res.end();
-      return;
     }
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      res.write(chunk);
-    }
-    res.end();
   };
   return Object.assign(route, { [ROUTE_GUARD]: specOf(handler) });
 }

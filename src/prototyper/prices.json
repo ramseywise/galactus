@@ -1,6 +1,6 @@
 {
-  "_comment": "One source for per-model token prices (USD per million tokens). Loaded by src/prototyper/prices.py; template/llm/llm_kit.py's PRICES block is generated from it by tools/template/gen_kit_prices.py. `checked` is the date a person compared every rate to the vendor price page; keep it null until that has happened. cache_* null means no cache rate is known.",
-  "checked": null,
+  "_comment": "One source for per-model token prices (USD per million tokens). Loaded by src/prototyper/prices.py; template/llm/llm_kit.py's PRICES block is generated from it by tools/template/gen_kit_prices.py. `checked` is the date a person compared every rate to the vendor price page; keep it null until that has happened. cache_* null means no cache rate is known. cache_write is the 1-hour write rate (2x input), an upper bound: callers use the default 5-minute TTL, billed at 1.25x input, so cache writes are over-counted, never under-counted. Checked 2026-12-26 against platform.claude.com/docs/en/about-claude/pricing.",
+  "checked": "2026-12-26",
   "models": {
     "claude-haiku-5-5": {
       "input": 0.1,

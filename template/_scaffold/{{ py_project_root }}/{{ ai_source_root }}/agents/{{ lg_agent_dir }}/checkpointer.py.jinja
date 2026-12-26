@@ -9,7 +9,14 @@ from pathlib import Path
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agents.checkpoint_serde import harden, strict_serde
+
+from .schema import Source
 from .settings import settings
+
+# Every class the graph state holds, so a resumed run gets them back as classes (see
+# agents/checkpoint_serde.py). Add a new state type here.
+STATE_TYPES: tuple[type, ...] = (Source,)
 
 
 @lru_cache(maxsize=1)
@@ -31,9 +38,13 @@ def get_checkpointer() -> BaseCheckpointSaver:
     PostgresSaver's async methods run the underlying sync psycopg calls via a
     thread-pool executor (not native async) — fine at this starter's scale; swap to
     AsyncPostgresSaver if checkpoint I/O becomes a throughput bottleneck.
+
+    memory and postgres deserialise checkpoints strictly (agents/checkpoint_serde.py): the
+    permissive default imports and calls whatever a stored row names. The sqlite saver in
+    aget_checkpointer() is not yet covered.
     """
     if settings.lg_checkpointer == "memory":
-        return InMemorySaver()
+        return InMemorySaver(serde=strict_serde(*STATE_TYPES))
 {%- if include_approval_gate %}
     if settings.lg_checkpointer == "sqlite":
         raise RuntimeError("sqlite needs aget_checkpointer(): SqliteSaver cannot serve ainvoke")
@@ -43,7 +54,9 @@ def get_checkpointer() -> BaseCheckpointSaver:
 
         _cm = PostgresSaver.from_conn_string(settings.postgres_dsn)
         checkpointer = _cm.__enter__()
+        # Register the close first: if harden raises, the pool still drains at exit.
         atexit.register(_cm.__exit__, None, None, None)
+        checkpointer = harden(checkpointer, *STATE_TYPES)
         checkpointer.setup()
         return checkpointer
     raise NotImplementedError(

@@ -40,6 +40,7 @@ NINE_RUNS = {
     "ai/document-assistant",
     "ai/knowledge-graph",
     "ai/marketing-comms",
+    "ai/marketing-comms-ts",
     "ai/order-voice",
     "ml/best-time-to-call-challenge",
     "ml/columnar-transforms",

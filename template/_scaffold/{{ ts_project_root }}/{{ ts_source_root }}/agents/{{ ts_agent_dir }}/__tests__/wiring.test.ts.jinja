@@ -170,6 +170,13 @@ describe("agent.ts — request params", () => {
       expect(mocks.captured.opts).not.toHaveProperty(param);
     }
   });
+
+  it("passes the caller's abortSignal to streamText so a dropped client cancels the call", async () => {
+    const ac = new AbortController();
+    mocks.captured.opts = {};
+    await runAgent([], { abortSignal: ac.signal });
+    expect(mocks.captured.opts["abortSignal"]).toBe(ac.signal);
+  });
 });
 
 describe("agent.ts wiring — tracing (chat span)", () => {
