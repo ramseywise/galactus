@@ -40,7 +40,7 @@ def get_client(api_key: str | None = None) -> anthropic.Anthropic:
     return anthropic.Anthropic(
         api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"),
         timeout=TIMEOUT_SECONDS,
-        max_retries=0,
+        max_retries=0,  # retries-metered: the agent's own budget counts every call
     )
 
 

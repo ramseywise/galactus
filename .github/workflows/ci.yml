@@ -72,6 +72,21 @@ jobs:
       # The shell hook suites under .claude/hooks/tests (need bash + jq; ubuntu-latest has both).
       - run: make test-hooks
 
+  # Pins google-adk / langgraph behaviour at the versions in versions.toml (#76). The
+  # `learning` marker is deselected by default, so no other job runs these tests. Real
+  # frameworks, no model, no network.
+  learning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: make test-learning
+
   template:
     runs-on: ubuntu-latest
     steps:

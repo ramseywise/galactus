@@ -59,7 +59,7 @@ class LLMJudge:
             text = next(block.text for block in response.content if block.type == "text")
             verdict = JudgeVerdict.from_response_text(text)
         except Exception:
-            log.debug("llm-judge-failed metric=%s", self.metric, exc_info=True)
+            log.warning("llm-judge-failed metric=%s", self.metric, exc_info=True)
             return None
         return GraderResult(
             interaction_id=interaction.id,

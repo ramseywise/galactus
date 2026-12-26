@@ -129,6 +129,7 @@ def run_grading(
     )
 
     rows: list[dict] = []
+    judge_abstained = 0  # judge calls that returned None (API/parse error): not a pass, not a fail
     all_results: list[GraderResult] = []
     for record in records:
         interaction = EvalInteraction.model_validate(record)
@@ -141,6 +142,8 @@ def run_grading(
                 judge_result = judges[name].grade(interaction)
                 if judge_result is not None:
                     grades.append(judge_result)
+                else:
+                    judge_abstained += 1
         all_results.extend(grades)
         rows.append(
             {
@@ -164,6 +167,12 @@ def run_grading(
     )
 
     _print_summary(report)
+    if judge_abstained:
+        print(
+            f"WARNING: {judge_abstained} judge call(s) returned no verdict (API or parse "
+            "error); those rows are graded by heuristics only. See the llm-judge-failed log.",
+            file=sys.stderr,
+        )
     targets = _load_targets()
     if warn_empty and not targets:
         _warn_no_targets_activated()
