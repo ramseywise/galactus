@@ -24,6 +24,11 @@ class State(TypedDict):
     # Set by the verification loop on retry — nodes may surface this to the LLM
     # as additional context so subsequent attempts can improve on the prior response.
     verification_feedback: NotRequired[Annotated[str, _last]]
+{%- if include_mcp_server or include_approval_gate %}
+    # Tool boundary. One entry per refused, pending or failed tool call this turn:
+    # {tool, reason, approval_id?, args?, deadline?}. Code-written; holds no credentials.
+    tool_refusals: NotRequired[Annotated[list[dict], _last]]
+{%- endif %}
 {%- if include_approval_gate %}
     # Approval gate. /chat writes a fresh turn_id and clears the other three on every turn,
     # so nothing from an earlier turn on the same thread survives into this one.
@@ -33,6 +38,8 @@ class State(TypedDict):
     approval_deadline: NotRequired[Annotated[str | None, _last]]
     # sent | approval_denied | approval_expired | approval_unavailable | draft_rejected
     terminal: NotRequired[Annotated[str | None, _last]]
+    # The approval_id of the turn's one pending MCP write, until tool_approval settles it.
+    tool_pending: NotRequired[Annotated[str | None, _last]]
 {%- endif %}
 {%- if include_long_term_memory %}
     # Long-term memory. `memory_seq` orders this turn's write against others; `memory_status`

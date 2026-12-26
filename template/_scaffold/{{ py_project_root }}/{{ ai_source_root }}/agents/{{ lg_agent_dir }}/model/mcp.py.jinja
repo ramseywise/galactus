@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from functools import lru_cache
 
@@ -7,6 +8,16 @@ from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from ..settings import settings
+{%- if include_approval_gate %}
+from ..tool_gate import ToolApprovalGate
+{%- endif %}
+from .tool_boundary import (
+    describe_tool,
+    guard_tools,
+    parse_pagination,
+    parse_read_allow,
+    parse_tenant_args,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,19 +43,58 @@ def _client() -> MultiServerMCPClient:
 
 
 async def get_mcp_tools() -> list[BaseTool]:
-    """Fetch the current tool list from the {{ mcp_server_slug | default(project_slug) }} MCP server.
+    """Fetch the current tool list from the {{ mcp_server_slug | default(project_slug) }} MCP server, behind the tool boundary.
 
-    Returns an empty list (rather than raising) when MCP is disabled or the server
-    is unreachable, so callers can treat it as an optional capability.
+    Returns an empty list (rather than raising) when MCP is disabled, the allow-list is
+    empty, the server is unreachable or the boundary cannot be built, so callers can
+    treat it as an optional capability. No path returns the client's tools unwrapped.
     """
     if not settings.mcp_enabled:
         return []
+    if not settings.tool_allowlist:
+        logger.warning("mcp.allowlist_empty: TOOL_ALLOWLIST is empty, no MCP tool is offered")
+        return []
     try:
-        return await _client().get_tools()
+        tools = await _client().get_tools()
     except Exception:
         logger.warning(
-            "MCP server at %s unreachable — continuing without its tools",
+            "mcp.unreachable server at %s - continuing without its tools",
             settings.mcp_server_dir,
             exc_info=True,
         )
         return []
+    try:
+        return guard_tools(
+            tools,
+            allow=settings.tool_allowlist,
+            write_allow=settings.tool_write_allowlist,
+            timeout=settings.tool_timeout_seconds,
+            root=settings.tool_root,
+            path_args=settings.tool_path_args,
+{%- if include_approval_gate %}
+            write_gate=ToolApprovalGate(),
+{%- else %}
+            write_gate=None,
+{%- endif %}
+            read_allow=parse_read_allow(settings.tool_read_allowlist),
+            pagination_args=parse_pagination(settings.tool_pagination_args),
+            tenant_args=parse_tenant_args(settings.tool_tenant_args),
+        )
+    except Exception:
+        logger.warning("mcp.guard_failed: the tool boundary could not be built", exc_info=True)
+        return []
+
+
+async def print_tool_hashes() -> None:
+    """Print each raw tool's `name=<hash>` and definition for the operator to review.
+
+    Paste a hash into TOOL_READ_ALLOWLIST only after reading the definition. This never
+    writes settings.
+    """
+    pinned = parse_read_allow(settings.tool_read_allowlist)
+    for tool in await _client().get_tools():
+        print(describe_tool(tool, pinned))
+
+
+if __name__ == "__main__":
+    asyncio.run(print_tool_hashes())

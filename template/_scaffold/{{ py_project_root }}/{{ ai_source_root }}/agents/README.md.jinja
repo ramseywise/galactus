@@ -50,7 +50,63 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   sending reports `approval_denied`; it never sends twice. The gated action is a
   stand-in that writes one keyed row; swap in a real client and keep the key. A failed
   send is not retried: the row's `send_status` reads `failed`. `/chat/resume` has no rate
-  limiter; add one before exposing it.{% endif %}
+  limiter; add one before exposing it.{% endif %}{% if include_long_term_memory %}
+  Long-term memory keeps a few stated facts per verified user in a LangGraph store
+  (`memory.py`, `nodes/memory.py`) and recalls them into the prompt. The default store is
+  in-memory: lost on restart and per worker process (with the approval gate on it is still
+  in-memory, so approvals survive a restart and memory does not). There is no memory under
+  `AUTH_DISABLED` or without a verified user id. One extra model call runs per qualifying
+  turn; it is skipped on short or non-first-person messages, a retry, a blocked turn,
+  `MEMORY_EXTRACT_ENABLED=false`, or past the per-user daily cap (an unreadable cap means no
+  call), with an 8 s timeout. The first-person check is an English-only heuristic. Topics
+  are a closed list and a fact must be grounded in the user's own words. Recalled text is
+  untrusted and filtered; it is not a state slice, but an answer that restates a recalled
+  fact is checkpointed like any answer, and `forget()` does not purge thread history. The
+  extractor runs inline, before any approval interrupt, adding up to about 14 s in the worst
+  case (three store timeouts plus the extractor). `language` and `interests` append up to
+  3 values; other topics overwrite only when the new fact passes a topic check and keep one
+  `previous` value. Each user holds at most 10 items. `forget()` exists; there is no route
+  for it yet. TTL works only with Postgres (the in-memory store disables memory when a TTL
+  is set). Degraded states (cap, timeouts, unreadable store) show as WARNING logs, not in
+  the response. The seq guard, locks and daily counter are per process. For Postgres,
+  `setup()` creates store tables in your database and removing the flag does not drop them;
+  the table names and a rollback were not read here, so check the installed
+  `PostgresStore` before relying on one.{% endif %}
+  **Tool boundary** (`model/tool_boundary.py`, every render; MCP tools only, nothing
+  else the agent calls). `get_mcp_tools()` returns only tools rebuilt behind it. This is an
+  in-process boundary, not an OS sandbox: no process, memory or network isolation. Settings
+  (env `TOOL_*`; each takes a comma-separated list or a JSON list):
+  - `TOOL_ALLOWLIST`: tool names offered to the model. Empty by default, so no MCP tool is
+    offered until you set it. Matching is exact and case-sensitive.
+  - `TOOL_READ_ALLOWLIST`: `name=<hash>` entries that attest a tool as read-only. Run
+    `python -m agents.{{ lg_agent_dir }}.model.mcp`, read each definition it prints, then paste the
+    hash. The hash covers name, description and input schema only, so a changed
+    description or schema goes stale and the tool reads as a write again (logged, with the
+    new definition). Server hints (`readOnlyHint`) can only demote a tool, never promote it.
+  - `TOOL_WRITE_ALLOWLIST`: which write tools may be proposed. Writes need
+    `include_approval_gate`; with it off every write tool is dropped and logged.
+  - `TOOL_TENANT_ARGS`: `tool=argname` or `tool=none` for every kept tool. A declared arg is
+    set from the session's `tenant_id` and a different model value is refused; a kept tool
+    with no entry fails the build of the tool list (nothing is offered). `/chat` passes no
+    `tenant_id` in its config, so the scope falls back to `requester_id` (the session user
+    id); check that this is the tenant you mean before relying on it.
+  - `TOOL_PATH_ARGS` and `TOOL_ROOT`: the path jail covers only the argument names you list
+    (any depth), resolves them against the root, refuses anything outside it and passes the
+    resolved absolute path on. A path under an unlisted name is not jailed.
+  - `TOOL_PAGINATION_ARGS`: `tool=token` lets one read tool take a pagination `token`.
+  - `TOOL_TIMEOUT_SECONDS`: per call, finite and above zero.
+
+  Credential and tenant-style argument names (`api_key`, `tenant_id`, `user_id` and similar,
+  in any spelling, at any depth) are refused from the model on every tool. A refused call
+  comes back to the model as a refusal and is recorded in `tool_refusals`.
+  {% if include_approval_gate %}A write tool is never run in the model's loop: the call is stored as a pending approval
+  and the turn pauses at `tool_approval`; an approver who is not the requester decides, and
+  the write runs once with a key derived from the stored row (a timeout reads as outcome
+  unknown and is not retried; a tool that errors reads "attempted, tool reported failure").
+  One write approval per turn; a second is refused. The write tool's schema must declare
+  `idempotency_key`, and the server has to honour it for the key to mean anything.{% else %}Writes are unavailable in this render
+  (`include_approval_gate` is off).{% endif %}
+  Limits: only fake tools have run; no live MCP server was tested.
 {% endif -%}
 {% if primary_chat_agent in ["adk_agent", "both"] -%}
 - `{{ adk_agent_dir }}/` — {% if primary_chat_agent == "both" %}the same assistant role built on Google ADK (comparison implementation){% else %}the user-facing chat agent (Google ADK){% endif %}:

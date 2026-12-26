@@ -148,7 +148,7 @@ def get_store() -> BaseStore | None:
         else:
             _warn("memory.store_not_durable", "in-memory store: lost on restart, per process")
             store = InMemoryStore()
-    except Exception as exc:  # noqa: BLE001 - any setup failure turns memory off, never the app
+    except Exception as exc:  # any setup failure turns memory off, never the app
         return _disabled(f"store setup failed: {type(exc).__name__}")
     if settings.memory_ttl_minutes is not None and not getattr(store, "supports_ttl", False):
         return _disabled("MEMORY_TTL_MINUTES is set but this store cannot expire items")
@@ -315,9 +315,7 @@ def clean_candidates(
             continue  # not made of words the user said
         if _IMPERATIVE.search(fact) or _SENSITIVE.search(fact):
             continue
-        if topic not in MULTI_TOPICS and not TOPIC_CUES[topic] & {
-            t.lower() for t in _tokens(fact)
-        }:
+        if topic not in MULTI_TOPICS and not TOPIC_CUES[topic] & {t.lower() for t in _tokens(fact)}:
             _warn("memory.topic_mismatch", "fact does not fit the topic")
             continue
         tokens = _grounding_sentence(fact, message)
@@ -401,7 +399,7 @@ async def remember(
                     written += 1
     except TimeoutError:
         _warn("memory.write_timeout", "store write timed out")
-    except Exception as exc:  # noqa: BLE001 - a failed write never fails the turn
+    except Exception as exc:  # a failed write never fails the turn
         _warn("memory.write_failed", type(exc).__name__)
     return written
 
@@ -428,7 +426,7 @@ async def recall(store: BaseStore | None, user_id: object) -> tuple[list[str], s
     except TimeoutError:
         _warn("memory.recall_timeout", "store read timed out")
         return [], "unavailable"
-    except Exception as exc:  # noqa: BLE001 - an unreadable store means no memory this turn
+    except Exception as exc:  # an unreadable store means no memory this turn
         _warn("memory.recall_unavailable", type(exc).__name__)
         return [], "unavailable"
     ordered = sorted(found, key=lambda item: str(getattr(item, "updated_at", "")), reverse=True)
@@ -441,27 +439,22 @@ async def recall(store: BaseStore | None, user_id: object) -> tuple[list[str], s
 
 
 async def forget(store: BaseStore | None, user_id: object, topic: str | None = None) -> int:
-    """Delete one topic (every value of it) or, with no topic, the user's whole namespace
-    and their budget counter. Returns how many memory items were deleted."""
+    """Delete one topic (every value of it) or, with no topic, the user's whole namespace.
+
+    Returns how many memory items were deleted. The daily extractor budget row is never
+    touched: forgetting must not hand back spend. A store error or timeout is raised, not
+    swallowed, so a caller never reads a partial count as a completed deletion.
+    """
     namespace = namespace_for(user_id)
     if store is None or namespace is None:
         return 0
     deleted = 0
-    try:
-        async with asyncio.timeout(settings.memory_write_timeout_seconds):
-            async with _lock_for(str(user_id)):
-                for item in await store.asearch(namespace, limit=_LIST_LIMIT):
-                    if topic is None or item.key == topic or item.key.startswith(f"{topic}."):
-                        await store.adelete(namespace, item.key)
-                        deleted += 1
-                if topic is None:
-                    budget = ("memory_budget", str(user_id))
-                    for row in await store.asearch(budget, limit=_LIST_LIMIT):
-                        await store.adelete(budget, row.key)
-    except TimeoutError:
-        _warn("memory.write_timeout", "forget timed out")
-    except Exception as exc:  # noqa: BLE001
-        _warn("memory.write_failed", type(exc).__name__)
+    async with asyncio.timeout(settings.memory_write_timeout_seconds):
+        async with _lock_for(str(user_id)):
+            for item in await store.asearch(namespace, limit=_LIST_LIMIT):
+                if topic is None or item.key == topic or item.key.startswith(f"{topic}."):
+                    await store.adelete(namespace, item.key)
+                    deleted += 1
     return deleted
 
 
@@ -498,6 +491,6 @@ async def reserve_extraction(store: BaseStore | None, user_id: object) -> bool:
                 return True
     except TimeoutError:
         _warn("memory.budget_unreadable", "counter timed out")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _warn("memory.budget_unreadable", type(exc).__name__)
     return False

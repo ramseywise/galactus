@@ -495,19 +495,21 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: get_store, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/memory.py', symbol: namespace_for, where: template}
 - note: ai-engineering/09-safety-and-security/04-tool-and-execution-sandboxing
-  status: lacking
-  slice: A6
-  note_text: "Tools run in the agent process with no allow-list, per-call timeout or working-directory jail (the execution-boundaries row records the same gap)."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py", pattern: "(?i)tool_allowlist|allowed_tools|ALLOWED_TOOLS|asyncio\\.wait_for\\(|RLIMIT_|chroot|os\\.chdir\\("}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/**/*.py.jinja", pattern: "(?i)tool_allowlist|allowed_tools|ALLOWED_TOOLS|asyncio\\.wait_for\\(|RLIMIT_|chroot|os\\.chdir\\("}
+  status: partial
+  note_text: "An in-process boundary on MCP tools (every render): an allow-list that is empty by default, a per-call asyncio timeout, a path jail on the NAMED path arguments only (it forwards the resolved path), a forbidden-argument rule for credential and tenant names, and a per-tool tenant declaration bound from the session. Not an OS sandbox: no process, memory or network isolation, and a tool that takes a path under an undeclared argument name is not jailed. Only fake tools have run; no live MCP server."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/tool_boundary.py', symbol: guard_tools, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/tool_boundary.py', symbol: ToolRefused, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja', pattern: tool_allowlist, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/mcp.py.jinja', pattern: 'guard_tools\(', where: template}
 - note: ai-engineering/03-harness-engineering/03b-mcp-write-safety-and-async-tools
-  status: lacking
-  slice: A6
-  note_text: "The MCP clients load tools as given: no read-only or write classification, no approval gate before a write tool, no idempotency key."
-  absent:
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py", pattern: "(?i)read_only|readonlyhint|requires_approval|approval_required|dry_run|idempotency_key"}
-  - {glob: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/**/*.py.jinja", pattern: "(?i)read_only|readonlyhint|requires_approval|approval_required|dry_run|idempotency_key"}
+  status: partial
+  note_text: "MCP tools are read or write by the operator's hash attestation (hints only demote). A write needs include_approval_gate: it is proposed in A4's store, decided by someone other than the requester, consumed once, marked sent before the call, and run with a code-derived idempotency key; a timeout reads as outcome unknown and is never retried. With the gate off every write is dropped. One write approval per turn. Only fake tools have run; no live MCP server, and the server must honour the idempotency key for the key to mean anything."
+  evidence:
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/tool_boundary.py', symbol: guard_tools, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/tool_boundary.py', symbol: ToolWriteFailed, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/tool_gate.py', symbol: ToolApprovalGate, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/mcp.py.jinja', pattern: 'guard_tools\(', where: template}
 - note: generative-ai/06-observability/06-cost-and-latency-dashboards
   status: partial
   note_text: "The interaction HTML report has a cost and latency panel (per-case and total tokens, cache-hit rate, nearest-rank p50/p95 TTFT and tokens per second, dollars from a dated price table; an unknown model reads no price, never $0). record_cost is called once per response from the LangGraph gateway only; the rag_agent and integrations gateways do not call it. No recorder writes usage onto interactions yet (the gateway publishes last_usage(), a recorder must pass it to EvalInteraction), so the panel reads no usage recorded until one does. The price table holds only the model IDs found in the repo (claude-haiku-5-5); other models read no price. Prices as of 2026-12-25."

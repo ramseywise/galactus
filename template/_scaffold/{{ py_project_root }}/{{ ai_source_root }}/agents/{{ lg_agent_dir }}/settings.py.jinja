@@ -1,18 +1,10 @@
 from __future__ import annotations
-{%- if include_approval_gate %}
 
 import json
 from typing import Annotated
 
-from pydantic import field_validator{% if include_long_term_memory %}, model_validator{% endif %}
+from pydantic import Field, field_validator{% if include_long_term_memory %}, model_validator{% endif %}
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-{%- else %}
-
-{% if include_long_term_memory -%}
-from pydantic import model_validator
-{% endif -%}
-from pydantic_settings import BaseSettings, SettingsConfigDict
-{%- endif %}
 
 
 class Settings(BaseSettings):
@@ -117,6 +109,41 @@ class Settings(BaseSettings):
     # reject list grows with each release. Steer with the prompt instead.
     mcp_enabled: bool = {{ include_mcp_server }}
     mcp_server_dir: str = "mcp/{{ mcp_server_slug | default(project_slug) }}"
+    # Tool boundary (model/tool_boundary.py). Every list is empty by default and an empty
+    # allow-list refuses every MCP tool; write tools also need include_approval_gate.
+    # Env names are the upper-case field names, lists comma-separated or a JSON list.
+    tool_allowlist: Annotated[list[str], NoDecode] = []
+    # `<tool>=<argname>` per allow-listed tool, or `<tool>=none` when the server scopes by
+    # its own credential. A kept tool with no entry stops the boundary from building.
+    tool_tenant_args: Annotated[list[str], NoDecode] = []
+    # Operator attestation that a tool is read-only: `<tool>=<16-hex hash>` (print the
+    # hashes with `python -m ...model.mcp`). Anything not listed, or changed, is a write.
+    tool_read_allowlist: Annotated[list[str], NoDecode] = []
+    tool_write_allowlist: Annotated[list[str], NoDecode] = []
+    # Argument names the path jail checks, and the directory it holds them to.
+    tool_path_args: Annotated[list[str], NoDecode] = []
+    # `<tool>=token`: a read tool whose `token` argument is a pagination cursor.
+    tool_pagination_args: Annotated[list[str], NoDecode] = []
+    tool_root: str = ""
+    tool_timeout_seconds: float = Field(30.0, gt=0, allow_inf_nan=False)
+
+    @field_validator(
+        "tool_allowlist",
+        "tool_tenant_args",
+        "tool_read_allowlist",
+        "tool_write_allowlist",
+        "tool_path_args",
+        "tool_pagination_args",
+        mode="before",
+    )
+    @classmethod
+    def _split_tool_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [part.strip() for part in text.split(",") if part.strip()]
+        return value
 
     wandb_api_key: str = ""
     wandb_project: str = "{{ project_slug }}"

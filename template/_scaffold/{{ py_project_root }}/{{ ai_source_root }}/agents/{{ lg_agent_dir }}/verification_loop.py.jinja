@@ -71,6 +71,16 @@ class DraftGrader:
         )
 
 
+def _is_tool_pause(result: dict[str, Any]) -> bool:
+    """A pause for an MCP write approval (nodes/tool_approval.py). The approver is shown the
+    stored tool call, and the draft is a code-written notice, so there is nothing to grade."""
+    try:
+        payload = result["__interrupt__"][0].value
+    except (KeyError, IndexError, AttributeError):
+        return False
+    return isinstance(payload, dict) and bool(payload.get("tool"))
+
+
 async def _paused_before_approval(graph, config: RunnableConfig) -> bool:
     if not hasattr(graph, "aget_state"):  # a bare stub, not a checkpointed graph
         return False
@@ -130,7 +140,7 @@ async def run_with_verification(
 {%- if include_approval_gate %}
 
         if "__interrupt__" in last_result:
-            if grader is not None:
+            if grader is not None and not _is_tool_pause(last_result):
                 # A pause before grading would let an ungraded draft reach the approver.
                 raise RuntimeError("graph paused before the draft was graded")
             return last_result, attempt

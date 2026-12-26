@@ -17,9 +17,10 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, cast
+from typing import Any, Optional, cast
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.store.base import BaseStore
 
 from context_budget.context_budget import track_usage
 
@@ -50,19 +51,24 @@ def _user_id(config: RunnableConfig) -> object:
     return (config.get("configurable") or {}).get("requester_id")
 
 
+# `store` is typed Optional[BaseStore] on purpose: LangGraph injects it into a node by that
+# exact annotation (a different spelling is silently left as None).
 async def generate_with_memory(
-    state: State, config: RunnableConfig, *, store: Any = None
+    state: State,
+    config: RunnableConfig,
+    *,
+    store: Optional[BaseStore] = None,  # noqa: UP045
 ) -> dict:
     """Recall, then generate. Never fails the turn on a memory problem."""
     seq = time.time_ns()
     if state.get("blocked", False):
-        return {**await generate_node(state), "memory_status": "blocked", "memory_seq": seq}
+        return {**await generate_node(state, config), "memory_status": "blocked", "memory_seq": seq}
     if store is None:
         log.warning("memory.recall_unavailable", extra={"event": "memory.recall_unavailable"})
-        return {**await generate_node(state), "memory_status": "unavailable", "memory_seq": seq}
+        return {**await generate_node(state, config), "memory_status": "unavailable", "memory_seq": seq}
     lines, status = await recall(store, _user_id(config))
     with_notes = cast(State, {**state, "memories": lines}) if lines else state
-    update = await generate_node(with_notes)
+    update = await generate_node(with_notes, config)
     return {**update, "memory_status": status, "memory_seq": seq}
 
 
@@ -73,7 +79,12 @@ def _parse_facts(text: str) -> Any:
     return json.loads(body).get("facts")
 
 
-async def extract_memory_node(state: State, config: RunnableConfig, *, store: Any = None) -> dict:
+async def extract_memory_node(
+    state: State,
+    config: RunnableConfig,
+    *,
+    store: Optional[BaseStore] = None,  # noqa: UP045
+) -> dict:
     """Propose, filter and store the user's stated facts. Always clears the retry feedback."""
     cleared: dict = {"verification_feedback": ""}
     user_id = _user_id(config)
@@ -97,7 +108,7 @@ async def extract_memory_node(state: State, config: RunnableConfig, *, store: An
     except TimeoutError:
         log.warning("memory.extract_timeout", extra={"event": "memory.extract_timeout"})
         return cleared
-    except Exception as exc:  # noqa: BLE001 - the extractor never fails the turn
+    except Exception as exc:  # the extractor never fails the turn
         log.warning(
             "memory.extract_failed",
             extra={"event": "memory.extract_failed", "reason": type(exc).__name__},

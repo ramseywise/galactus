@@ -7,18 +7,25 @@ from .nodes.approval import (
     route_after_request,
     send_node,
 )
+from .nodes.tool_approval import tool_approval_node
 {%- endmacro -%}
 {%- macro approval_nodes() -%}
         .add_node("request_approval", request_approval_node)
         .add_node("await_approval", await_approval_node)
         .add_node("send", send_node)
+        .add_node("tool_approval", tool_approval_node)
 {%- endmacro -%}
 {%- macro approval_edges(source="generate") -%}
         .add_conditional_edges(
             "{{ source }}",
             route_after_generate,
-            {"end": END, "request_approval": "request_approval"},
+            {
+                "end": END,
+                "request_approval": "request_approval",
+                "tool_approval": "tool_approval",
+            },
         )
+        .add_edge("tool_approval", "request_approval")
         .add_conditional_edges(
             "request_approval",
             route_after_request,

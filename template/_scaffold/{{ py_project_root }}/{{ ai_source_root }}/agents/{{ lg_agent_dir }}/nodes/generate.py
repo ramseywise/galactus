@@ -16,6 +16,7 @@ import asyncio
 import logging
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 
 from context_budget.context_budget import (
@@ -36,6 +37,13 @@ from observability.spans import (
 from ..model.cascade import escalation_reason, strong_model
 from ..model.gateway import agenerate, get_client, last_timing
 from ..model.mcp import get_mcp_tools
+from ..model.tool_boundary import (
+    ToolApprovalPending,
+    ToolRefused,
+    ToolScope,
+    strip_forbidden,
+    tool_scope,
+)
 from ..settings import settings
 from ..stall_detector import StallDetectedError, StallDetector
 from ..state import State
@@ -176,7 +184,44 @@ def _to_anthropic_tool(tool: BaseTool) -> dict:
     return {"name": tool.name, "description": tool.description or "", "input_schema": schema}
 
 
-async def generate_node(state: State) -> dict:
+def _finish(
+    update: dict[str, Any], refusals: list[dict], pending: ToolApprovalPending | None
+) -> dict[str, Any]:
+    """The one exit for every generate return that ran tools: carry refusals and the
+    pending write. A pending write replaces the model's prose with a code-written notice,
+    so the model cannot claim a success before the write has run."""
+    out = dict(update)
+    if refusals:
+        out["tool_refusals"] = refusals
+    if pending is not None:
+        if out.get("answer"):
+            log.info("tool.prose_dropped", extra={"tool": pending.tool})
+        out["answer"] = (
+            f"write {pending.tool} is awaiting approval {pending.approval_id}; not executed"
+        )
+        out["tool_pending"] = pending.approval_id
+    return out
+
+
+def _tool_scope(state: State, config: RunnableConfig | None) -> ToolScope:
+    """Built by code from the session and the turn, never from model output. Fields the
+    session does not carry stay None, which refuses every write and tenant-scoped call."""
+    configurable = (config or {}).get("configurable") or {}
+
+    def _text(value: object) -> str | None:
+        return value if isinstance(value, str) and value else None
+
+    requester = _text(configurable.get("requester_id"))
+    # /chat puts the authenticated session id in `requester_id`; a `tenant_id` there wins.
+    return ToolScope(
+        thread_id=_text(configurable.get("thread_id")),
+        requester_id=requester,
+        turn_id=_text(state.get("turn_id")),
+        tenant_id=_text(configurable.get("tenant_id")) or requester,
+    )
+
+
+async def generate_node(state: State, config: RunnableConfig | None = None) -> dict:
     if state.get("blocked", False):
         return {"answer": state.get("block_reason", "")}
 
@@ -191,6 +236,10 @@ async def generate_node(state: State) -> dict:
         notes = "\n".join(f"- {m}" for m in memories)
         system_prompt.append({"type": "text", "text": _MEMORY_BLOCK.format(notes=notes)})
 
+    scope = _tool_scope(state, config)
+    tool_scope.set(scope)
+    refusals: list[dict] = []
+    pending: ToolApprovalPending | None = None
     mcp_tools = await get_mcp_tools()
     tools_by_name = {tool.name: tool for tool in mcp_tools}
     anthropic_tools = [_to_anthropic_tool(tool) for tool in mcp_tools]
@@ -228,10 +277,20 @@ async def generate_node(state: State) -> dict:
         if response.stop_reason == "tool_use":
             # A stall on a tool turn is never escalated (that would replay tools).
             if stall_answer is not None:
-                return {"answer": stall_answer}
+                return _finish({"answer": stall_answer}, refusals, pending)
         else:
-            return await _final_answer(
-                response, text, stall_error, stall_answer, system_prompt, messages, anthropic_tools
+            return _finish(
+                await _final_answer(
+                    response,
+                    text,
+                    stall_error,
+                    stall_answer,
+                    system_prompt,
+                    messages,
+                    anthropic_tools,
+                ),
+                refusals,
+                pending,
             )
 
         messages.append({"role": "assistant", "content": response.content})
@@ -245,10 +304,36 @@ async def generate_node(state: State) -> dict:
             else:
                 try:
                     stall.record_tool_call(block.name, block.input)
-                    with execute_tool_span(tool_name=block.name, inputs=block.input):
-                        result_text = str(await tool.ainvoke(block.input))
+                    with execute_tool_span(tool_name=block.name, inputs=block.input) as span:
+                        try:
+                            result_text = str(await tool.ainvoke(block.input))
+                        except ToolApprovalPending as exc:
+                            # Caught before ToolRefused, and before the generic handler
+                            # below, which would turn it into "Tool error:" and lose the id.
+                            result_text = "approval pending, not executed"
+                            if span is not None:
+                                span.set_attribute("tool.refusal", "approval_pending")
+                            if pending is None:
+                                pending = exc
+                                scope.pending_id = exc.approval_id
+                                refusals.append(
+                                    {
+                                        "tool": block.name,
+                                        "reason": "approval_pending",
+                                        "approval_id": exc.approval_id,
+                                        "args": strip_forbidden(exc.call_args),
+                                        "deadline": exc.deadline,
+                                    }
+                                )
+                        except ToolRefused as exc:
+                            result_text = str(exc)
+                            if span is not None:
+                                span.set_attribute("tool.refusal", result_text[:200])
+                            refusals.append({"tool": block.name, "reason": result_text})
                 except StallDetectedError as exc:
-                    return {"answer": f"Stall detected in tool loop: {exc}"}
+                    return _finish(
+                        {"answer": f"Stall detected in tool loop: {exc}"}, refusals, pending
+                    )
                 except Exception as exc:
                     result_text = f"Tool error: {exc}"
             # Guard layer 2 -- an MCP tool reaches servers this graph does not
@@ -259,4 +344,6 @@ async def generate_node(state: State) -> dict:
             )
         messages.append({"role": "user", "content": tool_results})
 
-    return {"answer": "Reached max tool-call turns without a final answer."}
+    return _finish(
+        {"answer": "Reached max tool-call turns without a final answer."}, refusals, pending
+    )

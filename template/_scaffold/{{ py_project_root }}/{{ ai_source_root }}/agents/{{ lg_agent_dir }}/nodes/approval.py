@@ -52,7 +52,11 @@ def approval_payload(state: State) -> dict[str, Any]:
 
 
 def route_after_generate(state: State) -> str:
-    return "end" if state.get("blocked", False) else "request_approval"
+    if state.get("blocked", False):
+        return "end"
+    # A pending MCP write is approved and run first (nodes/tool_approval.py); the answer
+    # gate follows, so a turn with an approved write pauses a second time.
+    return "tool_approval" if state.get("tool_pending") else "request_approval"
 
 
 def route_after_request(state: State) -> str:

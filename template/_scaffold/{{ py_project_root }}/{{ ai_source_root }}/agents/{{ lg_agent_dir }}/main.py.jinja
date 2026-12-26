@@ -175,6 +175,8 @@ async def chat(request: ChatRequest) -> ChatResponse:
             "approval_id": None,
             "approval_deadline": None,
             "terminal": None,
+            "tool_pending": None,
+            "tool_refusals": [],
         }
         result, _attempts = await run_with_verification(
             _graph, turn_input, config, grader=DraftGrader()
@@ -294,6 +296,12 @@ async def chat_resume(
         model=settings.lg_model,
     ):
         result = await _graph.ainvoke(Command(resume={"approval_id": request.approval_id}), config)
+        if "__interrupt__" not in result:
+            snapshot = await _graph.aget_state(config)
+            if tuple(snapshot.next) == ("request_approval",):
+                # An approved MCP write has run; its code-written outcome line goes on to
+                # the answer gate, which pauses for its own approval (a second pause).
+                result = await _graph.ainvoke(None, config)
     return _chat_response(result)
 {%- endif %}
 

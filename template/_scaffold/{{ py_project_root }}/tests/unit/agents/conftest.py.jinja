@@ -5,8 +5,10 @@ import pytest
 {%- if include_approval_gate %}
 from fastapi import Header
 {%- endif %}
+{%- if has_corpus_pipeline or include_approval_gate %}
 
 from agents.{{ lg_agent_dir }}.settings import settings
+{%- endif %}
 {%- if include_approval_gate %}
 from middleware.auth import get_current_user_id
 {%- endif %}

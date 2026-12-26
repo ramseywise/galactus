@@ -840,6 +840,38 @@ RENDER_MATRIX = [
             "tests/unit/agents/test_checkpointer.py",
         ],
     },
+    {
+        # Opt-in long-term memory (A5): a LangGraph store, recall into generate and a
+        # post-answer extractor. Same shape as the approval gate (single, split_service).
+        "label": "python long-term memory",
+        "flags": [
+            "-d",
+            "project_name=TestProject",
+            "-d",
+            "scaffold_full_project=true",
+            "-d",
+            "primary_backend_language=python",
+            "-d",
+            "primary_chat_agent=lg_agent",
+            "-d",
+            "agent_topology=single",
+            "-d",
+            "frontend_backend_topology=split_service",
+            "-d",
+            "include_long_term_memory=true",
+            "-d",
+            "include_agent_reference_library=false",
+            "-d",
+            "global_skills_source=none",
+            "-d",
+            "enable_macos_notifications=false",
+        ],
+        "expect_paths": [
+            "backend/src/agents/assistant/memory.py",
+            "backend/src/agents/assistant/nodes/memory.py",
+            "tests/unit/agents/test_memory.py",
+        ],
+    },
 ]
 
 
