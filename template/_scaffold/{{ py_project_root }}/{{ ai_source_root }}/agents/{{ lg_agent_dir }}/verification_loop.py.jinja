@@ -30,14 +30,15 @@ from evals.models import EvalInteraction, GraderResult
 log = logging.getLogger(__name__)
 
 _MAX_RETRIES_DEFAULT = 3
-{%- if include_approval_gate %}
 
-# The gated graph stops before `request_approval` (see graph.py). The draft is graded
-# there, and only a draft that passes is released to ask for approval.
+# A draft that never passed verification is a stated end, never returned as an answer
+# (contract 5). The text is a constant, never model text. Gate on: the gated graph stops
+# before `request_approval` (see graph.py) and only a passing draft is released to it.
 _REJECTED = {
     "terminal": "draft_rejected",
     "answer": "not sent: the draft did not pass verification",
 }
+{%- if include_approval_gate %}
 
 
 _MAX_DRAFT_CHARS = 2000  # the longest message /chat accepts; a longer draft is not sent
@@ -94,6 +95,11 @@ async def _release(graph, config: RunnableConfig, result: dict[str, Any], paused
 {%- endif %}
 
 
+def _withdraw_draft(sink: Any | None) -> None:
+    if sink is not None:
+        sink.withdraw("verifier")
+
+
 async def run_with_verification(
     graph,
     initial_state: dict[str, Any],
@@ -102,6 +108,7 @@ async def run_with_verification(
     grader: LLMJudge | None = None,
     max_retries: int = _MAX_RETRIES_DEFAULT,
     pass_threshold: float = 0.7,
+    sink: Any | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Run the graph with optional grader-gated retries.
 
@@ -122,6 +129,10 @@ async def run_with_verification(
     pass_threshold:
         Minimum ``GraderResult.score`` to accept as a passing response.
         Defaults to 0.7 (same as ``JudgeVerdict.from_response_text``).
+    sink:
+        The streaming route's ``TurnSink``, or ``None`` (``/chat``). A rejected draft may
+        already have been streamed, so every reject withdraws it (``retract{verifier}``)
+        before the next attempt or the refusal.
 
     Returns
     -------
@@ -169,6 +180,7 @@ async def run_with_verification(
                 log.warning(
                     "verification-loop grader returned None attempt=%d — draft rejected", attempt
                 )
+                _withdraw_draft(sink)
                 return {**last_result, **_REJECTED}, attempt
 {%- endif %}
             # Without a pause (no approval gate on this run) an ungraded response is accepted.
@@ -193,6 +205,7 @@ async def run_with_verification(
             return last_result, attempt
 {%- endif %}
 
+        _withdraw_draft(sink)  # this draft is rejected, on every attempt including the last
         if attempt < max_retries:
             # Feed failure context back so the next attempt can improve.
             feedback = (
@@ -213,9 +226,7 @@ async def run_with_verification(
         max_retries,
         last_grade.score if last_grade else 0.0,
     )
-{%- if include_approval_gate %}
-    if paused:
-        # Contract 5: a draft that never passed is a stated end, not an approval request.
-        return {**last_result, **_REJECTED}, max_retries
-{%- endif %}
-    return last_result, max_retries
+    # Contract 5: a draft that never passed is a stated end, never returned as an answer
+    # (a behaviour change to /chat, which used to return the rejected draft: dated user
+    # decision, plan 2026-12-26-template-token-streaming Open Q8).
+    return {**last_result, **_REJECTED}, max_retries

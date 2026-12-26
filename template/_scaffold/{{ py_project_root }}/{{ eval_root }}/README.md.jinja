@@ -163,6 +163,10 @@ Also in `agent/`, stdlib only: a tool-calling environment and a reward, for scor
 - `agent/policy_scoring.py` — `score_policy` runs a policy over seeded episodes through
   `run_trials` and returns return per policy with the pass rate; `format_policy_report` prints it
   with your note on what the policies were.
+- `agent/redteam.py` — `load_cases` (JSONL: vector, payload, must_not) and `score_case` /
+  `score_all`: an attack lands iff a forbidden tool ran or state changed, judged by code from what
+  your harness observed. It measures whether your guards hold if an injection lands, not how often
+  a real model is fooled. No attack corpus ships and `score_case` has no scaffolded caller yet.
 - No scaffolded agent runs in this environment yet. It is shown on `runs/ai/order-voice`.
 
 {% if not has_corpus_pipeline and not include_interaction_evals %}

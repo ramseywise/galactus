@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import time
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Any
 
@@ -30,6 +31,15 @@ _now = time.monotonic
 _last_timing: contextvars.ContextVar[tuple[int | None, float | None]] = contextvars.ContextVar(
     "lg_last_timing", default=(None, None)
 )
+
+# Optional per-call receiver of each text delta (token streaming, agents/streaming.py).
+# Set only around the answer-generating call (nodes/generate.py), so the memory extractor
+# and the supervisor router, which also call agenerate(), never reach it. ``turn_sink``
+# holds the TurnSink itself for the nodes that must withdraw streamed text.
+delta_sink: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(
+    "lg_delta_sink", default=None
+)
+turn_sink: contextvars.ContextVar[Any | None] = contextvars.ContextVar("lg_turn_sink", default=None)
 
 
 def last_timing() -> tuple[int | None, float | None]:
@@ -172,9 +182,12 @@ async def agenerate(
     first: float | None = None
     start = _now()
     async with client.messages.stream(**request) as stream:
-        async for _ in stream.text_stream:
+        sink = delta_sink.get()
+        async for delta in stream.text_stream:
             if first is None:
                 first = _now()
+            if sink is not None:
+                sink(delta)
         response = await stream.get_final_message()
     end = _now()
     usage = response.usage

@@ -825,6 +825,29 @@ include_approval_gate:
     that tells the requester from the approver); got primary_chat_agent={{ primary_chat_agent }},
     agent_topology={{ agent_topology }}, frontend_backend_topology={{ frontend_backend_topology }}.{% endif %}
 
+# Agent surface (A8b): chat (default) or a text-turn voice surface. Derived and
+# `when: false`, like agent_topology; opt in with -d agent_surface=voice. Declared after
+# include_approval_gate because its validator reads it. Not recorded in .copier-answers.yml,
+# so pass it again on `copier update`. Named agent_surface, not surface or topology.
+agent_surface:
+  type: str
+  help: >-
+    chat (default) is today's chat agent. voice adds a text-turn voice surface: typed
+    turns (the graph takes no audio; audio.py has non-duplex speech seams, no provider), a strict turn envelope, a tool guard and a
+    confirm bound to a version and hash. LangGraph Python only; single topology, no
+    approval gate.
+  choices:
+    chat: "chat"
+    voice: "voice"
+  default: chat
+  when: false
+  validator: >-
+    {% if agent_surface == 'voice' and (primary_chat_agent not in ['lg_agent', 'both'] or agent_topology != 'single' or include_approval_gate) %}agent_surface=voice
+    needs primary_chat_agent=lg_agent (or both), agent_topology=single and
+    include_approval_gate=false (a voice write behind the approval gate needs its own design);
+    got primary_chat_agent={{ primary_chat_agent }}, agent_topology={{ agent_topology }},
+    include_approval_gate={{ include_approval_gate }}.{% endif %}
+
 # Long-term memory (A5): off by default, asked only for the supported shape, never
 # derived from agent_memory. Opt in with `-d include_long_term_memory=true`. Declared after
 # frontend_backend_topology and agent_topology because its validator reads them. Needs
@@ -1598,7 +1621,12 @@ _tasks:
   # agent_topology=single drops the supervisor package and its test (staging paths only);
   # supervisor keeps both. See agent_topology above.
   - "{{ 'true' if (not scaffold_full_project) or agent_topology == 'supervisor' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/supervisor ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_supervisor.py' }}"
-  - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent in ['adk_agent', 'both'] else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ adk_agent_dir }}"
+  # agent_surface=chat drops the voice package and its test (staging paths only);
+  # voice keeps both. See agent_surface above.
+  - "{{ 'true' if (not scaffold_full_project) or agent_surface == 'voice' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ lg_agent_dir ~ '/voice ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_voice.py ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_audio.py' }}"
+  - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent in ['adk_agent', 'both'] else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/agents/' ~ adk_agent_dir ~ ' ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/adk_stream' }}"
+  # streaming.py is shared by the chat agents; its tests go with the agents dir on ml shapes.
+  - "{{ 'true' if (not scaffold_full_project) or not is_ml_shaped or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/streaming' }}"
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.

@@ -806,6 +806,42 @@ RENDER_MATRIX = [
         "absent_paths": ["infra"],
     },
     {
+        # Opt-in text-turn voice surface (A8b): typed turns, no audio. It needs the single
+        # topology and no approval gate; the default rows above assert none of it renders.
+        "label": "python voice surface",
+        "flags": [
+            "-d",
+            "project_name=TestProject",
+            "-d",
+            "scaffold_full_project=true",
+            "-d",
+            "primary_backend_language=python",
+            "-d",
+            "primary_chat_agent=lg_agent",
+            "-d",
+            "agent_surface=voice",
+            "-d",
+            "include_agent_reference_library=false",
+            "-d",
+            "global_skills_source=none",
+            "-d",
+            "enable_macos_notifications=false",
+        ],
+        "expect_paths": [
+            "backend/src/agents/assistant/voice/__init__.py",
+            "backend/src/agents/assistant/voice/envelope.py",
+            "backend/src/agents/assistant/voice/refusals.py",
+            "backend/src/agents/assistant/voice/guard.py",
+            "backend/src/agents/assistant/voice/confirm.py",
+            "backend/src/agents/assistant/voice/graph.py",
+            "backend/src/agents/assistant/voice/state.py",
+            "backend/src/agents/assistant/voice/audio.py",
+            "tests/unit/agents/test_voice.py",
+            "tests/unit/agents/test_audio.py",
+        ],
+        "absent_paths": ["infra"],
+    },
+    {
         # Opt-in approval gate (A4): a human approval step before a stand-in `send`. It
         # needs the single topology and split_service (session identity); the default
         # rows above assert none of its files render.

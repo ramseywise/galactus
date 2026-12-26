@@ -132,7 +132,7 @@ def test_the_approver_reads_the_stored_args_before_deciding() -> None:
 def test_every_chat_route_carries_the_session_dependency() -> None:
     # The route-enumeration check for this app: a /chat route without get_current_user_id
     # in its dependencies fails here, so a forgotten guard is not silent.
-    guarded = {"/chat", "/chat/resume", "/chat/approvals/{approval_id}"}
+    guarded = {"/chat", "/chat/stream", "/chat/resume", "/chat/approvals/{approval_id}"}
     seen = {
         route.path: any(d.dependency is get_current_user_id for d in route.dependencies)
         for route in app.routes

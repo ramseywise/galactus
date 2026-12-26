@@ -1,0 +1,69 @@
+"""Who owns a stream: the principal, read from the session and never from a client argument.
+
+The source is chosen when the template renders, from ``frontend_backend_topology``, not by a
+runtime ``ImportError`` fallback. A fallback would let a broken auth module quietly turn
+every JWT user into one shared principal.
+
+{% if frontend_backend_topology == 'split_service' -%}
+Split topology: the principal is the Supabase JWT ``sub`` from ``middleware.auth``. Any
+failure to *read* the principal (import error, setup error, anything that is not a clean
+401 for a bad token) is a 503 ``stream_auth_unavailable``. With ``SUPABASE_URL`` unset and
+``AUTH_DISABLED`` unset the service refuses ADK chat until one is set; ``AUTH_DISABLED=1``
+makes every caller the same ``DEV_USER_ID`` (local development only, no isolation).
+{%- else -%}
+Single topology: ``middleware/`` is not rendered. The principal is one constant derived from
+the authenticated ``GATEWAY_API_KEY`` (``gateway:`` + a hash prefix, never the key). That is
+safe only while exactly one party holds the key: it does not isolate callers from each
+other. If several parties hold the key, use ``frontend_backend_topology=split_service``.
+With ``AUTH_DISABLED=1`` and no key the principal is the fixed ``dev:local`` (local only).
+{%- endif %}
+"""
+
+from __future__ import annotations
+
+{% if frontend_backend_topology != 'split_service' -%}
+import hashlib
+{% endif -%}
+import logging
+import os
+
+from fastapi import {% if frontend_backend_topology == 'split_service' %}Header, {% endif %}HTTPException
+
+log = logging.getLogger(__name__)
+
+
+{% if frontend_backend_topology == 'split_service' -%}
+async def current_principal(authorization: str | None = Header(default=None)) -> str:
+    try:
+        from middleware.auth import get_current_user_id
+
+        return await get_current_user_id(authorization=authorization or "")
+    except HTTPException:
+        raise  # a bad token is the caller's error (401), not an unreadable check
+    except Exception as exc:
+        log.error("stream_auth_unavailable", exc_info=exc)
+        raise HTTPException(status_code=503, detail="stream_auth_unavailable") from None
+
+
+def startup_warnings() -> None:
+    if os.getenv("AUTH_DISABLED", "").strip().lower() in {"1", "true", "yes"}:
+        log.warning("auth_disabled_in_split_topology")
+{%- else -%}
+DEV_PRINCIPAL = "dev:local"
+
+
+def current_principal() -> str:
+    """Runs after ``_require_api_key`` (route-level dependency), so a key that is set has
+    already been checked; a missing key is only reachable with AUTH_DISABLED."""
+    key = os.getenv("GATEWAY_API_KEY", "")
+    if key:
+        return "gateway:" + hashlib.sha256(key.encode()).hexdigest()[:16]
+    if os.getenv("AUTH_DISABLED", "").strip().lower() in {"1", "true", "yes"}:
+        return DEV_PRINCIPAL
+    log.error("stream_auth_unavailable")
+    raise HTTPException(status_code=503, detail="stream_auth_unavailable")
+
+
+def startup_warnings() -> None:
+    return None
+{%- endif %}

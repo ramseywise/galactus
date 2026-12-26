@@ -100,3 +100,6 @@ infra/.terraform/
 
 # Template render baseline (make render-baseline): machine-local, regenerated
 .render-baseline/
+
+# agent worktrees (isolation: worktree); copier renders from a copy without .git/info/exclude
+.claude/worktrees/

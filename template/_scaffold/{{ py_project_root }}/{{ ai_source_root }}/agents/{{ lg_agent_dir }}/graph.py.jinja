@@ -7,7 +7,6 @@ from .nodes.approval import (
     route_after_request,
     send_node,
 )
-from .nodes.tool_approval import tool_approval_node
 {%- endmacro -%}
 {%- macro approval_nodes() -%}
         .add_node("request_approval", request_approval_node)
@@ -75,6 +74,9 @@ from .nodes.guardrail import guardrail_node
 from .nodes.memory import extract_memory_node, generate_with_memory
 {%- endif %}
 from .nodes.retrieve import retrieve_node
+{%- if include_approval_gate %}
+from .nodes.tool_approval import tool_approval_node
+{%- endif %}
 from .state import State
 
 
@@ -137,6 +139,9 @@ from .nodes.generate import generate_node
 from .nodes.guardrail import guardrail_node
 {%- if include_long_term_memory %}
 from .nodes.memory import extract_memory_node, generate_with_memory
+{%- endif %}
+{%- if include_approval_gate %}
+from .nodes.tool_approval import tool_approval_node
 {%- endif %}
 from .state import State
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 {% if include_approval_gate -%}
 import json
 import logging
@@ -13,8 +14,8 @@ from pathlib import Path
 from uuid import uuid4
 {%- endif %}
 
-from fastapi import Depends, {% if include_approval_gate %}FastAPI, HTTPException, Query{% else %}FastAPI{% endif %}
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException, {% if include_approval_gate %}Query, {% endif %}Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from langchain_core.runnables import RunnableConfig
 {%- if include_approval_gate %}
 from langgraph.types import Command
@@ -22,16 +23,19 @@ from langgraph.types import Command
 
 from observability.spans import invoke_agent_span
 
+from ..streaming import SENTINEL, StreamGuardUnavailable, TurnSink, encode, get_guard
 {% if include_approval_gate -%}
 from . import approvals
 from .checkpointer import aclose_checkpointer, aget_checkpointer, require_durable
 {% endif -%}
 from .graph import build_graph
+from .model.gateway import turn_sink
 from .schema import {% if include_approval_gate %}ApprovalView, {% endif %}ChatRequest, ChatResponse{% if include_approval_gate %}, ResumeRequest{% endif %}
 from .settings import settings
 from .verification_loop import {% if include_approval_gate %}DraftGrader, {% endif %}run_with_verification
 
 _graph = None
+_STREAM_IDLE_TIMEOUT_S = 30  # no event for this long: stream_timeout, withdraw, close
 {%- if include_approval_gate %}
 log = logging.getLogger(__name__)
 # What an unreadable store or checkpointer looks like. Anything else is a bug and surfaces
@@ -166,36 +170,140 @@ async def chat(request: ChatRequest) -> ChatResponse:
         session_id=request.thread_id,
         model=settings.lg_model,
     ):
-{%- if include_approval_gate %}
-        # A fresh turn_id per call, and the approval fields cleared, so nothing from an
-        # earlier turn on this thread carries into this one.
-        turn_input = {
-            "message": request.message,
-            "turn_id": uuid4().hex,
-            "approval_id": None,
-            "approval_deadline": None,
-            "terminal": None,
-            "tool_pending": None,
-            "tool_refusals": [],
-        }
         result, _attempts = await run_with_verification(
-            _graph, turn_input, config, grader=DraftGrader()
+            _graph, _turn_input(request.message), config, grader=_grader_for_chat()
         )
     return _chat_response(result)
+
+
+def _turn_input(message: str) -> dict:
+{%- if include_approval_gate %}
+    # A fresh turn_id per call, and the approval fields cleared, so nothing from an
+    # earlier turn on this thread carries into this one.
+    return {
+        "message": message,
+        "turn_id": uuid4().hex,
+        "approval_id": None,
+        "approval_deadline": None,
+        "terminal": None,
+        "tool_pending": None,
+        "tool_refusals": [],
+    }
 {%- else %}
-        result, _attempts = await run_with_verification(
-            _graph, {"message": request.message}, config
-        )
+    return {"message": message}
+{%- endif %}
+
+
+def _grader_for_chat():
+    """The one grader both /chat and /chat/stream pass, so the routes cannot drift."""
+{%- if include_approval_gate %}
+    return DraftGrader()
+{%- else %}
+    # No grader by default: nothing verifies the draft, so the verifier retract and the
+    # refusal are unreachable until a caller supplies one.
+    return None
+{%- endif %}
+
+
+@app.post("/chat/stream", dependencies=chat_auth)
+{%- if agent_topology == 'supervisor' %}
+async def chat_stream(
+    request: ChatRequest, http: Request, tenant_id: str | None = Depends(chat_scope)
+) -> StreamingResponse:
+    config: RunnableConfig = {
+        "configurable": {"thread_id": request.thread_id, "tenant_id": tenant_id}
+    }
+{%- elif include_approval_gate or include_long_term_memory %}
+async def chat_stream(
+    request: ChatRequest, http: Request, requester_id: str | None = Depends(session_user)
+) -> StreamingResponse:
+    config: RunnableConfig = {
+        "configurable": {"thread_id": request.thread_id, "requester_id": requester_id}
+    }
+{%- else %}
+async def chat_stream(request: ChatRequest, http: Request) -> StreamingResponse:
+    config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
+{%- endif %}
+    """Token-grain SSE for one turn: one response per POST, no queue lookup.
+
+    Events (closed set, ``agents/streaming.py``): ``token``, ``retract{reason}``,
+    ``response{data}`` (the ``/chat`` body), ``error{code}``, ``done``. On any
+    ``retract`` the client labels the partial text withdrawn; ``response`` is the final
+    text. Every token passes the output scrubber first; retract is never a leak control.
+    """
+    assert _graph is not None
+    try:
+        get_guard()
+    except StreamGuardUnavailable:
+        # Before any model call or task: a guard that cannot run refuses (contract 6).
+        raise HTTPException(status_code=503, detail="stream_guard_unavailable") from None
+
+    holder: list[asyncio.Task] = []
+    sink = TurnSink(cancel=lambda: holder and holder[0].cancel())
+
+    async def run_turn() -> None:
+        turn_sink.set(sink)  # this task's own context copy: cannot leak to the next turn
+        try:
+            with invoke_agent_span(
+                agent_id="{{ lg_agent_dir }}",
+                session_id=request.thread_id,
+                model=settings.lg_model,
+            ):
+                result, _attempts = await run_with_verification(
+                    _graph,
+                    _turn_input(request.message),
+                    config,
+                    grader=_grader_for_chat(),
+                    sink=sink,
+                )
+            sink.flush()
+            sink.response(_chat_response(result).model_dump(mode="json"))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            sink.fail(exc)  # retract{error} if tokens are out, then error{internal}
+        finally:
+            sink.close()
+
+    holder.append(asyncio.create_task(run_turn()))
+
+    async def events():
+        idle = 0
+        try:
+            while True:
+                try:
+                    item = await sink.queue.get(timeout=1.0)
+                except TimeoutError:
+                    if await http.is_disconnected():
+                        return
+                    idle += 1
+                    if idle >= _STREAM_IDLE_TIMEOUT_S:
+                        sink.fail(TimeoutError("stream idle"), code="stream_timeout")
+                        idle = 0
+                    continue
+                idle = 0
+                if item is SENTINEL:
+                    yield encode({"type": "done"})
+                    return
+                yield encode(item)
+        finally:
+            holder[0].cancel()  # client gone, stream ended or errored: stop the spend
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _chat_response(result: dict) -> ChatResponse:
+{%- if not include_approval_gate %}
     return ChatResponse(
         message=result["answer"],
         sources=result.get("sources", []),
         blocked=result.get("blocked", False),
     )
-{%- endif %}
-{%- if include_approval_gate %}
-
-
-def _chat_response(result: dict) -> ChatResponse:
+{%- else %}
     """An interrupted run has no `answer`: it is pending, not an error."""
     if "__interrupt__" in result:
         payload = result["__interrupt__"][0].value
@@ -293,9 +401,7 @@ async def chat_resume(
     # The requester comes from the STORED row, never from the request body: the second
     # pause (request_approval) needs it, and a resume config with only the thread id
     # would end an executed write as `approval_unavailable`.
-    config = {
-        "configurable": {"thread_id": request.thread_id, "requester_id": record.requester_id}
-    }
+    config = {"configurable": {"thread_id": request.thread_id, "requester_id": record.requester_id}}
     with invoke_agent_span(
         agent_id="{{ lg_agent_dir }}",
         session_id=request.thread_id,

@@ -384,6 +384,31 @@ verification is the baseline.
 
 ---
 
+## agent-surface
+
+**Label:** Text-turn voice surface (`agent_surface=voice`)
+
+| Field | Value |
+|-------|-------|
+| sets | `agent_surface=voice` |
+| requires | `primary_chat_agent=lg_agent`; `agent_topology=single`; `include_approval_gate=false`; `scaffold_full_project=true` |
+| conflicts_with | `primary_chat_agent` in `[adk_agent, none]`, `agent_topology=supervisor`, `include_approval_gate=true` (the render fails: each is refused by the validator) |
+| companion_questions | none |
+| adds | `{py_project_root}/{ai_source_root}/agents/{lg_agent_dir}/voice/` (turn envelope, tool guard, version-and-hash confirm gate, a graph driven by an injected model) and `tests/unit/agents/test_voice.py` |
+
+Two things to tell the user before running it:
+
+1. It is **text-turn only**: typed turns, no audio in or out, no duplex session. Audio
+   is a later slice. A project that needs live speech needs more than this flag.
+2. `agent_surface` is `when: false`, so it is **not recorded in
+   `.copier-answers.yml`**. A later `copier update` without `-d agent_surface=voice`
+   renders `chat` and removes `voice/` and its test (a git diff to review). The confirm
+   is the caller's own yes bound to a version and hash, and its write is an inert
+   stand-in; it is not the approval gate, so an external or destructive write needs a
+   separate design.
+
+---
+
 ## Notes for `/add-capability` detection
 
 When evaluating whether a capability is addable, read `.copier-answers.yml`

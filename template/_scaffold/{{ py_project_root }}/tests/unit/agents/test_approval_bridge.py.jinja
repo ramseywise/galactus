@@ -43,8 +43,12 @@ def _record(store, bridge, nonce, *, approver="bob", deadline_in=timedelta(minut
 
 def _adapter(store, bridge, approval_id, requester="alice"):
     return StoreReadApproval(
-        store, bridge, requester_id=requester, approval_id=approval_id,
-        evaluate=evaluate, now=utcnow,
+        store,
+        bridge,
+        requester_id=requester,
+        approval_id=approval_id,
+        evaluate=evaluate,
+        now=utcnow,
     )
 
 
@@ -62,7 +66,9 @@ def test_real_store_through_bridge(wired, monkeypatch):
     assert verdicts == ["approved", "expired", "denied", "denied"]
 
     # the same record read by another session's adapter gives that session nothing
-    assert _adapter(store, bridge, approved, requester="carol").verdict("s", HOST, "/v1") == "denied"
+    assert (
+        _adapter(store, bridge, approved, requester="carol").verdict("s", HOST, "/v1") == "denied"
+    )
     # scope is source + host + path prefix, read from the stored args
     assert _adapter(store, bridge, approved).verdict("s", HOST, "/v2") == "denied"
     assert _adapter(store, bridge, approved).verdict("other", HOST, "/v1") == "denied"
@@ -73,12 +79,22 @@ def test_real_store_through_bridge(wired, monkeypatch):
         backend = RecordingBackend(lambda host, req: http_response(200, b"{}"))
         monkeypatch.setattr(fetch_mod, "_network_backend_factory", lambda b=backend: b)
         if connects:
-            safe_get(f"https://{HOST}/v1/items", policy, approval=_adapter(store, bridge, aid),
-                     source_id="s", resolver=Resolver())
+            safe_get(
+                f"https://{HOST}/v1/items",
+                policy,
+                approval=_adapter(store, bridge, aid),
+                source_id="s",
+                resolver=Resolver(),
+            )
         else:
             with pytest.raises(ApprovalRequired):
-                safe_get(f"https://{HOST}/v1/items", policy, approval=_adapter(store, bridge, aid),
-                         source_id="s", resolver=Resolver())
+                safe_get(
+                    f"https://{HOST}/v1/items",
+                    policy,
+                    approval=_adapter(store, bridge, aid),
+                    source_id="s",
+                    resolver=Resolver(),
+                )
         assert backend.connects == connects
 
 

@@ -27,8 +27,6 @@ from agents.{{ lg_agent_dir }}.model.tool_boundary import (
 )
 from agents.{{ lg_agent_dir }}.nodes import tool_approval as node_module
 from agents.{{ lg_agent_dir }}.nodes.approval import request_approval_node
-from agents.{{ lg_agent_dir }}.schema import ResumeRequest
-from agents.{{ lg_agent_dir }}.settings import settings
 from agents.{{ lg_agent_dir }}.nodes.tool_approval import (
     ALREADY_SENT,
     ERRORED,
@@ -38,6 +36,8 @@ from agents.{{ lg_agent_dir }}.nodes.tool_approval import (
     tool_approval_node,
     tool_approval_payload,
 )
+from agents.{{ lg_agent_dir }}.schema import ResumeRequest
+from agents.{{ lg_agent_dir }}.settings import settings
 from agents.{{ lg_agent_dir }}.tool_gate import ToolApprovalGate
 
 ARGS = {"body": "hello", "idempotency_key": "model-made"}
@@ -122,9 +122,7 @@ def _state(approval_id: str) -> dict[str, Any]:
     return {
         "tool_pending": approval_id,
         "answer": "model prose",
-        "tool_refusals": [
-            {"tool": "post", "approval_id": approval_id, "args": {"body": "hello"}}
-        ],
+        "tool_refusals": [{"tool": "post", "approval_id": approval_id, "args": {"body": "hello"}}],
     }
 
 
@@ -305,7 +303,9 @@ async def test_an_undecided_row_is_not_reported_as_denied(records, tools, effect
     assert "denied" not in out["answer"] and "not decided" in out["answer"]
 
 
-async def test_no_forbidden_arg_reaches_the_row_or_the_interrupt(records, tools, monkeypatch) -> None:
+async def test_no_forbidden_arg_reaches_the_row_or_the_interrupt(
+    records, tools, monkeypatch
+) -> None:
     calls: list[Any] = []
     real = ToolApprovalGate.authorize
 
@@ -318,7 +318,7 @@ async def test_no_forbidden_arg_reaches_the_row_or_the_interrupt(records, tools,
     with pytest.raises(ToolRefused):
         await tools[0].ainvoke({"body": "x", "idempotency_key": "k", "tenant_id": "z"})
     assert calls == []  # refused before the gate was asked
-    async with records._conn.execute("SELECT COUNT(*) FROM approvals") as cur:  # noqa: SLF001
+    async with records._conn.execute("SELECT COUNT(*) FROM approvals") as cur:
         assert (await cur.fetchone())[0] == 0
     payload = tool_approval_payload(
         {

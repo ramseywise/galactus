@@ -35,7 +35,7 @@ from observability.spans import (
 )
 
 from ..model.cascade import escalation_reason, strong_model
-from ..model.gateway import agenerate, get_client, last_timing
+from ..model.gateway import agenerate, delta_sink, get_client, last_timing, turn_sink
 from ..model.mcp import get_mcp_tools
 from ..model.tool_boundary import (
     ToolApprovalPending,
@@ -97,6 +97,28 @@ def _record_chat_span(_span: Any, response: Any) -> None:
 
 def _response_text(response: Any) -> str:
     return "".join(block.text for block in response.content if block.type == "text")
+
+
+async def _agenerate_streamed(
+    system_prompt: list[dict], messages: list[dict[str, Any]], anthropic_tools: list[dict]
+) -> Any:
+    """The answer-generating call. When a streaming route set a sink, its deltas flow to
+    it for this call only; the cascade's strong call and other nodes never see it."""
+    sink = turn_sink.get()
+    if sink is None:
+        return await agenerate(system_prompt, messages, tools=anthropic_tools)
+    token = delta_sink.set(sink.token)
+    try:
+        return await agenerate(system_prompt, messages, tools=anthropic_tools)
+    finally:
+        delta_sink.reset(token)
+
+
+def _withdraw(reason: str) -> None:
+    """Withdraw streamed text of this turn (no-op off the streaming route)."""
+    sink = turn_sink.get()
+    if sink is not None:
+        sink.withdraw(reason)
 
 
 async def _escalate(
@@ -164,12 +186,22 @@ async def _final_answer(
     )
     strong = strong_model()
     if reason is not None and strong is not None:
+        # The strong call is never streamed: the delta sink is only set inside
+        # _agenerate_streamed, so _escalate's agenerate sees none.
         strong_text = await _escalate(
             reason, strong, system_prompt, messages, anthropic_tools, verdict.reasons
         )
         if strong_text is not None:
+            _withdraw("cascade")  # only at the commit point; a failed escalation sends none
             return {"answer": check_output(strong_text).text}
     # Cascade off, no trigger, or escalation failed: the cheap answer stands.
+    sink = turn_sink.get()
+    if stall_answer is not None:
+        _withdraw("stall")
+    elif verdict.blocked:
+        _withdraw("guard")
+    elif sink is not None:
+        sink.flush()  # release the scrubber's held tail
     return {"answer": stall_answer if stall_answer is not None else verdict.text}
 
 
@@ -249,7 +281,7 @@ async def generate_node(state: State, config: RunnableConfig | None = None) -> d
 
     for _ in range(_MAX_TOOL_TURNS):
         with chat_span(model=settings.lg_model) as _span:
-            response = await agenerate(system_prompt, messages, tools=anthropic_tools)
+            response = await _agenerate_streamed(system_prompt, messages, anthropic_tools)
             # Set real counts inside the with-block so the span is still open.
             # Dedenting past the with exits start_as_current_span, which ends the
             # span — set_attribute on an ended span is a no-op in the OTel Python SDK.
@@ -275,9 +307,13 @@ async def generate_node(state: State, config: RunnableConfig | None = None) -> d
         stall_answer = f"Stall detected in LLM output: {stall_error}" if stall_error else None
 
         if response.stop_reason == "tool_use":
+            # The non-streamed path never sends a tool turn's narration, so withdraw it
+            # before the tools run (scrubbed, but not part of the answer).
             # A stall on a tool turn is never escalated (that would replay tools).
             if stall_answer is not None:
+                _withdraw("stall")
                 return _finish({"answer": stall_answer}, refusals, pending)
+            _withdraw("replace")
         else:
             return _finish(
                 await _final_answer(
@@ -331,6 +367,7 @@ async def generate_node(state: State, config: RunnableConfig | None = None) -> d
                                 span.set_attribute("tool.refusal", result_text[:200])
                             refusals.append({"tool": block.name, "reason": result_text})
                 except StallDetectedError as exc:
+                    _withdraw("stall")
                     return _finish(
                         {"answer": f"Stall detected in tool loop: {exc}"}, refusals, pending
                     )
@@ -344,6 +381,7 @@ async def generate_node(state: State, config: RunnableConfig | None = None) -> d
             )
         messages.append({"role": "user", "content": tool_results})
 
+    _withdraw("replace")
     return _finish(
         {"answer": "Reached max tool-call turns without a final answer."}, refusals, pending
     )

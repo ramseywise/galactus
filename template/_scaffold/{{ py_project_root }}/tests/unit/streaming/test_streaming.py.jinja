@@ -1,0 +1,301 @@
+"""The shared streaming module: closed event set, bounded queue, one error path, scrubber.
+
+Model-free: nothing here calls a model, ADK or LangGraph. The scrubber tests compare the
+streamed text with ``check_output(full)`` so a drift from the non-streamed guard fails here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+{%- if include_security_guards %}
+import sys
+{%- endif %}
+
+import pytest
+from pydantic import ValidationError
+
+from agents import streaming
+from agents.streaming import (
+    SENTINEL,
+    BoundedEventQueue,
+    Done,
+    Error,
+    Retract,
+    Token,
+    TurnSink,
+    encode,
+    generic_error,
+)
+
+# Credential shapes assembled at runtime: a literal key in a committed file trips scanners.
+SK = "sk-" + "abcdefghijklmnopqrstuvwx"
+AKIA = "AKIA" + "IOSFODNN7EXAMPLE"
+PAD = "lorem ipsum dolor sit amet " * 4  # clears the restricted-sensitivity holdback
+GHP = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123"
+
+
+class _Verdict:
+    def __init__(self, text: str, blocked: bool = False):
+        self.text, self.blocked = text, blocked
+
+
+def _identity(text: str) -> _Verdict:
+    return _Verdict(text)
+
+
+def _types(events) -> list[str]:
+    return [e.type for e in events if e is not SENTINEL]
+
+
+# --- event set ----------------------------------------------------------------
+
+
+def test_encoder_closed_set() -> None:
+    assert encode(Token(text="hi")) == 'data: {"type":"token","text":"hi"}\n\n'
+    assert encode(Done()).startswith('data: {"type":"done"}')
+    with pytest.raises(ValidationError):
+        encode({"type": "text", "data": "old event"})
+    with pytest.raises(ValidationError):
+        encode({"type": "retract", "reason": "because I said so"})
+    with pytest.raises(ValidationError):
+        encode({"type": "error", "code": "ValueError: secret detail"})
+
+
+async def test_generic_error_hides_exception_text() -> None:
+    sink = TurnSink(guard=_identity)
+    sink.fail(RuntimeError("secret-db-password"))
+    events = sink.queue.drain_nowait()
+    wire = "".join(encode(e) for e in events if e is not SENTINEL)
+    assert "secret-db-password" not in wire
+    assert _types(events) == ["error"]
+    assert events[0] == Error(code="internal")
+    assert isinstance(generic_error(RuntimeError("x")), Error)
+
+
+async def test_error_after_tokens_emits_retract() -> None:
+    sink = TurnSink(guard=_identity)
+    sink.token("one two " + PAD)
+    sink.token("three four " + PAD)
+    sink.fail(RuntimeError("boom"))
+    assert _types(sink.queue.drain_nowait()) == ["token", "token", "retract", "error"]
+
+    clean = TurnSink(guard=_identity)
+    clean.fail(RuntimeError("boom"))
+    assert _types(clean.queue.drain_nowait()) == ["error"]  # nothing sent, nothing to retract
+
+
+async def test_retract_is_idempotent_and_needs_tokens() -> None:
+    sink = TurnSink(guard=_identity)
+    assert sink.retract("verifier") is False
+    sink.token("hello there " + PAD)
+    assert sink.retract("verifier") is True
+    assert sink.retract("verifier") is False
+    assert [e.reason for e in sink.queue.drain_nowait() if isinstance(e, Retract)] == ["verifier"]
+
+
+# --- bounded queue ------------------------------------------------------------
+
+
+async def test_overflow_cancels_turn_and_sends_one_generic_error() -> None:
+    cancelled: list[bool] = []
+    sink = TurnSink(
+        BoundedEventQueue(maxsize=4),
+        guard=_identity,
+        cancel=lambda: cancelled.append(True),
+    )
+    for i in range(10):
+        sink.token(f"w{i} " + PAD)
+    events = sink.queue.drain_nowait()
+    assert cancelled == [True]
+    assert _types(events).count("error") == 1
+    assert events[-2] == Error(code="stream_overflow")
+    assert events[-1] is SENTINEL
+    assert "retract" in _types(events)  # tokens were outstanding
+
+
+async def test_full_queue_no_consumer_turn_finishes() -> None:
+    """The turn's finally must never await a full queue."""
+    sink = TurnSink(BoundedEventQueue(maxsize=2), guard=_identity)
+
+    async def turn() -> None:
+        try:
+            for i in range(50):
+                sink.token(f"w{i} " + PAD)
+        finally:
+            sink.close()
+
+    await asyncio.wait_for(turn(), timeout=2)
+
+
+# --- guards ---------------------------------------------------------------------
+{% if include_security_guards %}
+from guardrails import guards  # noqa: E402
+from guardrails.guards import check_output  # noqa: E402
+from guardrails.settings import settings as guard_settings  # noqa: E402
+
+
+def _stream(deltas, scrub=None):
+    scrub = scrub or streaming.StreamScrubber(check_output)
+    pieces = [scrub.feed(d) for d in deltas]
+    pieces.append(scrub.finish())
+    return pieces, scrub
+
+
+def _chunks(text: str, n: int) -> list[str]:
+    return [text[i : i + n] for i in range(0, len(text), n)]
+
+
+def test_scrubber_holds_partial_key() -> None:
+    deltas = ["sk-abcd", "efghijklmnopqrstu", " tail"]
+    pieces, _ = _stream(deltas)
+    out = "".join(pieces)
+    assert "sk-" not in out and "abcdefgh" not in out
+    assert all("sk-" not in p for p in pieces)
+    assert out == check_output("".join(deltas)).text
+
+
+def test_scrubber_filter_off_passthrough(monkeypatch) -> None:
+    monkeypatch.setattr(guard_settings, "output_filter_enabled", False)
+    deltas = ["plain ", "text with ", SK, " inside"]
+    pieces, _ = _stream(deltas)
+    assert "".join(pieces) == "".join(deltas) == check_output("".join(deltas)).text
+
+
+def test_scrubber_buffer_bounded_without_whitespace() -> None:
+    scrub = streaming.StreamScrubber(check_output)
+    body = "x" * 200_000
+    pieces = [scrub.feed(body[i : i + 64]) for i in range(0, len(body), 64)]
+    pieces.append(scrub.finish())
+    bound = max(scrub.cap, streaming._MAX_CRED_RUN + scrub.h, streaming._MAX_EMAIL_RUN + scrub.h)
+    assert scrub.max_unsent <= bound + 64
+    assert "".join(pieces)  # text was emitted in forced cuts, not held to the end
+    # an embedded key is still not emitted whole
+    pieces2, _ = _stream(_chunks("/" + "y" * 300 + "/" + SK + " end", 7))
+    assert SK not in "".join(pieces2)
+
+
+@pytest.mark.parametrize("key", [SK, AKIA, GHP])
+def test_forced_cut_never_splits_credential_prefix(key: str) -> None:
+    for filler in range(240, 240 + len(key) + 4):
+        full = "a" * filler + "/" + key + " tail"
+        pieces, _ = _stream(list(full))  # one character at a time: every cut offset is hit
+        emitted = "".join(pieces)
+        for i in range(len(key) - 3):
+            assert key[i : i + 4] not in emitted, (filler, i)
+        assert emitted == check_output(full).text, filler
+
+
+def test_non_key_run_released_after_boundary() -> None:
+    full = "see sk-learn docs and " + "z" * 300 + " end"
+    pieces, _ = _stream(list(full))
+    assert "".join(pieces) == check_output(full).text == full
+
+
+def test_cred_head_covers_secret_patterns() -> None:
+    pool = [SK, AKIA, GHP]
+    for pattern, _ in guards._SECRET_PATTERNS:
+        hits = [k for k in pool if pattern.search(k)]
+        assert hits, f"no sample key for {pattern.pattern}: add one and extend _CRED_HEAD"
+        assert all(streaming._CRED_HEAD.search(k) for k in hits), pattern.pattern
+
+
+def test_long_base64url_run_parity_with_check_output() -> None:
+    run = "sk-" + "Ab1_-" * 120 + "Z"  # ends alphanumeric: \b parity
+    full = "see /" + run + " tail"
+    pieces, _ = _stream(list(full))
+    assert "".join(pieces) == check_output(full).text
+    assert "".join(pieces).count("[REDACTED_KEY]") == 1
+    for lead in ("skx" + "Ab1" * 200, AKIA + "Z" * 580):  # not a key: unchanged, like check_output
+        text = "see /" + lead + " tail"
+        pieces, _ = _stream(list(text))
+        out = "".join(pieces)
+        assert check_output(text).text == text
+{%- if data_sensitivity in ["restricted", "secret"] %}
+        # A run past the email-run cap with no "@" is redacted whole: the scrubber cannot know
+        # an address is not coming. Over-redaction is the safe side; the run is not a word.
+        assert out == "see /[EMAIL] tail"
+{%- else %}
+        assert out == text
+{%- endif %}
+
+
+def test_scrubbed_secret_never_in_a_token_event() -> None:
+    sink = TurnSink(guard=check_output)
+    for d in ["use ", "sk-abcd", "efghijklmnopqrstu", " now"]:
+        sink.token(d)
+    sink.flush()
+    events = sink.queue.drain_nowait()
+    texts = [e.text for e in events if isinstance(e, Token)]
+    assert all("sk-" not in t for t in texts)
+    assert "".join(texts) == check_output("use " + "sk-" + "abcdefghijklmnopqrstu now").text
+
+
+def test_resolve_guard_raises_when_import_broken(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "guardrails.guards", None)  # makes the import raise
+    with pytest.raises(streaming.StreamGuardUnavailable):
+        streaming.resolve_guard()
+    streaming.reset_guard_cache()
+    with pytest.raises(streaming.StreamGuardUnavailable):
+        streaming.get_guard()
+    streaming.reset_guard_cache()
+
+
+def test_guards_rendered_flag() -> None:
+    assert streaming.GUARDS_RENDERED is True
+{% if data_sensitivity in ["restricted", "secret"] %}
+
+def test_card_split_across_cut_not_emitted() -> None:
+    full = "please charge the card 4111 1111 1111 1111 today and send a receipt " * 4
+    for n in (3, 5, 8, 13):
+        pieces, _ = _stream(_chunks(full, n))
+        emitted = "".join(pieces)
+        assert "4111" not in emitted and "1111" not in emitted, n
+        # the card pattern swallows one trailing space; a cut right after the digits keeps it
+        assert emitted.replace(" ", "") == check_output(full).text.replace(" ", ""), n
+
+
+def test_holdback_covers_longest_pattern() -> None:
+    scrub = streaming.StreamScrubber(check_output)
+    samples = ["1 " * 16 + "x", "1-" * 16 + "x", "+1-(555)-555-5555 x", "555-55-5555 x"]
+    longest = 0
+    for pattern, _ in guards._PII_PATTERNS:
+        if "@" in pattern.pattern:
+            continue  # unbounded: held by the email-run rule instead
+        for s in samples:
+            for m in pattern.finditer(s):
+                longest = max(longest, len(m.group(0)))
+    assert 0 < longest <= scrub.h - 1
+
+
+def test_email_local_part_not_leaked_at_forced_cut() -> None:
+    local = "a" * 300
+    full = "contact " + local + "@example.com for help"
+    pieces, _ = _stream(list(full))
+    emitted = "".join(pieces)
+    assert "aaa" not in emitted
+    assert emitted == check_output(full).text
+    pieces, _ = _stream(list("see " + "q" * 600 + " end"))
+    out = "".join(pieces)
+    assert out.count("[EMAIL]") == 1 and "qqq" not in out
+{% else %}
+
+def test_holdback_covers_longest_pattern() -> None:
+    scrub = streaming.StreamScrubber(check_output)
+    assert scrub.h == streaming._HOLDBACK_CREDENTIAL == 0  # credentials contain no whitespace
+{% endif -%}
+{% else %}
+
+def test_resolve_guard_guards_not_rendered_is_identity() -> None:
+    assert streaming.GUARDS_RENDERED is False
+    guard = streaming.resolve_guard()
+    assert guard is streaming._no_guard
+    assert guard("any text at all").text == "any text at all"
+    assert streaming.StreamScrubber(guard).feed("abc") == "abc"
+
+
+def test_no_guardrails_import_in_rendered_module() -> None:
+    import inspect
+
+    assert "import guardrails" not in inspect.getsource(streaming)
+    assert "from guardrails" not in inspect.getsource(streaming)
+{% endif -%}

@@ -1,0 +1,354 @@
+"""POST /chat/stream: token-grain SSE for the LangGraph agent, on a scripted model.
+
+Nothing here calls a model: ``agenerate`` is a script that feeds the same delta sink the
+real gateway feeds, and the graph is a stub that runs ``generate_node`` only.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from _fakes import FakeStream, stream_client
+from fastapi.testclient import TestClient
+
+import agents.{{ lg_agent_dir }}.main as main_module
+from agents.{{ lg_agent_dir }}.model import gateway
+from agents.{{ lg_agent_dir }}.nodes import generate as generate_module
+from agents.{{ lg_agent_dir }}.verification_loop import _REJECTED
+from evals.models import GraderResult
+from guardrails.guards import check_output
+
+PAD = "lorem ipsum dolor sit amet " * 4  # long enough to clear any scrubber holdback
+# Assembled at runtime: a literal key in a committed file trips secret scanners.
+SK = "sk-" + "abcdefghijklmnopqrstuvwx"
+BODY = {"message": "How often should I descale?", "thread_id": "t1"}
+
+
+def _response(deltas: tuple[str, ...], stop_reason: str = "end_turn") -> SimpleNamespace:
+    content = [SimpleNamespace(type="text", text="".join(deltas))]
+    if stop_reason == "tool_use":
+        content.append(SimpleNamespace(type="tool_use", name="nope", input={}, id="tu1"))
+    return SimpleNamespace(
+        stop_reason=stop_reason,
+        usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+        content=content,
+    )
+
+
+class Script:
+    """One entry per ``agenerate`` call (the last repeats). Records who saw a sink."""
+
+    def __init__(self, *turns: dict) -> None:
+        self.turns = turns
+        self.calls: list[dict] = []
+
+    async def __call__(self, system_prompt, messages, tools=None, model=None):
+        sink = gateway.delta_sink.get()
+        self.calls.append({"model": model, "sink": sink})
+        turn = self.turns[min(len(self.calls) - 1, len(self.turns) - 1)]
+        deltas = turn.get("deltas", ())
+        for delta in deltas:
+            if sink is not None:
+                sink(delta)
+        if turn.get("raise") is not None:
+            raise turn["raise"]
+        return _response(deltas, turn.get("stop_reason", "end_turn"))
+
+
+class StubGraph:
+    """Runs the generate node only: retrieval and the guardrail node are not under test."""
+
+    async def ainvoke(self, state, config=None):
+        update = await generate_module.generate_node(state, config)
+        return {**state, **update}
+
+
+@pytest.fixture
+def lg(monkeypatch: pytest.MonkeyPatch):
+    async def _no_tools() -> list[object]:
+        return []
+
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+    monkeypatch.setattr(main_module, "build_graph", lambda *_a, **_k: StubGraph())
+    with TestClient(main_module.app) as client:
+        yield client
+
+
+def _events(response) -> list[dict]:
+    assert response.status_code == 200, response.text
+    return [
+        json.loads(line[len("data: ") :])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
+def _kinds(events: list[dict]) -> list[str]:
+    return [e["type"] if e["type"] != "retract" else f"retract:{e['reason']}" for e in events]
+
+
+def _tokens(events: list[dict]) -> str:
+    return "".join(e["text"] for e in events if e["type"] == "token")
+
+
+def _collapse(kinds: list[str]) -> list[str]:
+    out: list[str] = []
+    for kind in kinds:
+        if not (kind == "token" and out and out[-1] == "token"):
+            out.append(kind)
+    return out
+
+
+def _grader(*scores: float):
+    queue: list[float] = list(scores)
+
+    class _G:
+        metric = "scripted"
+
+        def grade(self, interaction):
+            score = queue.pop(0) if len(queue) > 1 else queue[0]
+            return GraderResult(
+                interaction_id=interaction.id,
+                metric="scripted",
+                grader="heuristic",
+                is_correct=score >= 0.7,
+                score=score,
+                reasoning="scripted",
+            )
+
+    return _G()
+
+
+def test_stream_emits_tokens_then_response_then_done(lg, monkeypatch) -> None:
+    text = PAD + "tail"
+    monkeypatch.setattr(generate_module, "agenerate", Script({"deltas": (PAD, "tail")}))
+
+    events = _events(lg.post("/chat/stream", json=BODY))
+
+    assert _collapse(_kinds(events)) == ["token", "response", "done"]
+    assert _tokens(events) == text
+    assert events[-2]["data"]["message"] == text
+
+
+def test_stream_route_uses_same_grader(lg, monkeypatch) -> None:
+    graders: list[object] = []
+    real = main_module.run_with_verification
+
+    async def _spy(graph, state, config, **kwargs):
+        graders.append(kwargs.get("grader"))
+        return await real(graph, state, config, **kwargs)
+
+    monkeypatch.setattr(main_module, "run_with_verification", _spy)
+    monkeypatch.setattr(generate_module, "agenerate", Script({"deltas": (PAD,)}))
+
+    lg.post("/chat", json=BODY)
+    lg.post("/chat/stream", json=BODY)
+
+    assert len(graders) == 2
+{%- if include_approval_gate %}
+    # Gate on: both routes get a real DraftGrader (asserted non-None so None == None
+    # cannot pass).
+    assert all(g is not None for g in graders)
+    assert all(type(g).__name__ == "DraftGrader" for g in graders)
+{%- else %}
+    # Gate off: neither route passes a grader, so the verifier retract and the refusal
+    # are unreachable by default; they bite only for a caller that supplies one.
+    assert graders == [None, None]
+{%- endif %}
+
+
+def test_grader_reject_emits_retract_before_retry(lg, monkeypatch) -> None:
+    monkeypatch.setattr(main_module, "_grader_for_chat", lambda: _grader(0.0, 1.0))
+    monkeypatch.setattr(
+        generate_module,
+        "agenerate",
+        Script({"deltas": (PAD + "draft one ",)}, {"deltas": (PAD + "draft two ",)}),
+    )
+
+    events = _events(lg.post("/chat/stream", json=BODY))
+    kinds = _kinds(events)
+
+    assert _collapse(kinds) == ["token", "retract:verifier", "token", "response", "done"]
+    before = "".join(e.get("text", "") for e in events[: kinds.index("retract:verifier") + 1])
+    assert "draft two" not in before  # no attempt-2 token before the retract
+
+
+def test_final_reject_emits_retract_and_refusal(lg, monkeypatch) -> None:
+    """Every attempt rejected: retract{verifier}, then the constant refusal, never the draft."""
+    monkeypatch.setattr(main_module, "_grader_for_chat", lambda: _grader(0.0))
+    monkeypatch.setattr(
+        generate_module, "agenerate", Script({"deltas": (PAD + "rejected draft ",)})
+    )
+
+    events = _events(lg.post("/chat/stream", json=BODY))
+    kinds = _kinds(events)
+
+    assert kinds[-3:] == ["retract:verifier", "response", "done"]
+    assert events[-2]["data"]["message"] == _REJECTED["answer"]
+    last_retract = len(kinds) - 1 - kinds[::-1].index("retract:verifier")
+    assert "rejected draft" not in json.dumps(events[last_retract:])
+
+
+def test_exhausted_retries_returns_refusal(lg, monkeypatch) -> None:
+    """/chat and the stream return the same refusal constant, not the rejected draft."""
+    monkeypatch.setattr(main_module, "_grader_for_chat", lambda: _grader(0.0))
+    monkeypatch.setattr(
+        generate_module, "agenerate", Script({"deltas": (PAD + "rejected draft ",)})
+    )
+
+    body = lg.post("/chat", json=BODY).json()
+    events = _events(lg.post("/chat/stream", json=BODY))
+
+    assert body["message"] == _REJECTED["answer"]
+    assert "rejected draft" not in json.dumps(body)
+    assert events[-2]["data"]["message"] == _REJECTED["answer"]
+
+
+def test_error_after_tokens_emits_retract(lg, monkeypatch) -> None:
+    boom = RuntimeError("secret-internal-detail")
+    monkeypatch.setattr(generate_module, "agenerate", Script({"deltas": (PAD, PAD), "raise": boom}))
+
+    resp = lg.post("/chat/stream", json=BODY)
+    events = _events(resp)
+
+    assert _collapse(_kinds(events)) == ["token", "retract:error", "error", "done"]
+    assert events[-2] == {"type": "error", "code": "internal"}
+    assert "secret-internal-detail" not in resp.text
+
+
+def test_error_before_tokens_has_no_retract(lg, monkeypatch) -> None:
+    monkeypatch.setattr(
+        generate_module, "agenerate", Script({"raise": RuntimeError("secret-internal-detail")})
+    )
+
+    resp = lg.post("/chat/stream", json=BODY)
+
+    assert _kinds(_events(resp)) == ["error", "done"]
+    assert "secret-internal-detail" not in resp.text
+
+
+def test_error_in_grader_after_tokens_emits_retract(lg, monkeypatch) -> None:
+    class _Boom:
+        metric = "boom"
+
+        def grade(self, interaction):
+            raise RuntimeError("grader-detail")
+
+    monkeypatch.setattr(main_module, "_grader_for_chat", lambda: _Boom())
+    monkeypatch.setattr(generate_module, "agenerate", Script({"deltas": (PAD, PAD)}))
+
+    resp = lg.post("/chat/stream", json=BODY)
+
+    assert _collapse(_kinds(_events(resp))) == ["token", "retract:error", "error", "done"]
+    assert "grader-detail" not in resp.text
+
+
+def test_scrubbed_secret_never_streamed(lg, monkeypatch) -> None:
+    deltas = (PAD + "key is sk-abcd", "efghijklmnopqrstuvwx and more ", PAD)
+    monkeypatch.setattr(generate_module, "agenerate", Script({"deltas": deltas}))
+
+    events = _events(lg.post("/chat/stream", json=BODY))
+
+    streamed = _tokens(events)
+    assert "abcdefgh" not in streamed and "sk-abcd" not in streamed
+    assert streamed == check_output("".join(deltas)).text
+
+
+def test_tool_turn_text_scrubbed_or_withheld(lg, monkeypatch) -> None:
+    script = Script(
+        {"deltas": (PAD + f"checking with {SK} ",), "stop_reason": "tool_use"},
+        {"deltas": (PAD + "final answer",)},
+    )
+    monkeypatch.setattr(generate_module, "agenerate", script)
+
+    resp = lg.post("/chat/stream", json=BODY)
+    events = _events(resp)
+
+    assert SK not in resp.text and "abcdefghijklmnopqrstuvwx" not in _tokens(events)
+    assert _collapse(_kinds(events)) == ["token", "retract:replace", "token", "response", "done"]
+    assert events[-2]["data"]["message"] == PAD + "final answer"
+
+
+def test_escalation_tokens_not_streamed(lg, monkeypatch) -> None:
+    script = Script({"deltas": (PAD + "weak answer ",)}, {"deltas": ("strong answer",)})
+    monkeypatch.setattr(generate_module, "agenerate", script)
+    monkeypatch.setattr(generate_module, "strong_model", lambda: "strong-model")
+    monkeypatch.setattr(generate_module, "escalation_reason", lambda **_kw: "scripted")
+
+    events = _events(lg.post("/chat/stream", json=BODY))
+
+    assert script.calls[1]["model"] == "strong-model"
+    assert script.calls[1]["sink"] is None  # no strong-model delta can reach the client
+    assert _collapse(_kinds(events)) == ["token", "retract:cascade", "response", "done"]
+    assert "strong answer" not in _tokens(events)
+    assert events[-2]["data"]["message"] == "strong answer"
+
+
+def test_failed_escalation_emits_no_retract(lg, monkeypatch) -> None:
+    script = Script(
+        {"deltas": (PAD + "weak answer",)}, {"deltas": ("part",), "raise": RuntimeError("x")}
+    )
+    monkeypatch.setattr(generate_module, "agenerate", script)
+    monkeypatch.setattr(generate_module, "strong_model", lambda: "strong-model")
+    monkeypatch.setattr(generate_module, "escalation_reason", lambda **_kw: "scripted")
+
+    events = _events(lg.post("/chat/stream", json=BODY))
+
+    assert script.calls[1]["sink"] is None
+    assert _collapse(_kinds(events)) == ["token", "response", "done"]
+    assert events[-2]["data"]["message"] == PAD + "weak answer"
+
+
+@pytest.mark.asyncio
+async def test_memory_extraction_not_streamed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A gateway call that is not the answer call (memory extractor, router) has no sink
+    even while the turn's TurnSink is set: only generate.py arms ``delta_sink``."""
+    from agents.streaming import TurnSink
+
+    sink = TurnSink()
+    tok = gateway.turn_sink.set(sink)
+    fake = FakeStream(_response(("x", "y")), deltas=("x", "y"))
+    monkeypatch.setattr(gateway, "get_async_client", lambda: stream_client(fake))
+    try:
+        await gateway.agenerate("s", [{"role": "user", "content": "q"}])
+    finally:
+        gateway.turn_sink.reset(tok)
+
+    assert sink.queue.qsize() == 0 and not sink.outstanding
+
+
+@pytest.mark.asyncio
+async def test_gateway_feeds_delta_sink_and_closes_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got: list[str] = []
+    fake = FakeStream(_response(("a", "b")), deltas=("a", "b"))
+    monkeypatch.setattr(gateway, "get_async_client", lambda: stream_client(fake))
+    tok = gateway.delta_sink.set(got.append)
+    try:
+        await gateway.agenerate("s", [{"role": "user", "content": "q"}])
+    finally:
+        gateway.delta_sink.reset(tok)
+
+    assert got == ["a", "b"]
+    assert fake.exited
+
+
+def test_lg_stream_refuses_when_guard_import_broken(lg, monkeypatch) -> None:
+    from agents.streaming import StreamGuardUnavailable
+
+    script = Script({"deltas": (PAD,)})
+    monkeypatch.setattr(generate_module, "agenerate", script)
+
+    def _broken():
+        raise StreamGuardUnavailable("broken")
+
+    monkeypatch.setattr(main_module, "get_guard", _broken)
+
+    resp = lg.post("/chat/stream", json=BODY)
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "stream_guard_unavailable"
+    assert script.calls == []  # no model call

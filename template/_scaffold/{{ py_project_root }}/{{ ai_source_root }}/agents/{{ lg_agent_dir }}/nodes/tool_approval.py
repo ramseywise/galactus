@@ -45,9 +45,7 @@ log = logging.getLogger(__name__)
 ALREADY_SENT = "already sent, not run again (replay)"
 UNKNOWN_REAPPROVE = "outcome unknown: approval consumed but the send was not recorded; re-approve"
 UNAVAILABLE = "not executed: tool unavailable; ask again to get a new approval"
-WRITE_FAILED = (
-    "attempted, tool reported failure; not retried, check the target before re-approving"
-)
+WRITE_FAILED = "attempted, tool reported failure; not retried, check the target before re-approving"
 ERRORED = "not executed: error (status=error)"
 
 

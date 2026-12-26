@@ -37,7 +37,26 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   different tools or trust levels; a single agent with verification is the baseline. `copier update` without
   `-d agent_topology=supervisor` renders `single` and removes `supervisor/` and its
   test; copier refuses a dirty project, so the removal appears as a git diff to
-  review.{% endif %}{% if include_approval_gate %}
+  review.{% endif %}{% if agent_surface == 'voice' %}
+  Surface is `voice` (`agent_surface=voice`): `voice/` is a **text-turn** surface. Typed
+  turns in, typed turns out; there is no audio in or out of the graph and no duplex session.
+  `voice/audio.py` holds speech-in and speech-out seams (Protocols, a pure
+  abstain / read-back / accept decision, a stub that refuses until configured; fakes live in
+  the tests, no provider ships and nothing here calls it). `voice/graph.py` runs one caller turn per invocation on an injected model
+  (none ships; tests script one). The model may say only four things (`say`, `tool_call`,
+  `confirm`, `end`), parsed strictly in `envelope.py`; a bad turn is a re-prompt, two in a
+  row abstain. `guard.py` checks every tool call (allow-list, forbidden keys at any depth,
+  argument validator, per-turn and session caps, repeat call) and returns refusals as values.
+  `confirm.py` writes only when the caller's yes names the version and hash last read back
+  and both still equal the draft; otherwise `stale`, no write. The read-back is rendered by
+  code and ends the invocation, so a yes can only confirm what an earlier turn read out. The
+  caller carries `guard`, `shown` and `draft` between invocations (no checkpointer); each is
+  validated on entry. The write is `noop_write`, inert: this confirm is the caller's own yes
+  and is not the approval gate, so an external or destructive write still needs a stored
+  approval the requester cannot grant. `spent_usd` defaults to 0.0 because nothing here
+  calls a paid model; wire a real meter before a live one (unknown spend refuses). Needs
+  `agent_topology=single` and no approval gate. `copier update` without
+  `-d agent_surface=voice` renders `chat` and removes `voice/` and its test.{% endif %}{% if include_approval_gate %}
   The send step is behind an approval gate: a paused run waits for `POST /chat/resume`
   from an approver who is on the `APPROVER_IDS` allow-list (comma-separated session ids;
   empty refuses every decision) and is not the requester. The approver reads the stored
@@ -108,11 +127,46 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   (`include_approval_gate` is off).{% endif %}
   Limits: only fake tools have run; no live MCP server was tested.
 {% endif -%}
+{% if primary_chat_agent in ["lg_agent", "both"] -%}
+  **Token streaming (additive).** `POST /chat/stream` takes the same body as `POST /chat`
+  and answers with one SSE response (same session auth, no lookup id). Events (closed set,
+  `agents/streaming.py`): `token`, `retract{reason}`, `response` (the `/chat` body), `error{code}`,
+  `done`. **A client must honour `retract`:** label or discard the partial text; `response` is
+  authoritative. Reasons: `verifier` (a grader rejected the draft), `cascade` (the strong model
+  replaced it), `guard`, `stall`, `replace` (tool-turn narration), `error`. Replacement text is
+  only ever in `response`. Every token passes the output scrubber first; `retract` never
+  un-sends a leaked secret, so it is not the leak control. Exceptions reach the client as
+  `error{internal}` only, preceded by `retract{error}` if text was already sent.
+  Exhausted verifier retries now return a stated refusal on both `/chat` and the stream
+  (a `/chat` behaviour change); with the approval gate on, the draft streams before the grader
+  runs and is retracted on reject. The gate-off render passes no grader, so the verifier retract
+  is unreachable there until a caller supplies one. If the guard cannot be imported the stream
+  returns 503 `stream_guard_unavailable` before any model call.
+{% endif -%}
 {% if primary_chat_agent in ["adk_agent", "both"] -%}
 - `{{ adk_agent_dir }}/` — {% if primary_chat_agent == "both" %}the same assistant role built on Google ADK (comparison implementation){% else %}the user-facing chat agent (Google ADK){% endif %}:
   router + sub-agents (`direct_agent`, `rag_agent`), prompt files under
   `prompts/`, FastAPI HTTP edge under `api/`.
-{% endif -%}
+
+  **Token streaming (breaking change from the earlier `/chat`).** `POST /chat` now takes
+  `{session_id, message}` only and returns `{"status": "accepted", "request_id": ...}`; the
+  server mints `request_id`. Read the reply from `GET /chat/stream?session_id=&request_id=`
+  (SSE, one consumer per turn; unknown, foreign, claimed and malformed ids all return the same
+  404). `user_id` is no longer a client field: the principal comes from
+  {% if frontend_backend_topology == "split_service" %}`middleware.auth.get_current_user_id` (a bearer token; any other auth failure is 503 `stream_auth_unavailable`){% else %}the gateway key (`gateway:<hash>`), or `dev:local` when `AUTH_DISABLED` is set and no key is configured{% endif %}.
+  Events (closed set, defined in `agents/streaming.py`): `token`, `retract{reason}`, `response`,
+  `error{code}`, `done`. **A client must honour `retract`:** it means discard the tokens shown
+  for this turn; the `response` event (or an `error`) is authoritative. Error events carry a
+  code, never exception text.
+{% if include_security_guards %}  Streamed tokens are scrubbed incrementally with a holdback, and the final `message` and
+  `suggestions` pass the output guard. If the guard cannot be imported, `/chat` and
+  `/chat/stream` return 503 `stream_guard_unavailable` rather than stream unscrubbed text.
+{% else %}  **Caveat:** this render has no output guard (`include_security_guards` is off), so streamed
+  tokens are not scrubbed, exactly like the reply they replace. Turn the guards on before
+  exposing this to untrusted users.
+{% endif %}{% if frontend_backend_topology != "split_service" %}  **Caveat:** `AUTH_DISABLED` with no gateway key makes every caller the same principal
+  (`dev:local`); use it for local development only.
+{% endif %}{% endif -%}
 {% if include_rag_agent -%}
 - `rag_agent/` — the retrieval backend (LangGraph + embedding vector store).
   Serves `POST /api/v1/retrieval` — the contract the MCP `search_articles`

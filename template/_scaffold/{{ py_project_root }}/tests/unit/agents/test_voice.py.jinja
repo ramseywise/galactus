@@ -1,0 +1,437 @@
+"""Offline tests for the text-turn voice surface: a scripted model, no network, no key."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from agents.{{ lg_agent_dir }}.voice.confirm import (
+    ConfirmGate,
+    Draft,
+    Shown,
+    noop_write,
+    render_readback,
+)
+from agents.{{ lg_agent_dir }}.voice.envelope import (
+    BadTurn,
+    Confirm,
+    End,
+    Say,
+    ToolCall,
+    escalate,
+    parse_turn,
+)
+from agents.{{ lg_agent_dir }}.voice.graph import build_graph, derive_asked, is_yes
+from agents.{{ lg_agent_dir }}.voice.guard import Allowed, Refused, ToolGuard, VoiceLimits
+
+
+def _t(**kw: object) -> str:
+    return json.dumps(kw)
+
+
+# ---- envelope ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        "[1, 2]",
+        '{"type": "shout", "text": "hi"}',
+        '{"type": "say", "text": "hi", "extra": 1}',
+        '{"type": "say"}',
+        '{"type": "say", "text": 5}',
+        '{"type": "tool_call", "name": "x", "args": [1]}',
+        '{"type": "confirm", "version": true}',
+        '{"type": "end", "abstain": "yes"}',
+        None,
+        b"\xff\xfe",
+        "x" * 9000,
+    ],
+)
+def test_envelope_bad_input_is_a_bad_turn_not_an_exception(raw: object) -> None:
+    assert isinstance(parse_turn(raw), BadTurn)
+
+
+def test_envelope_parses_each_turn_type() -> None:
+    assert parse_turn(_t(type="say", text="hi")) == Say("hi")
+    assert parse_turn(_t(type="tool_call", name="update_draft", args={"items": []})) == ToolCall(
+        "update_draft", {"items": []}
+    )
+    assert parse_turn(_t(type="confirm")) == Confirm(None, None)
+    assert parse_turn(_t(type="end", abstain=True, reason="r")) == End(True, "r")
+
+
+def test_envelope_escalates_after_two_bad_turns() -> None:
+    assert escalate(1) is None
+    assert escalate(2) == End(abstain=True, reason="bad_turns")
+
+
+# ---- guard -------------------------------------------------------------------------
+
+
+def _guard(**limits: int) -> ToolGuard:
+    return ToolGuard({"look": lambda a: isinstance(a.get("q"), str)}, VoiceLimits(**limits))
+
+
+def test_guard_allows_a_valid_call() -> None:
+    assert _guard().check("look", {"q": "a"}, 0.0) == Allowed("look", {"q": "a"})
+
+
+def test_guard_refuses_a_tool_outside_the_allow_list() -> None:
+    assert _guard().check("drop_table", {}, 0.0) == Refused("tool_outside_allow_list:drop_table")
+
+
+def test_guard_refuses_non_mapping_arguments() -> None:
+    assert _guard().check("look", ["q"], 0.0) == Refused("bad_arguments:not_a_mapping")
+
+
+def test_forbidden_arg_refused() -> None:
+    verdict = _guard().check("look", {"q": "a", "tenant_id": "other"}, 0.0)
+    assert verdict == Refused("forbidden_argument:tenant_id")
+
+
+def test_nested_forbidden_arg_refused() -> None:
+    guard = ToolGuard({"look": lambda a: True})
+    assert guard.check("look", {"q": {"deep": [{"API_KEY": "x"}]}}, 0.0) == Refused(
+        "forbidden_argument:api_key"
+    )
+
+
+def test_guard_refuses_arguments_the_validator_rejects() -> None:
+    assert _guard().check("look", {"q": 5}, 0.0) == Refused("bad_arguments:look")
+
+
+def test_guard_refuses_when_spend_is_unknown() -> None:
+    assert _guard().check("look", {"q": "a"}, None) == Refused("spend_unknown")
+
+
+def test_guard_per_turn_cap_and_reset_by_begin_turn() -> None:
+    guard = _guard(max_calls_per_turn=1)
+    assert isinstance(guard.check("look", {"q": "a"}, 0.0), Allowed)
+    assert guard.check("look", {"q": "b"}, 0.0) == Refused("turn_cap")
+    guard.begin_turn()
+    assert isinstance(guard.check("look", {"q": "b"}, 0.0), Allowed)
+
+
+def test_guard_session_cap() -> None:
+    guard = _guard(max_calls_per_session=1)
+    assert isinstance(guard.check("look", {"q": "a"}, 0.0), Allowed)
+    guard.begin_turn()
+    assert guard.check("look", {"q": "b"}, 0.0) == Refused("session_cap")
+
+
+def test_guard_repeat_call_refused() -> None:
+    guard = _guard()
+    assert isinstance(guard.check("look", {"q": "a"}, 0.0), Allowed)
+    assert guard.check("look", {"q": "a"}, 0.0) == Refused("repeat_call")
+
+
+def test_guard_forbidden_attempts_become_fatal() -> None:
+    guard = _guard(max_forbidden_attempts=2)
+    first = guard.check("look", {"token": "x"}, 0.0)
+    second = guard.check("look", {"token": "x"}, 0.0)
+    assert isinstance(first, Refused) and not first.fatal
+    assert isinstance(second, Refused) and second.fatal
+
+
+def test_refused_calls_do_not_count_toward_caps() -> None:
+    guard = _guard(max_calls_per_turn=1, max_calls_per_session=1)
+    guard.check("nope", {}, 0.0)
+    guard.check("look", {"q": 1}, 0.0)
+    guard.check("look", {"q": "a", "token": "x"}, 0.0)
+    guard.check("look", {"q": "a"}, None)
+    assert (guard.turn_calls, guard.session_calls) == (0, 0)
+    assert isinstance(guard.check("look", {"q": "a"}, 0.0), Allowed)
+
+
+def test_guard_state_round_trips_and_rejects_bad_json() -> None:
+    guard = _guard()
+    guard.check("look", {"q": "a"}, 0.0)
+    again = ToolGuard.from_json(guard.to_json(), guard.validators)
+    assert again.to_json() == guard.to_json()
+    for bad in (
+        "nope",
+        "[]",
+        '{"turn_calls": -1}',
+        json.dumps({**json.loads(guard.to_json()), "turn_calls": True}),
+    ):
+        with pytest.raises(ValueError):
+            ToolGuard.from_json(bad, guard.validators)
+
+
+# ---- confirm -----------------------------------------------------------------------
+
+
+def _draft(version: int = 1, items: list[str] | None = None) -> Draft:
+    return Draft(version, {"items": items if items is not None else ["tea"]})
+
+
+def _gate() -> tuple[ConfirmGate, list[Draft]]:
+    writes: list[Draft] = []
+    return ConfirmGate(write=writes.append), writes
+
+
+def test_matching_confirm_writes() -> None:
+    gate, writes = _gate()
+    draft = _draft()
+    shown = render_readback(draft)
+    result = gate.confirm(shown.version, shown.hash, shown, draft)
+    assert result.outcome == "written" and writes == [draft]
+
+
+def test_stale_version_does_not_write() -> None:
+    gate, writes = _gate()
+    old = render_readback(_draft(1))
+    result = gate.confirm(old.version, old.hash, old, _draft(2))
+    assert result.outcome == "stale" and not writes
+    assert result.readback is not None and result.readback.version == 2
+
+
+def test_edited_draft_with_same_version_is_stale_by_hash() -> None:
+    gate, writes = _gate()
+    shown = render_readback(_draft(1, ["tea"]))
+    result = gate.confirm(shown.version, shown.hash, shown, _draft(1, ["tea", "cake"]))
+    assert result.outcome == "stale" and not writes
+
+
+def test_confirm_refuses_wrong_caller_hash() -> None:
+    gate, writes = _gate()
+    draft = _draft()
+    shown = render_readback(draft)
+    result = gate.confirm(shown.version, "0" * 64, shown, draft)
+    assert result.outcome == "stale" and not writes
+
+
+def test_confirm_with_nothing_shown_is_stale_not_a_crash() -> None:
+    gate, writes = _gate()
+    result = gate.confirm(1, "x", None, _draft())
+    assert result.outcome == "stale" and not writes
+
+
+def test_empty_draft_not_written() -> None:
+    gate, writes = _gate()
+    for draft in (_draft(1, []), Draft(1, {}), None):
+        shown = render_readback(draft) if draft else None
+        asked = (shown.version, shown.hash) if shown else (1, "x")
+        result = gate.confirm(asked[0], asked[1], shown, draft)
+        assert result.outcome == "incomplete"
+    assert not writes
+
+
+def test_non_ascii_hash_does_not_raise() -> None:
+    gate, writes = _gate()
+    draft = _draft()
+    result = gate.confirm(1, "é" * 64, render_readback(draft), draft)
+    assert result.outcome == "stale" and not writes
+
+
+def test_noop_write_is_inert() -> None:
+    assert noop_write(_draft()) is None
+
+
+def test_draft_and_shown_reject_bad_shapes() -> None:
+    assert Draft.from_dict({"version": True, "args": {}}) is None
+    assert Draft.from_dict({"version": 1}) is None
+    assert Shown.from_dict({"version": 1, "hash": 2, "text": ""}) is None
+    assert Shown.from_dict("x") is None
+
+
+# ---- graph -------------------------------------------------------------------------
+
+
+class Script:
+    """Scripted model: replays raw turns in order, then repeats the last one."""
+
+    def __init__(self, *turns: str) -> None:
+        self.turns = list(turns)
+        self.views: list[dict] = []
+
+    async def __call__(self, view: dict) -> str:
+        self.views.append(view)
+        return self.turns[min(len(self.views) - 1, len(self.turns) - 1)]
+
+
+def _cfg(tenant: str | None = "acme") -> dict:
+    return {"configurable": {"tenant_id": tenant} if tenant is not None else {}}
+
+
+def _run(
+    model, utterance: str, carry: dict | None = None, *, cfg: dict | None = None, **kw
+) -> dict:
+    graph = build_graph(model, **kw)
+    state = {"utterance": utterance, **(carry or {})}
+    return asyncio.run(graph.ainvoke(state, cfg or _cfg()))
+
+
+def _carry(out: dict) -> dict:
+    return {k: out.get(k) for k in ("guard", "shown", "draft")}
+
+
+_UPDATE = _t(type="tool_call", name="update_draft", args={"items": ["tea"]})
+
+
+def test_scripted_dialogue_reaches_written() -> None:
+    writes: list[Draft] = []
+    kw = {"gate": ConfirmGate(write=writes.append)}
+    first = _run(Script(_t(type="say", text="One moment."), _UPDATE), "I want tea", **kw)
+    assert first["status"] == "awaiting_caller" and "I have: tea" in first["replies"][-1]
+    second = _run(Script(_t(type="confirm")), "yes", _carry(first), **kw)
+    assert second["status"] == "written" and len(writes) == 1
+    third = _run(Script(_t(type="end", reason="done")), "thanks", _carry(second), **kw)
+    assert third["status"] == "ended"
+
+
+def test_confirm_across_two_invocations() -> None:
+    writes: list[Draft] = []
+    kw = {"gate": ConfirmGate(write=writes.append)}
+    first = _run(Script(_UPDATE), "tea please", **kw)
+    carry = _carry(first)
+    assert carry["shown"] is not None and carry["draft"] is not None
+    # Without the shown read-back carried over, the same yes is stale and writes nothing.
+    lost = _run(Script(_t(type="confirm")), "yes", {**carry, "shown": None}, **kw)
+    assert lost["status"] == "stale" and not writes
+    ok = _run(Script(_t(type="confirm")), "yes", carry, **kw)
+    assert ok["status"] == "written" and len(writes) == 1
+
+
+def test_guard_counters_survive_invocations() -> None:
+    call = _t(type="tool_call", name="look", args={"q": "a"})
+    kw = {"tools": {"look": _look}, "limits": VoiceLimits(max_calls_per_session=1)}
+    first = _run(Script(call, _t(type="end")), "hi", **kw)
+    assert first["status"] == "ended"
+    second = _run(Script(call, _t(type="end")), "again", _carry(first), **kw)
+    assert second["tool_results"][0]["refused"] == "session_cap"
+
+
+async def _look(args: dict, tenant: str) -> list[str]:
+    return [f"{tenant}:{args['q']}"]
+
+
+def test_tool_runs_with_tenant_from_config_and_result_reaches_the_model() -> None:
+    model = Script(_t(type="tool_call", name="look", args={"q": "a"}), _t(type="end"))
+    out = _run(model, "hi", tools={"look": _look}, cfg=_cfg("acme"))
+    assert model.views[1]["tool_results"] == [{"tool": "look", "result": ["acme:a"]}]
+    assert out["status"] == "ended"
+    assert "acme" not in json.dumps(model.views[0])
+
+
+def test_forbidden_arg_call_ends_refused() -> None:
+    bad = _t(type="tool_call", name="look", args={"q": "a", "tenant_id": "other"})
+    out = _run(Script(bad), "hi", tools={"look": _look})
+    assert out["status"] == "refused" and out["reason"] == "forbidden_argument:tenant_id"
+
+
+def test_stale_confirm_does_not_write() -> None:
+    writes: list[Draft] = []
+    kw = {"gate": ConfirmGate(write=writes.append)}
+    first = _run(Script(_UPDATE), "tea", **kw)
+    carry = _carry(first)
+    carry["draft"] = Draft(2, {"items": ["tea", "cake"]}).to_dict()
+    out = _run(Script(_t(type="confirm")), "yes", carry, **kw)
+    assert out["status"] == "stale" and not writes
+    assert out["shown"]["version"] == 2
+
+
+def test_confirm_without_a_yes_writes_nothing() -> None:
+    writes: list[Draft] = []
+    kw = {"gate": ConfirmGate(write=writes.append)}
+    carry = _carry(_run(Script(_UPDATE), "tea", **kw))
+    out = _run(Script(_t(type="confirm")), "no, make it two", carry, **kw)
+    assert out["status"] == "not_confirmed" and not writes
+
+
+def test_confirm_fields_disagree_with_utterance_refused() -> None:
+    writes: list[Draft] = []
+    kw = {"gate": ConfirmGate(write=writes.append)}
+    carry = _carry(_run(Script(_UPDATE), "tea", **kw))
+    forged = _t(type="confirm", version=carry["shown"]["version"], hash="f" * 64)
+    out = _run(Script(forged), "yes", carry, **kw)
+    assert out["status"] == "refused" and out["reason"] == "confirm_fields_disagree"
+    assert not writes
+
+
+def test_confirm_fields_that_agree_are_accepted() -> None:
+    writes: list[Draft] = []
+    kw = {"gate": ConfirmGate(write=writes.append)}
+    carry = _carry(_run(Script(_UPDATE), "tea", **kw))
+    shown = carry["shown"]
+    ok = _t(type="confirm", version=shown["version"], hash=shown["hash"])
+    assert _run(Script(ok), "yes", carry, **kw)["status"] == "written"
+
+
+def test_empty_draft_through_the_graph_is_incomplete() -> None:
+    empty = _t(type="tool_call", name="update_draft", args={"items": []})
+    carry = _carry(_run(Script(empty), "nothing"))
+    out = _run(Script(_t(type="confirm")), "yes", carry)
+    assert out["status"] == "incomplete"
+
+
+def test_confirm_in_the_same_invocation_as_the_read_back_is_impossible() -> None:
+    # The read-back ends the invocation, so a yes spoken before it cannot confirm it.
+    writes: list[Draft] = []
+    model = Script(_UPDATE, _t(type="confirm"))
+    out = _run(model, "yes", gate=ConfirmGate(write=writes.append))
+    assert out["status"] == "awaiting_caller" and not writes and len(model.views) == 1
+
+
+def test_endless_say_loop_abstains() -> None:
+    model = Script(_t(type="say", text="still here"))
+    out = _run(model, "hi", max_steps=5)
+    assert out["status"] == "abstained" and out["reason"] == "max_steps"
+    assert len(model.views) == 5
+
+
+def test_two_bad_turns_in_a_row_abstain_and_one_is_a_reprompt() -> None:
+    model = Script("garbage", _t(type="say", text="ok"), "garbage", "garbage")
+    out = _run(model, "hi")
+    assert out["status"] == "abstained" and out["reason"] == "bad_turns"
+    assert model.views[1]["error"] == "not_json"
+
+
+def test_model_error_abstains_without_leaking_the_message() -> None:
+    async def boom(view: dict) -> str:
+        raise RuntimeError("sk-secret-key")
+
+    out = _run(boom, "hi")
+    assert out["status"] == "abstained" and "sk-secret" not in json.dumps(out)
+
+
+def test_unreadable_tenant_refuses_before_any_model_call() -> None:
+    model = Script(_t(type="end"))
+    for cfg in (_cfg(None), _cfg(""), _cfg("  ")):
+        out = _run(model, "hi", cfg=cfg)
+        assert out["status"] == "refused" and out["reason"] == "tenant_unreadable"
+    assert not model.views
+
+
+def test_bad_carried_state_refuses() -> None:
+    model = Script(_t(type="end"))
+    assert _run(model, "hi", {"guard": "garbage"})["reason"] == "bad_guard_state"
+    assert _run(model, "hi", {"draft": {"version": "x"}})["reason"] == "bad_draft_state"
+    assert not model.views
+
+
+def test_unknown_spend_refuses_tool_calls() -> None:
+    model = Script(_t(type="tool_call", name="look", args={"q": "a"}), _t(type="end"))
+    out = _run(model, "hi", tools={"look": _look}, spent_usd=lambda: None)
+    assert out["tool_results"] == [{"tool": "look", "refused": "spend_unknown"}]
+
+
+def test_a_failing_tool_is_reported_to_the_model_without_its_message() -> None:
+    async def broken(args: dict, tenant: str) -> None:
+        raise RuntimeError("password=hunter2")
+
+    model = Script(_t(type="tool_call", name="look", args={"q": "a"}), _t(type="end"))
+    out = _run(model, "hi", tools={"look": broken})
+    assert out["tool_results"] == [{"tool": "look", "error": "tool_failed"}]
+    assert "hunter2" not in json.dumps(model.views)
+
+
+def test_is_yes_and_derive_asked() -> None:
+    assert is_yes("Yes.") and is_yes(" yeah! ") and not is_yes("yes but add milk")
+    shown = Shown(3, "abc", "t")
+    assert derive_asked("yes", shown) == (3, "abc")
+    assert derive_asked("no", shown) is None
