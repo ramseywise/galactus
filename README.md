@@ -171,6 +171,7 @@ Each run is working code with its own tests and documentation.
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
 | `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
+| `runs/ai/deep-research` | Offline demo of the template's deep research loop: quoted claims checked against fetched text, a code-enforced budget, scripted model, no live search | [README](runs/ai/deep-research/README.md) |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |
 | `runs/ai/knowledge-graph` | Knowledge-graph extraction with gates and a blind judge | [README](runs/ai/knowledge-graph/README.md), [design](runs/ai/knowledge-graph/docs/DESIGN.md) |
 | `runs/ml/fraud` | Tabular ML case study that ends in a refusal, not a metric | [README](runs/ml/fraud/README.md), [design](runs/ml/fraud/docs/DESIGN.md) |

@@ -98,5 +98,10 @@ def test_a_row_with_a_column_dropped_is_refused_on_both_paths(trained, features,
 
 def test_a_standin_run_saves_no_model(credit_run, monkeypatch, tmp_path):
     monkeypatch.setattr(credit_run, "MODELS_ROOT", tmp_path / "models")
+    # The stand-in CSV is gitignored and absent on CI. This test checks the control flow
+    # (a standin run returns before any save), not the data, so feed it the synthetic twin.
+    monkeypatch.setattr(
+        credit_run, "load_standin", lambda: cf.prepare_frame(credit_synthetic.raw_frame(0))
+    )
     credit_run.main(["--frame", "standin", "--models", "logistic"])
     assert not (tmp_path / "models").exists()

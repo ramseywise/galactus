@@ -4,6 +4,7 @@ can have that a tree does not (early-stopping split, warm start, scaling outside
 from __future__ import annotations
 
 import inspect
+import types
 from typing import ClassVar
 
 import numpy as np
@@ -48,6 +49,14 @@ def test_device_is_cpu_even_when_mps_and_cuda_report_available(data, monkeypatch
     x, y = data
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    # torch's own optimizer step then asks the (faked) accelerator for its current stream,
+    # which on a CUDA build with no GPU reaches for a real driver. Stub that one call so the
+    # test checks the estimator's device choice, not the host's hardware.
+    monkeypatch.setattr(
+        torch.accelerator,
+        "current_stream",
+        lambda *a, **k: types.SimpleNamespace(is_capturing=lambda: False),
+    )
     est = TorchMLPClassifier(**FAST).fit(x, y)
     assert {p.device.type for p in est.net_.parameters()} == {"cpu"}
 

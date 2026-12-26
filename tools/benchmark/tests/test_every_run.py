@@ -36,6 +36,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 UNREADABLE = reasons.RUN_OUTPUT_UNREADABLE
 MTIME = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
 NINE_RUNS = {
+    "ai/deep-research",
     "ai/document-assistant",
     "ai/knowledge-graph",
     "ai/marketing-comms",
