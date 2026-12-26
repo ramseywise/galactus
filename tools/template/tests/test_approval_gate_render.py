@@ -84,7 +84,7 @@ def _render(dst: Path, *data: str) -> Path:
 def _run_agent_tests(root: Path) -> None:
     # The render carries its own dependencies (jwt for middleware, the sqlite saver), so
     # it runs in its own environment, not this repo's.
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_NO_SYNC")}
     result = subprocess.run(
         ["uv", "run", "pytest", "tests/unit/agents", "-q", "-p", "no:cacheprovider"],
         cwd=root,

@@ -22,6 +22,7 @@ class FakeStream:
         self._deltas = deltas
         self._raise_after = raise_after
         self.exited = False
+        self.kwargs: dict = {}
 
     async def __aenter__(self) -> FakeStream:
         return self
@@ -44,4 +45,14 @@ class FakeStream:
 
 
 def stream_client(fake: FakeStream) -> SimpleNamespace:
-    return SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kw: fake))
+    """A client whose ``messages.stream`` records the request kwargs on ``fake.kwargs``.
+
+    Recording matches the duplicates in ``test_llm_client``: a test can assert what the
+    gateway sent (model, max_tokens, system), not only what came back.
+    """
+
+    def _stream(**kwargs: object) -> FakeStream:
+        fake.kwargs.update(kwargs)
+        return fake
+
+    return SimpleNamespace(messages=SimpleNamespace(stream=_stream))

@@ -68,7 +68,11 @@ def test_adk_unguarded_render_has_no_guardrails_import(tmp_path: Path) -> None:
 @pytest.mark.slow
 def test_adk_guarded_render_imports_guards_lazily(tmp_path: Path) -> None:
     root = _render(
-        tmp_path / "adkg", "-d", "primary_chat_agent=adk_agent", "-d", "include_security_guards=true"
+        tmp_path / "adkg",
+        "-d",
+        "primary_chat_agent=adk_agent",
+        "-d",
+        "include_security_guards=true",
     )
     text = (root / STREAMING).read_text()
     assert "GUARDS_RENDERED = True" in text

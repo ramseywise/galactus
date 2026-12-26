@@ -72,7 +72,7 @@ def _render(dst: Path, *data: str) -> Path:
 
 def _pytest_in(root: Path, *args: str) -> None:
     # The render carries its own dependencies, so it runs in its own environment.
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_NO_SYNC")}
     result = subprocess.run(
         ["uv", "run", "pytest", *args, "-q", "-p", "no:cacheprovider"],
         cwd=root,

@@ -31,6 +31,20 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+      # Capability renders (topology, approval gate, tool boundary, memory, deep
+      # research, token streaming, voice, audio): each renders with its flag on and
+      # runs the render's own agent tests with this job's full env (the template
+      # job syncs only the dev group). Slow (~4-5 min), so excluded from the plain run.
+      - run: >-
+          uv run pytest -m slow -q
+          tools/template/tests/test_agent_topology_render.py
+          tools/template/tests/test_approval_gate_render.py
+          tools/template/tests/test_tool_boundary_render.py
+          tools/template/tests/test_long_term_memory_render.py
+          tools/template/tests/test_deep_research_render.py
+          tools/template/tests/test_token_streaming_render.py
+          tools/template/tests/test_voice_surface_render.py
+          tools/template/tests/test_audio_render.py
       # The shell hook suites under .claude/hooks/tests (need bash + jq; ubuntu-latest has both).
       - run: make test-hooks
 

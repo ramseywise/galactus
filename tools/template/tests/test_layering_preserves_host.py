@@ -51,7 +51,7 @@ def _render(dst: Path, *data: str) -> None:
     ]  # fmt: skip
     for item in data:
         argv += ["-d", item]
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_NO_SYNC")}
     result = subprocess.run(
         [*argv, str(REPO_ROOT), str(dst)],
         capture_output=True,
