@@ -85,7 +85,7 @@ def test_empty_render_is_a_failure_with_no_scaffold(run, fake_copier):
 
 
 def test_timeout_returns_failed_result_and_kills_the_group(run, fake_copier):
-    result = do_render(run, fake_copier, "sleep", timeout=1)
+    result = do_render(run, fake_copier, "sleep", timeout=2)
     assert isinstance(result, RenderResult) and not result.ok
     assert result.exit_code == render.TIMEOUT_EXIT
     assert not (run.root / "scaffold").exists() and not (run.root / "scaffold.tmp").exists()

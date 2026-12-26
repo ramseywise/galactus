@@ -263,7 +263,7 @@ def _run(
     }
     with open_checkpointer(run_dir) as saver:
         graph = build_graph(ctx, saver)
-        _guarded_invoke(ctx, lambda: graph.invoke(initial, config))
+        _guarded_invoke(ctx, lambda: graph.invoke(initial, config, durability=DURABILITY))
         return _report(graph, config, run_dir, args.dry_run)
 
 
@@ -287,6 +287,12 @@ def _read_decision(args: argparse.Namespace) -> dict[str, Any] | None:
         return GateDecision.model_validate(value).model_dump(mode="json")  # A14
     except (ValueError, ValidationError) as err:
         raise CliError(f"invalid gate decision: {err}") from err
+
+
+# Each step's checkpoint is committed before the next step starts. With LangGraph's default
+# ("async") a SIGKILL in the step after a gate can land before that gate's checkpoint is
+# written: the decision is lost and the artifact on disk is the killed process's redraft.
+DURABILITY = "sync"
 
 
 def _unsaved_step(snap: Any) -> bool:
@@ -335,7 +341,9 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
                     f"decision token {sent!r} is not for the pending gate (expected "
                     f"{expected!r}); nothing was changed"
                 )
-            _guarded_invoke(ctx, lambda: graph.invoke(Command(resume=decision), config))
+            _guarded_invoke(
+                ctx, lambda: graph.invoke(Command(resume=decision), config, durability=DURABILITY)
+            )
         elif snap.next or _unsaved_step(snap):
             if decision is not None:
                 raise CliError(
@@ -343,7 +351,7 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
                 )
             # A run killed mid-node, or one whose node finished and whose checkpoint was not
             # written: the node's stored writes are applied, it is not run a second time.
-            _guarded_invoke(ctx, lambda: graph.invoke(None, config))
+            _guarded_invoke(ctx, lambda: graph.invoke(None, config, durability=DURABILITY))
         elif decision is not None:
             raise CliError("the run has finished; the decision would be ignored")
         return _report(graph, config, run_dir, args.dry_run)
