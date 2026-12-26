@@ -27,6 +27,9 @@ Each check below names its inputs and the outcome you can observe from outside (
 **Rule.** A failed tool call, including an unknown tool and a tool that raised, is returned as an error (`is_error: true`, or `ToolError` on an MCP server) with the same message text, and is logged once. A success body that carries a rate-limit or quota message is classified as transient before the model sees it.
 **Detail.** `agent-reliability.md §1` (the bullet under the table), `§7`; `agent-tools.md`.
 **Conformance check.** Call a tool with a bad argument, call an unknown tool name, and call a tool whose body returns "rate limit exceeded" with no error flag. Expect the first two to come back with the error flag set and the original message text, one log line each, and the third to be classified transient (retried, or reported as an error) and not passed to the model as ordinary evidence.
+
+Python conformance test: `template/mcp/{{ py_mcp_server_slug }}/tests/test_server.py.jinja::test_backend_failure_is_an_error_result` (raises `ToolError`; the client sees `is_error` with the same text). The TypeScript twin (`isError: true`) has no executable test yet; it is compile-checked only.
+
 **Implemented by.** galactus#72.4, #77.3; librarian#251 item 1.
 
 ## 4. Spend reservations and settlement
@@ -47,7 +50,7 @@ Each check below names its inputs and the outcome you can observe from outside (
 
 **Rule.** A grader that errored, timed out or abstained is counted as such, never as 0 or 1. Ungraded examples are reported beside the score. A report states trial count, held-out status, judge calibration, any spend stop (the run is then marked incomplete) and uncertainty.
 **Detail.** `agent-eval.md §7` (only heuristic or calibrated graders gate), `§9` (graders can abstain); `agent-uncertainty.md §2`. Eval model clients use the same timeout and retry budget as production (`template/llm/llm_kit.py`).
-**Conformance check.** Run a 10-example eval where the grader raises on 3 examples. Expect the report to show 7 graded and 3 ungraded, a score computed over the 7 and labelled with that denominator, and a failing exit if the ungraded share is above the configured limit. Then fail 3 provider calls in a row on a paid run and expect it to stop and report `incomplete`.
+**Conformance check.** Run a 10-example eval where the grader raises on 3 examples. Expect the report to show 7 graded and 3 ungraded, a score computed over the 7 and labelled with that denominator, and a failing exit if the ungraded share is above the configured limit. Then fail 3 provider calls in a row on a paid run and expect it to stop and report `incomplete`. Finally, read the report: expect trial count, held-out status, judge calibration and an uncertainty figure, each present or explicitly `not reported`, never absent.
 **Implemented by.** galactus#80, #47, #51, #54; kiez#32, #41, #47 items 4 and 5; librarian#245.
 
 ## 7. Human approval boundaries
@@ -66,7 +69,8 @@ Each check below names its inputs and the outcome you can observe from outside (
 
 ## Not verified
 
-- No project runs these checks yet; each implementing issue adds its own, and the red run is recorded there.
+- `tests/docs/test_reliability_contract.py` checks shape and pointers only (sections, labels, resolvable `§` references, implementing issues, README row). No runtime has run any conformance check; each implementing issue adds its own, and the red run is recorded there.
 - The Kiez and Librarian issue lists are taken from the #81 table and issue bodies read on 2026-12-26; the exact mapping of each issue item to a policy was not confirmed with their owners.
 - The spend-reservation expiry period and the ungraded-share limit are left to each project; no default is proposed.
-- The `ToolError` import path against the `fastmcp>=2.0.0` floor (galactus#72 decision) is unchecked.
+- `ToolError` is imported from `fastmcp.exceptions` and runs under the `>=4.2,<5` floor (`test_server.py`, 3 passed on a copier render); 2.x and 3.x are not tested.
+- The TypeScript MCP tool's `isError: true` reaching a real client is unrun (no TS test runner in the template).
