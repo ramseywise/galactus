@@ -34,3 +34,9 @@ class State(TypedDict):
     # sent | approval_denied | approval_expired | approval_unavailable | draft_rejected
     terminal: NotRequired[Annotated[str | None, _last]]
 {%- endif %}
+{%- if include_long_term_memory %}
+    # Long-term memory. `memory_seq` orders this turn's write against others; `memory_status`
+    # (ok | no_identity | unavailable | blocked) is for tests and holds no user data.
+    memory_seq: NotRequired[Annotated[int, _last]]
+    memory_status: NotRequired[Annotated[str, _last]]
+{%- endif %}

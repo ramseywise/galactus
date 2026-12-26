@@ -109,9 +109,10 @@ try:
     # nothing executes (AIT-51). With Supabase unconfigured it answers 503, or
     # serves DEV_USER_ID when AUTH_DISABLED=1 (local dev).
     chat_auth: list = [Depends(get_current_user_id)]
-{%- if include_approval_gate %}
+{%- if include_approval_gate or include_long_term_memory %}
     # The requester of /chat and the approver of /chat/resume both come from the
-    # session, never from the body (agent-safety.md section 4).
+    # session, never from the body (agent-safety.md section 4). Long-term memory scopes
+    # its namespace to the same id.
     session_user = get_current_user_id
 {%- endif %}
 {%- if agent_topology == 'supervisor' %}
@@ -122,7 +123,7 @@ try:
 except ImportError:
     # frontend_backend_topology != split_service — middleware/ wasn't scaffolded
     chat_auth = []
-{%- if include_approval_gate %}
+{%- if include_approval_gate or include_long_term_memory %}
 
     async def session_user() -> None:
         return None
@@ -146,7 +147,7 @@ async def chat(request: ChatRequest, tenant_id: str | None = Depends(chat_scope)
         "configurable": {"thread_id": request.thread_id, "tenant_id": tenant_id}
     }
 {%- else %}
-{%- if include_approval_gate %}
+{%- if include_approval_gate or include_long_term_memory %}
 async def chat(
     request: ChatRequest, requester_id: str | None = Depends(session_user)
 ) -> ChatResponse:

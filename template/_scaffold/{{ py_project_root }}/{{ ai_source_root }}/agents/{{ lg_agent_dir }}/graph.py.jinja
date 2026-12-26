@@ -13,9 +13,9 @@ from .nodes.approval import (
         .add_node("await_approval", await_approval_node)
         .add_node("send", send_node)
 {%- endmacro -%}
-{%- macro approval_edges() -%}
+{%- macro approval_edges(source="generate") -%}
         .add_conditional_edges(
-            "generate",
+            "{{ source }}",
             route_after_generate,
             {"end": END, "request_approval": "request_approval"},
         )
@@ -34,6 +34,9 @@ from .nodes.approval import (
     # first: a draft that fails the grader never gets an approval row.
     return builder.compile(
         checkpointer=checkpointer if checkpointer is not None else get_checkpointer(),
+{%- if include_long_term_memory %}
+        store=get_store(),
+{%- endif %}
         interrupt_before=["request_approval"],
     )
 {%- endmacro -%}
@@ -51,11 +54,19 @@ from typing import Literal
 from langgraph.graph import END, START, StateGraph
 
 from .checkpointer import get_checkpointer
+{%- if include_long_term_memory %}
+from .memory import get_store
+{%- endif %}
 {%- if include_approval_gate %}
 {{ approval_imports() }}
 {%- endif %}
+{%- if not include_long_term_memory %}
 from .nodes.generate import generate_node
+{%- endif %}
 from .nodes.guardrail import guardrail_node
+{%- if include_long_term_memory %}
+from .nodes.memory import extract_memory_node, generate_with_memory
+{%- endif %}
 from .nodes.retrieve import retrieve_node
 from .state import State
 
@@ -69,15 +80,25 @@ def build_graph({% if include_approval_gate %}checkpointer=None{% endif %}):
         StateGraph(State)
         .add_node("guardrail", guardrail_node)
         .add_node("retrieve", retrieve_node)
+{%- if include_long_term_memory %}
+        .add_node("generate", generate_with_memory)
+        .add_node("extract_memory", extract_memory_node)
+{%- else %}
         .add_node("generate", generate_node)
+{%- endif %}
 {%- if include_approval_gate %}
         {{ approval_nodes() }}
 {%- endif %}
         .add_edge(START, "guardrail")
         .add_conditional_edges("guardrail", _route_after_guardrail, ["retrieve", "generate"])
         .add_edge("retrieve", "generate")
+{%- if include_long_term_memory %}
+        .add_edge("generate", "extract_memory")
+{%- endif %}
 {%- if include_approval_gate %}
-        {{ approval_edges() }}
+        {{ approval_edges("extract_memory" if include_long_term_memory else "generate") }}
+{%- elif include_long_term_memory %}
+        .add_edge("extract_memory", END)
 {%- else %}
         .add_edge("generate", END)
 {%- endif %}
@@ -85,7 +106,11 @@ def build_graph({% if include_approval_gate %}checkpointer=None{% endif %}):
 {%- if include_approval_gate %}
     {{ approval_compile() }}
 {%- else %}
+{%- if include_long_term_memory %}
+    return builder.compile(checkpointer=get_checkpointer(), store=get_store())
+{%- else %}
     return builder.compile(checkpointer=get_checkpointer())
+{%- endif %}
 {%- endif %}
 {%- else -%}
 from __future__ import annotations
@@ -93,11 +118,19 @@ from __future__ import annotations
 from langgraph.graph import END, START, StateGraph
 
 from .checkpointer import get_checkpointer
+{%- if include_long_term_memory %}
+from .memory import get_store
+{%- endif %}
 {%- if include_approval_gate %}
 {{ approval_imports() }}
 {%- endif %}
+{%- if not include_long_term_memory %}
 from .nodes.generate import generate_node
+{%- endif %}
 from .nodes.guardrail import guardrail_node
+{%- if include_long_term_memory %}
+from .nodes.memory import extract_memory_node, generate_with_memory
+{%- endif %}
 from .state import State
 
 
@@ -105,14 +138,24 @@ def build_graph({% if include_approval_gate %}checkpointer=None{% endif %}):
     builder = (
         StateGraph(State)
         .add_node("guardrail", guardrail_node)
+{%- if include_long_term_memory %}
+        .add_node("generate", generate_with_memory)
+        .add_node("extract_memory", extract_memory_node)
+{%- else %}
         .add_node("generate", generate_node)
+{%- endif %}
 {%- if include_approval_gate %}
         {{ approval_nodes() }}
 {%- endif %}
         .add_edge(START, "guardrail")
         .add_edge("guardrail", "generate")
+{%- if include_long_term_memory %}
+        .add_edge("generate", "extract_memory")
+{%- endif %}
 {%- if include_approval_gate %}
-        {{ approval_edges() }}
+        {{ approval_edges("extract_memory" if include_long_term_memory else "generate") }}
+{%- elif include_long_term_memory %}
+        .add_edge("extract_memory", END)
 {%- else %}
         .add_edge("generate", END)
 {%- endif %}
@@ -120,6 +163,10 @@ def build_graph({% if include_approval_gate %}checkpointer=None{% endif %}):
 {%- if include_approval_gate %}
     {{ approval_compile() }}
 {%- else %}
+{%- if include_long_term_memory %}
+    return builder.compile(checkpointer=get_checkpointer(), store=get_store())
+{%- else %}
     return builder.compile(checkpointer=get_checkpointer())
+{%- endif %}
 {%- endif %}
 {%- endif %}
