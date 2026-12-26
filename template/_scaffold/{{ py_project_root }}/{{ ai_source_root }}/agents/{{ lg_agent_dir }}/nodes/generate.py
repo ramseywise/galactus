@@ -335,8 +335,16 @@ async def generate_node(state: State, config: RunnableConfig | None = None) -> d
             if block.type != "tool_use":
                 continue
             tool = tools_by_name.get(block.name)
+            # is_error tells the model the call failed; without it a failure reads as a
+            # successful result whose text happens to describe an error (#77 item 3).
+            is_error = False
             if tool is None:
-                result_text = f"Unknown tool: {block.name}"
+                # Policy: a name outside this session's tool list is refused, never
+                # resolved some other way. Recorded like any other refusal.
+                result_text = f"refused: unknown tool {block.name!r}"
+                is_error = True
+                log.warning("tool.unknown", extra={"tool": block.name})
+                refusals.append({"tool": block.name, "reason": "unknown_tool"})
             else:
                 try:
                     stall.record_tool_call(block.name, block.input)
@@ -373,12 +381,15 @@ async def generate_node(state: State, config: RunnableConfig | None = None) -> d
                     )
                 except Exception as exc:
                     result_text = f"Tool error: {exc}"
+                    is_error = True
+                    log.warning("tool.error", exc_info=True, extra={"tool": block.name})
             # Guard layer 2 -- an MCP tool reaches servers this graph does not
             # own, so its result is untrusted text about to re-enter the prompt.
             result_text = filter_content(result_text, source=f"tool:{block.name}").text
-            tool_results.append(
-                {"type": "tool_result", "tool_use_id": block.id, "content": result_text}
-            )
+            tool_result = {"type": "tool_result", "tool_use_id": block.id, "content": result_text}
+            if is_error:
+                tool_result["is_error"] = True
+            tool_results.append(tool_result)
         messages.append({"role": "user", "content": tool_results})
 
     _withdraw("replace")

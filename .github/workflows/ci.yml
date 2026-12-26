@@ -99,11 +99,11 @@ jobs:
       - run: bash tools/template/check-versions.sh
 
   # Report-only (#80.3): known-vulnerability scan of the locked runtime set.
-  # Flip continue-on-error to false once a clean run on main has been seen, and
-  # every current finding is either fixed or has a documented ignore.
+  # continue-on-error sits on the step, not the job: a job-level one still shows a
+  # red check. Remove it once a clean run on main has been seen, and every current
+  # finding is either fixed or has a documented ignore.
   audit:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -114,6 +114,7 @@ jobs:
       # --no-emit-project: the project itself is not on PyPI, so pip-audit cannot resolve it.
       - run: uv export --frozen --no-dev --no-hashes --no-emit-project --format requirements-txt -o audit-requirements.txt
       - run: uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt
+        continue-on-error: true
 
   # Lints this repo's workflows, then the workflows of two renders (default
   # docker/agentic with the eval gate, and a TypeScript backend), so a Jinja

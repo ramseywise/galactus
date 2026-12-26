@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 {% if include_approval_gate -%}
 import json
+{% endif -%}
 import logging
+{% if include_approval_gate -%}
 import sqlite3
 {% endif -%}
 from contextlib import asynccontextmanager
@@ -36,8 +38,8 @@ from .verification_loop import {% if include_approval_gate %}DraftGrader, {% end
 
 _graph = None
 _STREAM_IDLE_TIMEOUT_S = 30  # no event for this long: stream_timeout, withdraw, close
-{%- if include_approval_gate %}
 log = logging.getLogger(__name__)
+{%- if include_approval_gate %}
 # What an unreadable store or checkpointer looks like. Anything else is a bug and surfaces
 # as the catch-all 500, not as a stable 503 that reads like an infrastructure fault.
 _UNREADABLE = (sqlite3.Error, OSError, RuntimeError)
@@ -420,4 +422,6 @@ async def chat_resume(
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request, exc: Exception) -> JSONResponse:
+    # The client gets a bare 500; the traceback goes to the log, or nobody ever sees it.
+    log.error("http.unhandled", exc_info=exc, extra={"path": request.url.path})
     return JSONResponse(status_code=500, content={"detail": "Internal error"})

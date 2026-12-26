@@ -15,6 +15,8 @@ import uuid
 import httpx
 from dotenv import load_dotenv
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 load_dotenv()
 
@@ -29,7 +31,9 @@ mcp = FastMCP("{{ mcp_server_name }}")
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
+)
 async def search_articles(query: str) -> str:
     """Search the project's knowledge base for relevant articles.
 
@@ -44,7 +48,12 @@ async def search_articles(query: str) -> str:
         query: Natural language search query.
 
     Returns:
-        Retrieved article context, or an error message if the retrieval backend is unreachable.
+        Retrieved article context.
+
+    Raises:
+        ToolError: the retrieval backend is unreachable or returned an HTTP error.
+            The client receives an error result (isError) carrying the message,
+            not a successful call whose text happens to describe a failure.
     """
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT) as client:
@@ -54,7 +63,7 @@ async def search_articles(query: str) -> str:
             )
             r.raise_for_status()
     except httpx.HTTPError as exc:
-        return f"[retrieval backend unavailable: {exc}]"
+        raise ToolError(f"retrieval backend unavailable: {exc}") from exc
 
     data = r.json()
     context = data.get("context") or "(no matching articles found)"

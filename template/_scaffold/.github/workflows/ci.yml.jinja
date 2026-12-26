@@ -24,13 +24,13 @@ jobs:
       test-command: "uv run pytest tests/unit -q"
 
   # Report-only: known-vulnerability scan of the runtime dependencies. Make it
-  # blocking (drop continue-on-error) once a run on main is clean and each finding
+  # blocking (drop the step's continue-on-error; a job-level one would still show a
+  # red check) once a run on main is clean and each finding
   # is fixed or has a documented ignore. No uv.lock ships with the scaffold, so
   # this resolves like `uv sync` does; once you commit uv.lock, add --frozen to
   # audit exactly what you deploy.
   audit:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
         with:
@@ -38,6 +38,7 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
       - run: uv export --no-dev --no-hashes --no-emit-project --format requirements-txt -o audit-requirements.txt
       - run: uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt
+        continue-on-error: true
 {%- endif %}
 {%- if scaffold_full_project and has_typescript and ts_project_root != '' and primary_backend_language in ['typescript', 'both'] and frontend_backend_topology != 'split_service' %}
 

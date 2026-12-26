@@ -423,13 +423,16 @@ jobs:
       # Guards the __unchosen_* prune: the chosen language must survive at the
       # real slug and the other must be gone. A naive alias where both slugs
       # resolved to mcp_server_slug deleted BOTH trees, leaving only README.md.
-      - name: Python MCP server — assert tree + sync
+      - name: Python MCP server — assert tree, sync, test
         if: matrix.tier == 'test-mcp-py'
         run: |
           test -f out/mcp/render-test/src/server.py
           test -f out/mcp/render-test/pyproject.toml
           if ls -d out/mcp/*__unchosen* >/dev/null 2>&1; then echo "FAIL: unchosen MCP tree survived the prune"; exit 1; fi
           cd out/mcp/render-test && uv sync
+          # The first scaffold test (#72 item 4): tool list, read-only hint, and a
+          # backend failure that must reach the client as an error result.
+          uv run pytest -q
 
   # ml/deep (include_deep_learning) installs torch, a large wheel: scheduled and
   # manual runs only. The step at the end fails when the torch tests were skipped,

@@ -1,0 +1,58 @@
+"""First test for the MCP server, run through an in-memory client (no stdio, no network).
+
+The retrieval backend is replaced with httpx.MockTransport, so the failure case is a
+real HTTP 503 going through the tool's own error path.
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+from fastmcp import Client
+
+from src import server
+
+
+def _backend(monkeypatch: pytest.MonkeyPatch, handler) -> None:
+    real_client = httpx.AsyncClient
+
+    def client_with_mock_transport(*args, **kwargs):
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(server.httpx, "AsyncClient", client_with_mock_transport)
+
+
+async def test_lists_search_articles_as_read_only() -> None:
+    async with Client(server.mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    assert "search_articles" in tools
+    annotations = tools["search_articles"].annotations
+    assert annotations is not None
+    assert annotations.read_only_hint is True
+    assert annotations.destructive_hint is False
+
+
+async def test_backend_failure_is_an_error_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    _backend(monkeypatch, lambda request: httpx.Response(503, json={"detail": "down"}))
+
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp("search_articles", {"query": "refunds"})
+
+    assert result.is_error is True
+    text = " ".join(block.text for block in result.content if block.type == "text")
+    assert "retrieval backend unavailable" in text
+    assert "503" in text
+
+
+async def test_backend_success_returns_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = {"context": "Refunds take 5 days.", "confidence": 0.8}
+    _backend(monkeypatch, lambda request: httpx.Response(200, json=body))
+
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp("search_articles", {"query": "refunds"})
+
+    assert not result.is_error
+    text = " ".join(block.text for block in result.content if block.type == "text")
+    assert "Refunds take 5 days." in text
+    assert "[confidence: 0.80]" in text

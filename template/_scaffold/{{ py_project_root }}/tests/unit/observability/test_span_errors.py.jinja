@@ -1,0 +1,85 @@
+"""_span and trace_span absorb tracing failures, never the caller's own exception."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import contextmanager
+
+import pytest
+
+from observability import spans, tracing
+
+
+class _Span:
+    def set_attribute(self, key: str, value: object) -> None:
+        pass
+
+
+class _Tracer:
+    def __init__(self, *, fail_on_enter: bool = False, fail_on_exit: bool = False) -> None:
+        self.fail_on_enter = fail_on_enter
+        self.fail_on_exit = fail_on_exit
+
+    @contextmanager
+    def start_as_current_span(self, name: str, attributes: dict):
+        if self.fail_on_enter:
+            raise RuntimeError("exporter down")
+        yield _Span()
+        if self.fail_on_exit:
+            raise RuntimeError("exporter down")
+
+
+def _use(monkeypatch: pytest.MonkeyPatch, tracer: _Tracer) -> None:
+    monkeypatch.setattr(spans, "_otel_available", True)
+    monkeypatch.setattr(spans, "_tracer", tracer)
+
+
+def test_the_callers_exception_leaves_unchanged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _use(monkeypatch, _Tracer())
+
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(ValueError, match="backend down"),
+        spans.execute_tool_span(tool_name="lookup"),
+    ):
+        raise ValueError("backend down")
+
+    assert not [r for r in caplog.records if r.getMessage() == "otel.span.failed"]
+
+
+def test_a_span_that_cannot_start_runs_the_block_without_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use(monkeypatch, _Tracer(fail_on_enter=True))
+    ran = []
+
+    with spans.execute_tool_span(tool_name="lookup") as span:
+        ran.append(span)
+
+    assert ran == [None]
+
+
+def test_a_span_that_fails_on_exit_is_absorbed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _use(monkeypatch, _Tracer(fail_on_exit=True))
+
+    with caplog.at_level(logging.WARNING), spans.execute_tool_span(tool_name="lookup"):
+        pass
+
+    assert [r for r in caplog.records if r.getMessage() == "otel.span.failed"]
+
+
+class _ProviderTracer:
+    @contextmanager
+    def span(self, name: str, **attributes):
+        yield _Span()
+
+
+def test_trace_span_lets_the_callers_exception_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tracing, "get_tracer", _ProviderTracer)
+
+    with pytest.raises(ValueError, match="backend down"), tracing.trace_span("work"):
+        raise ValueError("backend down")

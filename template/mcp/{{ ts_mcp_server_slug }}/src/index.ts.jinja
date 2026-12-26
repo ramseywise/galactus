@@ -51,7 +51,9 @@ server.registerTool(
       });
       if (!res.ok) {
         return {
-          content: [{ type: "text" as const, text: `[retrieval backend unavailable: HTTP ${res.status}]` }],
+          // isError: the client must see a failed call, not a success whose text describes one.
+          isError: true,
+          content: [{ type: "text" as const, text: `retrieval backend unavailable: HTTP ${res.status}` }],
         };
       }
       const data = (await res.json()) as { context?: string; confidence?: number };
@@ -62,7 +64,8 @@ server.registerTool(
       };
     } catch (err) {
       return {
-        content: [{ type: "text" as const, text: `[retrieval backend unavailable: ${String(err)}]` }],
+        isError: true,
+        content: [{ type: "text" as const, text: `retrieval backend unavailable: ${String(err)}` }],
       };
     } finally {
       clearTimeout(timeout);

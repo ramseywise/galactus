@@ -242,9 +242,7 @@ def _safe_cut(history: list[dict], cut: int) -> int:
     """
     while cut > 0:
         tail = history[cut:]
-        if _block_ids(tail, "tool_result", "tool_use_id") <= _block_ids(
-            tail, "tool_use", "id"
-        ):
+        if _block_ids(tail, "tool_result", "tool_use_id") <= _block_ids(tail, "tool_use", "id"):
             return cut
         cut -= 1
     return 0
@@ -319,8 +317,7 @@ def compact_history(
     tail = history[cut:]
 
     conversation_text = "\n".join(
-        f"{msg['role'].upper()}: {_render_content(msg['content'])}"
-        for msg in to_summarise
+        f"{msg['role'].upper()}: {_render_content(msg['content'])}" for msg in to_summarise
     )
     # A custom summarisation instruction replaces Anthropic's default one rather
     # than adding to it (compaction docs, "Write your own summarization prompt":
