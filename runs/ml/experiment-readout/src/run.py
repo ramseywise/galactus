@@ -45,9 +45,7 @@ from ml.stats_testing.sequential import (  # noqa: E402
 TOL = {"cuped": 0.03, "ipw": 0.05, "match": 0.07, "rdd": 0.4}  # did: interval coverage, see gates()
 MDE = rd.TRUE_RANDOMISED
 MIN_POWER = 0.80
-STOPPED_EARLY_NOTE = (
-    "stopped at look {k}: estimate biased away from zero; the interval is fixed-sample and under-covers"
-)
+STOPPED_EARLY_NOTE = "stopped at look {k}: estimate biased away from zero; the interval is fixed-sample and under-covers"
 
 
 def classify(ci: tuple[float, float], power_at_mde: float) -> str:
@@ -66,7 +64,9 @@ def readout_experiment(ds: rd.Dataset, n_looks: int = 5, expected_ratio: float =
     t = df.t.to_numpy()
     srm = srm_check(int(t.sum()), int((1 - t).sum()), expected_ratio)
     if srm.flagged:
-        return _sec(ds.name, "abstain", reason="sample ratio mismatch", truth=ds.truth, srm_p=srm.p_value)
+        return _sec(
+            ds.name, "abstain", reason="sample ratio mismatch", truth=ds.truth, srm_p=srm.p_value
+        )
     res = cuped_adjust(df.y.to_numpy(), df[["x_pre"]], t, ds.timing)
     n_arm = int(min(t.sum(), (1 - t).sum()))
     d = MDE / float(df.y.std())
@@ -82,20 +82,36 @@ def readout_experiment(ds: rd.Dataset, n_looks: int = 5, expected_ratio: float =
     seq = sequential_decision(zs, bounds)
     mw = mann_whitney_test(df.spend[df.t == 1].to_numpy(), df.spend[df.t == 0].to_numpy())
     return _sec(
-        ds.name, verdict, truth=ds.truth, effect=res.effect, ci=(res.ci_low, res.ci_high),
-        naive_effect=res.naive_effect, variance_reduction=res.variance_reduction,
+        ds.name,
+        verdict,
+        truth=ds.truth,
+        effect=res.effect,
+        ci=(res.ci_low, res.ci_high),
+        naive_effect=res.naive_effect,
+        variance_reduction=res.variance_reduction,
         n_per_arm_needed_means=required_sample_size(d),
         n_per_arm_needed_conversion=required_sample_size_proportions(0.10, 0.12),
-        achieved_power_at_mde=power, srm_p=srm.p_value,
-        sequential={"decision": seq.decision, "look": seq.look, "stopped_early": seq.stopped_early,
-                    "label": STOPPED_EARLY_NOTE.format(k=seq.look) if seq.stopped_early else None},
+        achieved_power_at_mde=power,
+        srm_p=srm.p_value,
+        sequential={
+            "decision": seq.decision,
+            "look": seq.look,
+            "stopped_early": seq.stopped_early,
+            "label": STOPPED_EARLY_NOTE.format(k=seq.look) if seq.stopped_early else None,
+        },
         mann_whitney={"p": mw.p_value, "label": "exploratory, uncorrected for peeking"},
     )
 
 
 def _causal(name: str, res: CausalResult, truth: float, **extra) -> dict:
-    base = dict(estimand=res.estimand, truth=truth, assumptions=list(res.assumptions),
-                checks=res.checks, naive_effect=res.naive_effect, **extra)
+    base = dict(
+        estimand=res.estimand,
+        truth=truth,
+        assumptions=list(res.assumptions),
+        checks=res.checks,
+        naive_effect=res.naive_effect,
+        **extra,
+    )
     if res.abstain:
         return _sec(name, "abstain", reason=res.abstain, **base)
     return _sec(name, "effect", effect=res.effect, ci=res.ci, **base)
@@ -107,15 +123,43 @@ def build_readout(seed: int = 0, n_boot: int = 100) -> dict:
         readout_experiment(rd.randomised(n=120, seed=seed + 1, name="randomised_underpowered")),
     ]
     c = rd.confounded(seed=seed)
-    sections.append(_causal("ipw (confounded)", adjust_effect(c.frame, "t", "y", ["x1", "x2"], c.timing, "ipw", n_boot, seed), c.truth))
-    sections.append(_causal("matching (confounded)", adjust_effect(c.frame, "t", "y", ["x1", "x2"], c.timing, "match", max(n_boot // 2, 20), seed), c.truth))
+    sections.append(
+        _causal(
+            "ipw (confounded)",
+            adjust_effect(c.frame, "t", "y", ["x1", "x2"], c.timing, "ipw", n_boot, seed),
+            c.truth,
+        )
+    )
+    sections.append(
+        _causal(
+            "matching (confounded)",
+            adjust_effect(
+                c.frame, "t", "y", ["x1", "x2"], c.timing, "match", max(n_boot // 2, 20), seed
+            ),
+            c.truth,
+        )
+    )
     n = rd.confounded_nonoverlap(seed=seed)
-    sections.append(_causal("ipw (non-overlap)", adjust_effect(n.frame, "t", "y", ["x1", "x2"], n.timing, "ipw", n_boot, seed), n.truth))
+    sections.append(
+        _causal(
+            "ipw (non-overlap)",
+            adjust_effect(n.frame, "t", "y", ["x1", "x2"], n.timing, "ipw", n_boot, seed),
+            n.truth,
+        )
+    )
     h = rd.confounded_hidden(seed=seed)
-    sections.append(_causal("ipw (hidden confounder)", adjust_effect(h.frame, "t", "y", ["x1"], h.timing, "ipw", n_boot, seed), h.truth,
-                            note="estimate shown, assumption unverifiable"))
+    sections.append(
+        _causal(
+            "ipw (hidden confounder)",
+            adjust_effect(h.frame, "t", "y", ["x1"], h.timing, "ipw", n_boot, seed),
+            h.truth,
+            note="estimate shown, assumption unverifiable",
+        )
+    )
     for ds in (rd.did_panel(seed=seed), rd.did_violated(seed=seed)):
-        sections.append(_causal(ds.name, diff_in_diff(ds.frame, "unit", "t", "g", "y", post_start=6), ds.truth))
+        sections.append(
+            _causal(ds.name, diff_in_diff(ds.frame, "unit", "t", "g", "y", post_start=6), ds.truth)
+        )
     r = rd.rdd(seed=seed)
     res = regression_discontinuity(r.frame, "r", "y", 0.0)
     placebo = placebo_cutoff_check(r.frame, "r", "y", 0.0)
@@ -156,8 +200,12 @@ def gates(readout: dict) -> dict[str, bool]:
 
 
 def render_md(readout: dict, sweep: dict | None = None) -> str:
-    lines = [f"# Experiment readout (synthetic, seed {readout['seed']})", "",
-             "Outcomes: EFFECT (interval excludes 0), ABSTAIN (identification failed), INCONCLUSIVE (interval spans 0, power below 0.80).", ""]
+    lines = [
+        f"# Experiment readout (synthetic, seed {readout['seed']})",
+        "",
+        "Outcomes: EFFECT (interval excludes 0), ABSTAIN (identification failed), INCONCLUSIVE (interval spans 0, power below 0.80).",
+        "",
+    ]
     for s in readout["sections"]:
         lines.append(f"## {s['name']}")
         k = s["kind"]
@@ -165,31 +213,47 @@ def render_md(readout: dict, sweep: dict | None = None) -> str:
             lines.append(f"ABSTAIN: {s['reason']}")
         elif k == "inconclusive":
             lo, hi = s["ci"]
-            lines.append(f"INCONCLUSIVE: effect {s['effect']:.3f} [{lo:.3f}, {hi:.3f}]; power at MDE {s['achieved_power_at_mde']:.2f}. This is not evidence of no effect.")
+            lines.append(
+                f"INCONCLUSIVE: effect {s['effect']:.3f} [{lo:.3f}, {hi:.3f}]; power at MDE {s['achieved_power_at_mde']:.2f}. This is not evidence of no effect."
+            )
         else:
             lo, hi = s["ci"]
             est = s.get("estimand", "ATE (randomised)")
-            lines.append(f"EFFECT ({est}): {s['effect']:.3f} [{lo:.3f}, {hi:.3f}]; known truth {s['truth']}")
+            lines.append(
+                f"EFFECT ({est}): {s['effect']:.3f} [{lo:.3f}, {hi:.3f}]; known truth {s['truth']}"
+            )
         if s.get("naive_effect") is not None:
             lines.append(f"- baseline naive difference: {s['naive_effect']:.3f}")
         if "sequential" in s:
             q = s["sequential"]
-            lines.append(f"- sequential: {q['decision']}" + (f" at look {q['look']}" if q["look"] else ""))
+            lines.append(
+                f"- sequential: {q['decision']}" + (f" at look {q['look']}" if q["look"] else "")
+            )
             if q["label"]:
                 lines.append(f"- {q['label']}")
-            lines.append(f"- sample size needed per arm: {s['n_per_arm_needed_means']} (means), {s['n_per_arm_needed_conversion']} (conversion 10% -> 12%); variance cut {s['variance_reduction']:.2f}")
-            lines.append(f"- Mann-Whitney p={s['mann_whitney']['p']:.3g} ({s['mann_whitney']['label']})")
+            lines.append(
+                f"- sample size needed per arm: {s['n_per_arm_needed_means']} (means), {s['n_per_arm_needed_conversion']} (conversion 10% -> 12%); variance cut {s['variance_reduction']:.2f}"
+            )
+            lines.append(
+                f"- Mann-Whitney p={s['mann_whitney']['p']:.3g} ({s['mann_whitney']['label']})"
+            )
         if s.get("note"):
             lines.append(f"- {s['note']}")
         for a in s.get("assumptions", []):
             lines.append(f"- assumption: {a}")
         if s["name"] == "rdd" and s.get("placebo_ci"):
-            lines.append(f"- placebo cutoff CI: [{s['placebo_ci'][0]:.3f}, {s['placebo_ci'][1]:.3f}]")
+            lines.append(
+                f"- placebo cutoff CI: [{s['placebo_ci'][0]:.3f}, {s['placebo_ci'][1]:.3f}]"
+            )
         lines.append("")
     g = gates(readout)
     lines.append(f"Gates as designed: {sum(g.values())}/{len(g)}")
     if sweep:
-        lines += ["", "## Appendix: seed sweep", f"{sweep['n_seeds']} seeds; pass rate per gate (reported, not asserted):"]
+        lines += [
+            "",
+            "## Appendix: seed sweep",
+            f"{sweep['n_seeds']} seeds; pass rate per gate (reported, not asserted):",
+        ]
         lines += [f"- {k}: {v:.2f}" for k, v in sweep["pass_rate"].items()]
     return "\n".join(lines) + "\n"
 

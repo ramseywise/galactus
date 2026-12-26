@@ -498,7 +498,7 @@ def get_models(
         elif spec.optional_dep is not None:
             try:
                 reason = _optional_import(spec.optional_dep)
-            except Exception as exc:  # noqa: BLE001 - third-party import may fail any way; logged and the model is unavailable
+            except Exception as exc:
                 logger.error(
                     "model %r failed to import its dependency %r: %s: %s",
                     spec.name,

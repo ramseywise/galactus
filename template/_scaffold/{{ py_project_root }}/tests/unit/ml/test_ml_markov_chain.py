@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 import pytest
+
 from ml.markov import Abstain, MarkovChain, Refusal, Stationary
 
 

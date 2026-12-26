@@ -76,7 +76,8 @@ def removal_effects(
     if base <= 0:
         return Refusal("P(conversion) is 0: nothing to attribute")
     raw = {
-        s: 1.0 - _p_conv(P, [i for i in t_idx if i != ix[s]], ix[start], ix[conversion], ix[churn]) / base
+        s: 1.0
+        - _p_conv(P, [i for i in t_idx if i != ix[s]], ix[start], ix[conversion], ix[churn]) / base
         for s in candidates
     }
     positive = {s: v for s, v in raw.items() if v > 0}

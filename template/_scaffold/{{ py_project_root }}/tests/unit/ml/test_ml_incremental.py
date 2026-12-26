@@ -8,6 +8,7 @@ import sqlite3
 import numpy as np
 import pandas as pd
 import pytest
+
 from ml.ingest import (
     DataContractError,
     WatermarkCorruptError,
@@ -157,8 +158,10 @@ def test_nan_cursor_refused(store):
         return pd.DataFrame({"id": [1.0, np.nan], "amount": [1.0, 2.0]})
 
     contract = DataContract(
-        columns=(ColumnContract(name="id", dtype="float64"),
-                 ColumnContract(name="amount", dtype="float64")),
+        columns=(
+            ColumnContract(name="id", dtype="float64"),
+            ColumnContract(name="amount", dtype="float64"),
+        ),
         min_rows=1,
     )
     with pytest.raises(DataContractError):
@@ -167,11 +170,15 @@ def test_nan_cursor_refused(store):
 
 def test_timestamp_cursor_is_json_safe(store):
     def read_since(mark):
-        return pd.DataFrame({"id": pd.to_datetime(["2026-01-01", "2026-01-02"]), "amount": [1.0, 2.0]})
+        return pd.DataFrame(
+            {"id": pd.to_datetime(["2026-01-01", "2026-01-02"]), "amount": [1.0, 2.0]}
+        )
 
     contract = DataContract(
-        columns=(ColumnContract(name="id", dtype="datetime64[ns]"),
-                 ColumnContract(name="amount", dtype="float64")),
+        columns=(
+            ColumnContract(name="id", dtype="datetime64[ns]"),
+            ColumnContract(name="amount", dtype="float64"),
+        ),
         min_rows=1,
     )
     batch = read_incremental(read_since, "id", store, contract)

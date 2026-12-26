@@ -136,7 +136,9 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="seeds for the neural_bag and neural_gru rows only (default 3; 2 on tiny)",
     )
-    ap.add_argument("--neural-epochs", type=int, default=None, help="default 8 (newsgroups) or 15 (tiny)")
+    ap.add_argument(
+        "--neural-epochs", type=int, default=None, help="default 8 (newsgroups) or 15 (tiny)"
+    )
     ap.add_argument(
         "--probe", action="store_true", help="time 20 real steps, print the projection, exit"
     )
@@ -440,7 +442,9 @@ def main(argv: list[str] | None = None) -> int:
         write_summary(summary, args.out)
 
     # ── phase 4b: from-scratch neural rows, several seeds (cheap models only) ────
-    _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_idx, val_fraction, deadline)
+    _neural_rows(
+        args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_idx, val_fraction, deadline
+    )
     write_summary(summary, args.out)
 
     # ── phase 5: paired bootstrap, filling the intervals ─────────────────────────
@@ -590,7 +594,9 @@ def _neural_cut(args, tr_x, tr_y, val_fraction, deadline) -> dict[str, Any]:
     return plan
 
 
-def _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_idx, val_fraction, deadline):
+def _neural_rows(
+    args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_idx, val_fraction, deadline
+):
     """neural_bag and neural_gru: seed `args.seed` is the scored row, later seeds the spread."""
     try:
         from ml.deep.text_encoder import classify_fit
@@ -608,7 +614,10 @@ def _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_
         try:
             summary["meta"]["neural_cut"] = _neural_cut(args, tr_x, tr_y, val_fraction, deadline)
         except Exception as exc:  # noqa: BLE001
-            summary["meta"]["neural_cut"] = {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
+            summary["meta"]["neural_cut"] = {
+                "status": "error",
+                "reason": f"{type(exc).__name__}: {exc}",
+            }
     summary["meta"]["neural"] = {
         "epochs": args.neural_epochs,
         "max_length": args.neural_max_length,
@@ -636,7 +645,9 @@ def _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_
                         np.array_equal(est.train_idx_, fit_idx)
                         and np.array_equal(est.val_idx_, val_idx)
                     ):
-                        raise RuntimeError(f"{name} and the baseline did not train on the same rows")
+                        raise RuntimeError(
+                            f"{name} and the baseline did not train on the same rows"
+                        )
                     assert_vocab_from_fit_only(
                         est.vocab_,
                         [tr_x[i] for i in est.train_idx_],
@@ -669,7 +680,11 @@ def _neural_rows(args, summary, preds, tr_x, tr_y, te_x, te_y_arr, fit_idx, val_
                     preds[name] = p
                     _NEURAL_FITTED[arch] = est
                     models[name] = _scored(
-                        p, te_y_arr, k, n_train=int(est.n_train_), n_test=len(te_x),
+                        p,
+                        te_y_arr,
+                        k,
+                        n_train=int(est.n_train_),
+                        n_test=len(te_x),
                         fit_seconds=est.fit_seconds_,
                     ) | {
                         "stopped_by_budget": False,

@@ -53,7 +53,9 @@ def cuped_adjust(
 
     def diff(v: np.ndarray) -> tuple[float, float]:
         a, b = v[t], v[~t]
-        return float(a.mean() - b.mean()), float(np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b)))
+        return float(a.mean() - b.mean()), float(
+            np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
+        )
 
     effect, se = diff(y_adj)
     naive, naive_se = diff(y)

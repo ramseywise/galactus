@@ -48,19 +48,25 @@ def main(argv: list[str] | None = None) -> int:
     for label, sql in queries.items():
         s = columnar.scan_stats(con, sql)
         total = s.files_total if s.files_total is not None else s.files_read
-        print(f"  {label:<22} files {s.files_read}/{total}  rows {s.rows_scanned}  columns {sorted(s.projections)}")
+        print(
+            f"  {label:<22} files {s.files_read}/{total}  rows {s.rows_scanned}  columns {sorted(s.projections)}"
+        )
     print(
         f"bytes on disk: parquet {columnar.bytes_on_disk(DATA / 'events')}, "
         f"sqlite {columnar.bytes_on_disk(sqlite_path)} (layout and compression together)"
     )
 
     con.execute("CREATE TABLE raw_events AS SELECT * FROM events")
-    con.execute("CREATE TABLE raw_users AS SELECT DISTINCT user_id, 'user ' || user_id AS name FROM events")
+    con.execute(
+        "CREATE TABLE raw_users AS SELECT DISTINCT user_id, 'user ' || user_id AS name FROM events"
+    )
     print("models:", ", ".join(run_models(con, SQL_DIR)))
     results = {
         "not_null(amt)": not_null(con, "stg_events", "amt"),
         "unique(event_id)": unique(con, "stg_events", "event_id"),
-        "relationships(user_id)": relationships(con, "stg_events", "user_id", "raw_users", "user_id"),
+        "relationships(user_id)": relationships(
+            con, "stg_events", "user_id", "raw_users", "user_id"
+        ),
         "accepted_values(kind)": accepted_values(con, "stg_events", "kind", list(columnar.KINDS)),
     }
     for name, rows in results.items():

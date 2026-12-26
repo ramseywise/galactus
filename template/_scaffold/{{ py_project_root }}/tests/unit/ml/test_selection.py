@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pytest
+from sklearn.base import clone
+
 from ml.selection.registry import (
     RANDOM_STATE,
     ModelSpec,
@@ -10,7 +12,6 @@ from ml.selection.registry import (
     get_specs,
     valid_pairs,
 )
-from sklearn.base import clone
 
 
 def test_classification_binary_returns_baseline_and_candidates():

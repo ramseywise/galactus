@@ -177,6 +177,8 @@ Each run is working code with its own tests and documentation.
 | `runs/ml/lending` | Tabular ML case study | [README](runs/ml/lending/README.md), [design](runs/ml/lending/docs/DESIGN.md) |
 | `runs/ml/credit` | Tabular ML prototype; the reference for the ML branch of `/new` | [README](runs/ml/credit/README.md) |
 | `runs/ml/text-encoder` | Text classification: TF-IDF baseline against a fine-tuned encoder, with an int8 copy | [README](runs/ml/text-encoder/README.md), [findings](runs/ml/text-encoder/docs/FINDINGS.md) |
+| `runs/ml/columnar-transforms` | Columnar layout, a tested SQL transform layer, an incremental model and an SCD2 snapshot, on DuckDB over synthetic data | [README](runs/ml/columnar-transforms/README.md) |
+| `runs/ml/experiment-readout` | One experiment readout over synthetic data with known effects, exercising the template's stats-testing and causal toolkit | [README](runs/ml/experiment-readout/README.md) |
 | `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | kept local, not in this repository |
 | `runs/ml/customer segmentation` | Customer segmentation | none yet |
 

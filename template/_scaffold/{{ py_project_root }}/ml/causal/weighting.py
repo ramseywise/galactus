@@ -37,7 +37,9 @@ CALIPER_SD = 0.2
 MIN_BOOT_SUCCESS = 0.80  # bootstrap replicates that must yield an estimate before a CI is reported
 
 RULE_SMD = f"max SMD after adjustment > {MAX_SMD_AFTER}"
-RULE_OVERLAP = f"poor overlap: >{MAX_OUTSIDE_SHARE:.0%} of units outside [{PS_BAND[0]}, {PS_BAND[1]}]"
+RULE_OVERLAP = (
+    f"poor overlap: >{MAX_OUTSIDE_SHARE:.0%} of units outside [{PS_BAND[0]}, {PS_BAND[1]}]"
+)
 RULE_ESS = f"effective n < {MIN_ESS_FRACTION:.0%} of arm size"
 RULE_WEIGHT = f"extreme weight: one unit holds > {MAX_WEIGHT_SHARE:.0%} of total weight"
 RULE_MATCH = "matching dropped >20% of treated"
@@ -303,19 +305,39 @@ def adjust_effect(
 
     table = balance_table(df, treat, cols, w)
     overlap = overlap_report(ps, t, w, arm_n)
-    max_smd = float(table["smd_after"].abs().max()) if table["smd_after"].notna().all() else float("nan")
+    max_smd = (
+        float(table["smd_after"].abs().max()) if table["smd_after"].notna().all() else float("nan")
+    )
     checks = evaluate_checks(max_smd, overlap, share)
     failed = [rule for rule, ok in checks.items() if not ok]
     assumptions = (UNMEASURED_CONFOUNDING, "covariates are pre-treatment as declared in `timing`")
     details = {"balance": table, "overlap": overlap, "max_smd_after": max_smd, "propensity": ps}
 
     if failed:
-        return CausalResult(f"{method}", estimand, None, None, "; ".join(failed), assumptions, checks, details, naive)
+        return CausalResult(
+            f"{method}",
+            estimand,
+            None,
+            None,
+            "; ".join(failed),
+            assumptions,
+            checks,
+            details,
+            naive,
+        )
     if method == "ipw":
         eff, ci, se = ipw_ate(df, treat, outcome, cols, dict.fromkeys(cols, "pre"), n_boot, seed)
         if not np.isfinite(se):
             return CausalResult(
-                method, estimand, None, None, RULE_BOOT, assumptions, {**checks, RULE_BOOT: False}, details, naive
+                method,
+                estimand,
+                None,
+                None,
+                RULE_BOOT,
+                assumptions,
+                {**checks, RULE_BOOT: False},
+                details,
+                naive,
             )
     else:
         eff, _, _ = match_nearest(df, treat, outcome, cols, dict.fromkeys(cols, "pre"))
@@ -330,8 +352,26 @@ def adjust_effect(
                 boots.append(_weighted_effect(by, bt, bw))
         if len(boots) < max(2, MIN_BOOT_SUCCESS * n_boot):
             return CausalResult(
-                method, estimand, None, None, RULE_BOOT, assumptions, {**checks, RULE_BOOT: False}, details, naive
+                method,
+                estimand,
+                None,
+                None,
+                RULE_BOOT,
+                assumptions,
+                {**checks, RULE_BOOT: False},
+                details,
+                naive,
             )
         se = float(np.std(boots, ddof=1))
         ci = (eff - 1.96 * se, eff + 1.96 * se)
-    return CausalResult(method, estimand, float(eff), (float(ci[0]), float(ci[1])), None, assumptions, checks, details, naive)
+    return CausalResult(
+        method,
+        estimand,
+        float(eff),
+        (float(ci[0]), float(ci[1])),
+        None,
+        assumptions,
+        checks,
+        details,
+        naive,
+    )

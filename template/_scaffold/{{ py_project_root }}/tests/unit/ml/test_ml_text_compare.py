@@ -6,6 +6,7 @@ import copy
 
 import numpy as np
 import pytest
+
 from ml.text.compare import (
     Deadline,
     check_learning,
@@ -199,8 +200,11 @@ def test_unequal_train_rows_raise():
 
 def _with_neural(**over):
     s = _good()
-    rec = {**s["models"]["tfidf"], "stopped_by_budget": False,
-           "seed_spread": {"n": 3, "mean": 0.7, "min": 0.65, "max": 0.75}}
+    rec = {
+        **s["models"]["tfidf"],
+        "stopped_by_budget": False,
+        "seed_spread": {"n": 3, "mean": 0.7, "min": 0.65, "max": 0.75},
+    }
     rec.update(over)
     s["models"]["neural_bag"] = rec
     return s

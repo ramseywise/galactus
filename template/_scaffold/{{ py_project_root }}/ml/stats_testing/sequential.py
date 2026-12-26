@@ -27,9 +27,7 @@ def _no_crossing_prob(c: float, n_looks: int) -> float:
     t = np.arange(1, n_looks + 1) / n_looks
     cov = np.sqrt(np.minimum.outer(t, t) / np.maximum.outer(t, t))
     b = c * np.sqrt(n_looks / np.arange(1, n_looks + 1))
-    return float(
-        multivariate_normal.cdf(b, mean=np.zeros(n_looks), cov=cov, lower_limit=-b)
-    )
+    return float(multivariate_normal.cdf(b, mean=np.zeros(n_looks), cov=cov, lower_limit=-b))
 
 
 def obrien_fleming_bounds(n_looks: int, alpha: float = 0.05) -> list[float]:

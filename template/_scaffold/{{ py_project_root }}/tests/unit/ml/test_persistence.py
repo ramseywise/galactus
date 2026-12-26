@@ -13,6 +13,9 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.datasets import load_breast_cancer
+from sklearn.linear_model import LogisticRegression
+
 from ml.persistence import (
     METADATA_SUFFIX,
     ModelMetadata,
@@ -28,8 +31,6 @@ from ml.persistence import (
 )
 from ml.selection.registry import RANDOM_STATE
 from ml.workflows import run_classification
-from sklearn.datasets import load_breast_cancer
-from sklearn.linear_model import LogisticRegression
 
 
 @pytest.fixture(scope="module")

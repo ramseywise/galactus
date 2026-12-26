@@ -16,12 +16,22 @@ def _ts(minutes: int) -> datetime:
 
 # (batch_id, event_id, event_ts, amt, kind)
 BATCHES = {
-    1: [(1, 1, _ts(10), 10.0, "view"), (1, 2, _ts(11), 20.0, "buy"), (1, 3, _ts(12), 30.0, None), (1, 4, _ts(13), 40.0, "click")],
+    1: [
+        (1, 1, _ts(10), 10.0, "view"),
+        (1, 2, _ts(11), 20.0, "buy"),
+        (1, 3, _ts(12), 30.0, None),
+        (1, 4, _ts(13), 40.0, "click"),
+    ],
     # 5 is new; 2 is re-delivered with a new amount (MATCHED path).
     2: [(2, 5, _ts(20), 50.0, "buy"), (2, 2, _ts(11), 25.0, "buy")],
     # 6 is a LATE event: its event_ts is older than anything loaded, but it arrives last.
     # 3 goes NULL -> 'gold' (NULL-safe change); 2 changes again; 5 is re-delivered unchanged.
-    3: [(3, 6, _ts(1), 60.0, "view"), (3, 3, _ts(12), 30.0, "gold"), (3, 2, _ts(11), 26.0, "buy"), (3, 5, _ts(20), 50.0, "buy")],
+    3: [
+        (3, 6, _ts(1), 60.0, "view"),
+        (3, 3, _ts(12), 30.0, "gold"),
+        (3, 2, _ts(11), 26.0, "buy"),
+        (3, 5, _ts(20), 50.0, "buy"),
+    ],
 }
 
 REBUILD = (
@@ -63,7 +73,11 @@ def test_incremental_runs_equal_one_full_rebuild() -> None:
     assert con.execute("SELECT count(*) FROM fct_events").fetchone()[0] == 6  # late event 6 is in
     assert sum(r.updated for r in results) >= 1  # the MATCHED path ran, not just inserts
     assert [r.inserted for r in results] == [4, 1, 1]
-    assert [r.updated for r in results] == [0, 1, 2]  # batch 3: ids 3 (NULL->gold) and 2; id 5 unchanged
+    assert [r.updated for r in results] == [
+        0,
+        1,
+        2,
+    ]  # batch 3: ids 3 (NULL->gold) and 2; id 5 unchanged
 
 
 def test_all_batches_in_one_run_equal_the_rebuild() -> None:
@@ -111,7 +125,9 @@ def test_forced_replay_changes_nothing_and_keeps_ids_unique() -> None:
     replay = incremental_load(con, force_batch=2)  # bypasses the watermark
     assert (replay.inserted, replay.updated) == (0, 0)
     assert _state(con) == before
-    assert con.execute("SELECT count(*) - count(DISTINCT event_id) FROM fct_events").fetchone()[0] == 0
+    assert (
+        con.execute("SELECT count(*) - count(DISTINCT event_id) FROM fct_events").fetchone()[0] == 0
+    )
     assert replay.watermark == 2  # a replay does not move the watermark
     assert _same_as_rebuild(con)  # only batches 1 and 2 have arrived, so this is their rebuild
 
@@ -151,7 +167,9 @@ def test_snapshot_has_exactly_one_current_row_per_id() -> None:
     for i, t in enumerate(tiers):
         _customers(con, [(1, t), (2, "x")])
         _fold(con, i)
-    one = con.execute("SELECT id, count(*) FROM snap WHERE is_current GROUP BY id ORDER BY id").fetchall()
+    one = con.execute(
+        "SELECT id, count(*) FROM snap WHERE is_current GROUP BY id ORDER BY id"
+    ).fetchall()
     assert one == [(1, 1), (2, 1)]
     assert con.execute("SELECT count(*) FROM snap WHERE id = 1").fetchone()[0] == 4
 

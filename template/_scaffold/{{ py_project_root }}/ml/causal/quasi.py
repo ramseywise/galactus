@@ -41,7 +41,9 @@ def pre_trend_test(
     pre = panel[panel[time] < post_start]
     if pre[time].nunique() < MIN_PRE_PERIODS:
         return {"passes": False, "reason": f"fewer than {MIN_PRE_PERIODS} pre-periods"}
-    d = pre.assign(_t=pre[time].astype(float), _g=pre[treat].astype(float), _y=pre[outcome].astype(float))
+    d = pre.assign(
+        _t=pre[time].astype(float), _g=pre[treat].astype(float), _y=pre[outcome].astype(float)
+    )
     fit = smf.ols("_y ~ _g + _t + _g:_t", data=d).fit(
         cov_type="cluster", cov_kwds={"groups": d[unit]}, use_t=True
     )
@@ -80,7 +82,9 @@ def diff_in_diff(
     failed = [r for r, ok in checks.items() if not ok]
     details = {"n_clusters": n_clusters, "pre_trend": pre}
     if failed:
-        return CausalResult("did", "ATT (DiD)", None, None, "; ".join(failed), assumptions, checks, details)
+        return CausalResult(
+            "did", "ATT (DiD)", None, None, "; ".join(failed), assumptions, checks, details
+        )
     d = panel.assign(
         _post=(panel[time] >= post_start).astype(float),
         _g=panel[treat].astype(float),
@@ -93,13 +97,22 @@ def diff_in_diff(
     details["n_rows_dropped_nan"] = n_before - len(d)
     details["n_rows_used"] = len(d)
     formula = "_y ~ _g + _post + _g:_post"
-    clustered = smf.ols(formula, data=d).fit(cov_type="cluster", cov_kwds={"groups": d[cluster]}, use_t=True)
+    clustered = smf.ols(formula, data=d).fit(
+        cov_type="cluster", cov_kwds={"groups": d[cluster]}, use_t=True
+    )
     naive = smf.ols(formula, data=d).fit()
     lo, hi = clustered.conf_int().loc["_g:_post"]
     details["se_clustered"] = float(clustered.bse["_g:_post"])
     details["se_naive"] = float(naive.bse["_g:_post"])
     return CausalResult(
-        "did", "ATT (DiD)", float(clustered.params["_g:_post"]), (float(lo), float(hi)), None, assumptions, checks, details
+        "did",
+        "ATT (DiD)",
+        float(clustered.params["_g:_post"]),
+        (float(lo), float(hi)),
+        None,
+        assumptions,
+        checks,
+        details,
     )
 
 
@@ -158,11 +171,20 @@ def regression_discontinuity(
         "units cannot precisely control their running variable: density check is evidence only",
     )
     if failed:
-        return CausalResult("rdd", "LATE at cutoff", None, None, "; ".join(failed), assumptions, checks, details)
+        return CausalResult(
+            "rdd", "LATE at cutoff", None, None, "; ".join(failed), assumptions, checks, details
+        )
     est, se, n_eff = ests[1.0]
     details["n_in_window"] = n_eff
     return CausalResult(
-        "rdd", "LATE at cutoff", est, (est - 1.96 * se, est + 1.96 * se), None, assumptions, checks, details
+        "rdd",
+        "LATE at cutoff",
+        est,
+        (est - 1.96 * se, est + 1.96 * se),
+        None,
+        assumptions,
+        checks,
+        details,
     )
 
 
@@ -177,10 +199,22 @@ def placebo_cutoff_check(
     est, se, n = _local_linear(sub[running].to_numpy(float), sub[outcome].to_numpy(float), fake, h)
     if np.isnan(est) or np.isnan(se):
         return CausalResult(
-            "rdd-placebo", "LATE at cutoff", None, None, REASON_PLACEBO_THIN, (),
-            {REASON_PLACEBO_THIN: False}, {"fake_cutoff": fake, "n_in_window": n},
+            "rdd-placebo",
+            "LATE at cutoff",
+            None,
+            None,
+            REASON_PLACEBO_THIN,
+            (),
+            {REASON_PLACEBO_THIN: False},
+            {"fake_cutoff": fake, "n_in_window": n},
         )
     return CausalResult(
-        "rdd-placebo", "LATE at cutoff", est, (est - 1.96 * se, est + 1.96 * se), None, (),
-        {}, {"fake_cutoff": fake, "n_in_window": n},
+        "rdd-placebo",
+        "LATE at cutoff",
+        est,
+        (est - 1.96 * se, est + 1.96 * se),
+        None,
+        (),
+        {},
+        {"fake_cutoff": fake, "n_in_window": n},
     )

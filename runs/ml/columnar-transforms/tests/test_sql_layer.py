@@ -39,7 +39,9 @@ def test_models_run_in_filename_order_and_build_views() -> None:
     con = _con()
     # The numeric prefix is what puts staging first: a view cannot be created over a missing one.
     assert run_models(con, SQL_DIR) == ["01_staging_events.sql", "02_model_daily_spend.sql"]
-    rows = con.execute("SELECT day, kind, n_events, total_amt FROM model_daily_spend ORDER BY 1, 2").fetchall()
+    rows = con.execute(
+        "SELECT day, kind, n_events, total_amt FROM model_daily_spend ORDER BY 1, 2"
+    ).fetchall()
     assert len(rows) == 4
     assert sum(r[3] for r in rows) == pytest.approx(23.5)
 
@@ -51,12 +53,16 @@ def test_run_models_order_is_sorted() -> None:
 def test_all_four_checks_pass_on_clean_data() -> None:
     con = _con()
     run_models(con, SQL_DIR)
-    assert _run_all_checks(con) == {k: [] for k in ("not_null", "unique", "relationships", "accepted_values")}
+    assert _run_all_checks(con) == {
+        k: [] for k in ("not_null", "unique", "relationships", "accepted_values")
+    }
 
 
 def test_not_null_catches_seeded_nulls_that_reach_the_view() -> None:
     con = _con()
-    con.execute("INSERT INTO raw_events VALUES (5, 1, DATE '2024-01-03', NULL, 'buy'), (6, 1, DATE '2024-01-03', NULL, 'view')")
+    con.execute(
+        "INSERT INTO raw_events VALUES (5, 1, DATE '2024-01-03', NULL, 'buy'), (6, 1, DATE '2024-01-03', NULL, 'view')"
+    )
     run_models(con, SQL_DIR)
     assert con.execute("SELECT count(*) FROM stg_events").fetchone()[0] == 6  # staging hid nothing
     assert len(checks.not_null(con, "stg_events", "amt")) == 2
@@ -101,7 +107,10 @@ def test_accepted_values_flags_outsiders_and_null_unless_allowed() -> None:
     )
     run_models(con, SQL_DIR)
     strict = checks.accepted_values(con, "stg_events", "kind", KINDS)
-    assert sorted(r[0] for r in strict) == [10, 11]  # '  VIEW ' is normalised by staging, so it passes
+    assert sorted(r[0] for r in strict) == [
+        10,
+        11,
+    ]  # '  VIEW ' is normalised by staging, so it passes
     lax = checks.accepted_values(con, "stg_events", "kind", KINDS, allow_null=True)
     assert [r[0] for r in lax] == [10]
 

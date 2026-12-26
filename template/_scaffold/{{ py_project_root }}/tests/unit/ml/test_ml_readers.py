@@ -7,6 +7,7 @@ import sys
 
 import pandas as pd
 import pytest
+
 from ml.config import IngestSettings
 from ml.ingest import (
     DataContractError,
@@ -92,8 +93,12 @@ def test_sql_passes(monkeypatch, tmp_path):
     s = _settings(monkeypatch, tmp_path)
     conn = _conn_with_rows(5)
     frame = read_sql_checked(
-        lambda dsn: conn, "select id, amount from t where id >= ?", CONTRACT, s,
-        max_rows=100, params=(2,),
+        lambda dsn: conn,
+        "select id, amount from t where id >= ?",
+        CONTRACT,
+        s,
+        max_rows=100,
+        params=(2,),
     )
     assert list(frame["id"]) == [2, 3, 4]
 

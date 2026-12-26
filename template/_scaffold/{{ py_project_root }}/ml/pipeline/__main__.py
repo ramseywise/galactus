@@ -113,7 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except PartitionLockedError as exc:
         print(f"locked: {exc}", file=sys.stderr)
         return EXIT_LOCKED
-    except Exception as exc:  # noqa: BLE001 - every failure becomes a code, never a traceback
+    except Exception as exc:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return EXIT_USAGE
     for record in records:

@@ -54,6 +54,10 @@ def achieved_power_mean(n_per_arm: int, effect_size: float, alpha: float = 0.05)
 
     return float(
         tt_ind_solve_power(
-            effect_size=effect_size, nobs1=n_per_arm, alpha=alpha, power=None, alternative="two-sided"
+            effect_size=effect_size,
+            nobs1=n_per_arm,
+            alpha=alpha,
+            power=None,
+            alternative="two-sided",
         )
     )

@@ -9,10 +9,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-import ml
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+import ml
 from ml.api import ScoringService
 from ml.api.batch import fingerprint_frame, score_partition
 from ml.ingest.contract import infer_contract
@@ -30,9 +34,6 @@ from ml.pipeline.__main__ import main
 from ml.pipeline.core import code_version, tree_sha256, validate_partition, validate_steps
 from ml.pipeline.lineage import sha256_file
 from ml.pipeline.standard import PipelineConfig, standard_steps
-from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 P = "2026-12-25"
 PIPELINE_DIR = Path(ml.__file__).parent / "pipeline"

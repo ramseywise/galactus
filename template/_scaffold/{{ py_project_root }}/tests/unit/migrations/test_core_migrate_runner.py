@@ -58,13 +58,19 @@ def _tables(conn):
 
 
 def _ledger_rows(conn):
-    return conn.execute("select version, method from applied_migrations order by version").fetchall()
+    return conn.execute(
+        "select version, method from applied_migrations order by version"
+    ).fetchall()
 
 
 def test_applies_in_order(conn, mdir):
     assert apply(conn, mdir) == ["0001", "0002"]
     assert [r[0] for r in _ledger_rows(conn)] == ["0001", "0002"]
-    assert [c[1] for c in conn.execute("pragma table_info(items)")] == ["id", "title", "description"]
+    assert [c[1] for c in conn.execute("pragma table_info(items)")] == [
+        "id",
+        "title",
+        "description",
+    ]
 
 
 def test_rerun_applies_nothing_and_records_one_row(conn, mdir):
@@ -76,7 +82,7 @@ def test_rerun_applies_nothing_and_records_one_row(conn, mdir):
 def test_apply_refuses_edited_migration(conn, mdir):
     apply(conn, mdir)
     (mdir / "0001_items.sql").write_text("create table items (id integer);\n")
-    with pytest.raises(MigrationEditedError, match="0001_items.sql"):
+    with pytest.raises(MigrationEditedError, match=r"0001_items\.sql"):
         apply(conn, mdir)
     states = {r.version: r.state for r in status(conn, mdir)}
     assert states == {"0001": "edited", "0002": "applied"}
@@ -86,14 +92,16 @@ def test_edit_refuses_even_with_new_pending_file(conn, mdir):
     apply(conn, mdir)
     (mdir / "0002_description.sql").write_text("select 1;\n")
     (mdir / "0003_more.sql").write_text("create table t3 (x integer);\n")
-    with pytest.raises(MigrationEditedError, match="0002_description.sql"):
+    with pytest.raises(MigrationEditedError, match=r"0002_description\.sql"):
         apply(conn, mdir)
     assert "t3" not in _tables(conn)
 
 
 def test_rehash_needs_confirm_and_clears_edited(conn, mdir):
     apply(conn, mdir)
-    (mdir / "0002_description.sql").write_text("-- reworded comment\nalter table items add column description text;\n")
+    (mdir / "0002_description.sql").write_text(
+        "-- reworded comment\nalter table items add column description text;\n"
+    )
     with pytest.raises(MigrationError):
         rehash(conn, mdir, "0002", confirm=False)
     rehash(conn, mdir, "0002", confirm=True)
@@ -125,7 +133,7 @@ def test_failure_between_statements_leaves_no_ledger_row(conn, mdir, monkeypatch
 
     def two_then_fail(sql):
         stmts = real(sql)
-        return stmts + ["this is not sql"] if "alter table" in sql else stmts
+        return [*stmts, "this is not sql"] if "alter table" in sql else stmts
 
     monkeypatch.setattr(runner, "_statements", two_then_fail)
     with pytest.raises(MigrationFailedError):
@@ -162,7 +170,7 @@ def test_duplicate_number_refused(mdir):
 
 def test_numbered_file_with_wrong_name_refused(mdir):
     (mdir / "0003_oops.txt").write_text("select 1;\n")
-    with pytest.raises(MigrationError, match="0003_oops.txt"):
+    with pytest.raises(MigrationError, match=r"0003_oops\.txt"):
         discover(mdir)
 
 

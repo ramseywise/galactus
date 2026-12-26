@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
-import ml.workflows.classification as classification_module
 import pytest
+from sklearn.datasets import load_breast_cancer
+
+import ml.workflows.classification as classification_module
 from ml.selection.registry import get_models
 from ml.workflows import run_classification
-from sklearn.datasets import load_breast_cancer
 
 
 @pytest.fixture(scope="module")

@@ -86,7 +86,7 @@ def run_prediction(
                     split_plan=split_plan,
                 )
             )
-        except Exception as exc:  # noqa: BLE001 - a failing model is skipped and recorded
+        except Exception as exc:
             logger.warning("model %s failed and was skipped: %s", name, exc)
             skipped[name] = f"{type(exc).__name__}: {exc}"
 

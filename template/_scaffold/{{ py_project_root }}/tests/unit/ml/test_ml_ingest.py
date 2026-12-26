@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+
 from ml.ingest import DataContractError, check_contract, infer_contract
 from ml.schemas import ColumnContract, DataContract
 

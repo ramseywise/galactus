@@ -27,8 +27,14 @@ class Dataset:
     note: str = ""
 
 
-def randomised(n: int = 40_000, seed: int = 0, treated_share: float = 0.5, rho: float = 0.70,
-               effect: float = TRUE_RANDOMISED, name: str = "randomised") -> Dataset:
+def randomised(
+    n: int = 40_000,
+    seed: int = 0,
+    treated_share: float = 0.5,
+    rho: float = 0.70,
+    effect: float = TRUE_RANDOMISED,
+    name: str = "randomised",
+) -> Dataset:
     """One randomised arm with a pre-period covariate (CUPED, sequential looks, SRM, power)."""
     rng = np.random.default_rng(seed)
     x = rng.normal(size=n)
@@ -40,8 +46,14 @@ def randomised(n: int = 40_000, seed: int = 0, treated_share: float = 0.5, rho: 
     return Dataset(name, df, effect, {"x_pre": "pre"}, "randomised, pre-period covariate")
 
 
-def confounded(n: int = 20_000, seed: int = 0, a1: float = 0.8, a2: float = 0.5,
-               name: str = "confounded", nonlinear: bool = False) -> Dataset:
+def confounded(
+    n: int = 20_000,
+    seed: int = 0,
+    a1: float = 0.8,
+    a2: float = 0.5,
+    name: str = "confounded",
+    nonlinear: bool = False,
+) -> Dataset:
     """Opt-in treatment driven by x1, x2, which also drive the outcome. ATE = ATT = 0.30."""
     rng = np.random.default_rng(seed)
     x1, x2 = rng.normal(size=n), rng.normal(size=n)
@@ -52,7 +64,9 @@ def confounded(n: int = 20_000, seed: int = 0, a1: float = 0.8, a2: float = 0.5,
     t = (rng.uniform(size=n) < 1 / (1 + np.exp(-logit))).astype(int)
     y = TRUE_CONFOUNDED * t + y0 + rng.normal(size=n)
     df = pd.DataFrame({"x1": x1, "x2": x2, "t": t, "y": y})
-    return Dataset(name, df, TRUE_CONFOUNDED, {"x1": "pre", "x2": "pre"}, "opt-in, confounded by x1 and x2")
+    return Dataset(
+        name, df, TRUE_CONFOUNDED, {"x1": "pre", "x2": "pre"}, "opt-in, confounded by x1 and x2"
+    )
 
 
 def confounded_nonoverlap(n: int = 20_000, seed: int = 0) -> Dataset:
@@ -74,11 +88,19 @@ def confounded_hidden(n: int = 20_000, seed: int = 0) -> Dataset:
     t = (rng.uniform(size=n) < 1 / (1 + np.exp(-(0.5 * x1 + 0.9 * u)))).astype(int)
     y = TRUE_CONFOUNDED * t + 0.6 * x1 + 0.9 * u + rng.normal(size=n)
     df = pd.DataFrame({"x1": x1, "t": t, "y": y})  # u deliberately absent
-    return Dataset("confounded_hidden", df, TRUE_CONFOUNDED, {"x1": "pre"}, "unmeasured confounder u left out")
+    return Dataset(
+        "confounded_hidden", df, TRUE_CONFOUNDED, {"x1": "pre"}, "unmeasured confounder u left out"
+    )
 
 
-def did_panel(n_units: int = 100, seed: int = 0, differential_trend: float = 0.0,
-              periods: int = 10, post_start: int = 6, name: str = "did") -> Dataset:
+def did_panel(
+    n_units: int = 100,
+    seed: int = 0,
+    differential_trend: float = 0.0,
+    periods: int = 10,
+    post_start: int = 6,
+    name: str = "did",
+) -> Dataset:
     """Two groups over time; unit random effects and a unit-specific post shock (serial correlation)."""
     rng = np.random.default_rng(seed)
     g = (np.arange(n_units) % 2).astype(int)
@@ -87,9 +109,18 @@ def did_panel(n_units: int = 100, seed: int = 0, differential_trend: float = 0.0
     parts = []
     for t in range(periods):
         post = t >= post_start
-        y = 0.3 * t + u + g * (0.5 + differential_trend * t) + post * v + TRUE_DID * g * post + rng.normal(size=n_units)
+        y = (
+            0.3 * t
+            + u
+            + g * (0.5 + differential_trend * t)
+            + post * v
+            + TRUE_DID * g * post
+            + rng.normal(size=n_units)
+        )
         parts.append(pd.DataFrame({"unit": np.arange(n_units), "t": t, "g": g, "y": y}))
-    return Dataset(name, pd.concat(parts, ignore_index=True), TRUE_DID, {}, f"post_start={post_start}")
+    return Dataset(
+        name, pd.concat(parts, ignore_index=True), TRUE_DID, {}, f"post_start={post_start}"
+    )
 
 
 def did_violated(n_units: int = 100, seed: int = 0) -> Dataset:

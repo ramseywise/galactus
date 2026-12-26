@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+
 from ml.evaluation.band import choose_band
 from ml.evaluation.threshold import choose_threshold
 

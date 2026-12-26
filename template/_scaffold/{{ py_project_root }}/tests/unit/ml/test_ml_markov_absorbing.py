@@ -6,6 +6,7 @@ import dataclasses
 
 import numpy as np
 import pytest
+
 from ml.markov import AbsorbingAnalysis, MarkovChain, Refusal, analyse_absorbing
 
 STATES = ("0", "1", "2", "3", "4")

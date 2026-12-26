@@ -132,7 +132,7 @@ def run_partition(
                 result = step.fn(partition, ctx)
                 paths = [out / rel for rel in step.resolved_outputs(partition)]
                 write_lineage(ctx, partition, step, result, paths)
-            except Exception as exc:  # noqa: BLE001 - a step failure is recorded, never raised
+            except Exception as exc:
                 msg = f"{type(exc).__name__}: {exc}"
                 record.steps.append({"step": step.name, "status": "failed", "reason": msg})
                 record.error = f"{step.name}: {msg}"
@@ -162,7 +162,7 @@ def run_partition(
             record.status = "ok_with_skips" if record.skipped_steps else "ok"
             try:
                 _snapshot(out, partition, ctx.run_id, steps)
-            except Exception as exc:  # noqa: BLE001 - a step failure is recorded, never raised
+            except Exception as exc:
                 record.status = "failed"
                 record.error = f"history: {type(exc).__name__}: {exc}"
         _write_run(out, record)

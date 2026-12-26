@@ -225,7 +225,7 @@ def compute_drift(
             results.append(
                 _one_feature(reference_df[column], current_df[column], name=column, bins=bins)
             )
-        except Exception as exc:  # noqa: BLE001 - one column's failure is logged and skipped; the rest still report
+        except Exception as exc:
             logger.warning("drift for %s could not be computed: %s", column, exc)
 
     prediction_drift = None

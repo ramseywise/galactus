@@ -156,7 +156,7 @@ def classify_import(
         if top in absent:
             return "skipped", f"{top} not installed"
         return "error", f"{type(exc).__name__}: {exc}"
-    except Exception as exc:  # noqa: BLE001 - any fit failure is recorded as an error row
+    except Exception as exc:
         return "error", f"{type(exc).__name__}: {exc}"
     return "ok", None
 

@@ -49,7 +49,10 @@ def make_events(con: duckdb.DuckDBPyConnection, n: int, seed: int = 0, n_days: i
 def write_parquet(con: duckdb.DuckDBPyConnection, directory: Path) -> Path:
     """Write `events` as hive-partitioned Parquet (one directory per day). Returns the glob."""
     directory.mkdir(parents=True, exist_ok=True)
-    con.execute("COPY events TO ? (FORMAT parquet, PARTITION_BY (day), OVERWRITE_OR_IGNORE)", [str(directory)])
+    con.execute(
+        "COPY events TO ? (FORMAT parquet, PARTITION_BY (day), OVERWRITE_OR_IGNORE)",
+        [str(directory)],
+    )
     return directory / "**" / "*.parquet"
 
 
@@ -57,10 +60,15 @@ def write_sqlite(con: duckdb.DuckDBPyConnection, path: Path) -> Path:
     """Write the same rows to a sqlite3 file, the row-store reference."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
-    rows = [(e, u, str(d), a, k) for e, u, d, a, k in con.execute("SELECT * FROM events ORDER BY event_id").fetchall()]
+    rows = [
+        (e, u, str(d), a, k)
+        for e, u, d, a, k in con.execute("SELECT * FROM events ORDER BY event_id").fetchall()
+    ]
     db = sqlite3.connect(path)
     try:
-        db.execute("CREATE TABLE events (event_id INTEGER, user_id INTEGER, day TEXT, amt REAL, kind TEXT)")
+        db.execute(
+            "CREATE TABLE events (event_id INTEGER, user_id INTEGER, day TEXT, amt REAL, kind TEXT)"
+        )
         db.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?)", rows)
         db.commit()
     finally:
@@ -108,7 +116,9 @@ def parse_scan_plan(plan: str) -> ScanStats:
     projections = frozenset(c.strip() for part in cols for c in part.split(",") if c.strip())
     if not projections:
         raise ScanStatsParseError("'Projections' line is empty")
-    rows = next((re.match(r"([\d,]+) rows?\b", ln) for ln in box if re.match(r"[\d,]+ rows?\b", ln)), None)
+    rows = next(
+        (re.match(r"([\d,]+) rows?\b", ln) for ln in box if re.match(r"[\d,]+ rows?\b", ln)), None
+    )
     if rows is None:
         raise ScanStatsParseError("no row count in the Table Scan operator")
     files_total = None

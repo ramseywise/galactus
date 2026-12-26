@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 import pytest
+
 from ml.stats_testing.power import (
     achieved_power_proportions,
     required_sample_size_proportions,

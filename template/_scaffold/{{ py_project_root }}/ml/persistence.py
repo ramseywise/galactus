@@ -91,7 +91,7 @@ def current_versions() -> dict[str, str]:
     for module in ("sklearn", "numpy", "pandas", "joblib"):
         try:
             versions[module] = __import__(module).__version__
-        except Exception:  # noqa: BLE001 - optional library probe; any import failure just omits the version
+        except Exception:
             continue
     return versions
 

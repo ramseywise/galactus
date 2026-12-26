@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
 from ml.causal.quasi import (
     REASON_BANDWIDTH,
     REASON_FEW_CLUSTERS,
@@ -26,8 +27,12 @@ def _panel(n_units=100, seed=0, differential_trend=0.0, periods=10, post_start=6
     for t in range(periods):
         post = t >= post_start
         y = (
-            0.3 * t + u + g * (0.5 + differential_trend * t) + post * v
-            + TRUE_DID * g * post + rng.normal(size=n_units)
+            0.3 * t
+            + u
+            + g * (0.5 + differential_trend * t)
+            + post * v
+            + TRUE_DID * g * post
+            + rng.normal(size=n_units)
         )
         rows.append(pd.DataFrame({"unit": np.arange(n_units), "t": t, "g": g, "y": y}))
     return pd.concat(rows, ignore_index=True)
@@ -70,7 +75,9 @@ def test_few_clusters_abstains():
 def test_noisy_short_pretrend_abstains_not_passes():
     p = _panel(n_units=40, seed=4, periods=7, post_start=3)  # 3 pre-periods, low power
     res = diff_in_diff(p, "unit", "t", "g", "y", post_start=3)
-    assert res.abstain is None or REASON_PRETREND in res.abstain  # never a silent pass on weak evidence
+    assert (
+        res.abstain is None or REASON_PRETREND in res.abstain
+    )  # never a silent pass on weak evidence
 
 
 def _rdd(n=20_000, seed=0, curved=False, sorted_=False):
@@ -100,7 +107,12 @@ def test_placebo_cutoff_ci_covers_zero():
 
 def test_curved_outcome_never_wrong_and_unabstained():
     res = regression_discontinuity(_rdd(seed=7, curved=True), "r", "y", 0.0)
-    print("MEASURED rdd_curved", res.abstain, res.effect, res.details["estimates_by_bandwidth_multiple"])
+    print(
+        "MEASURED rdd_curved",
+        res.abstain,
+        res.effect,
+        res.details["estimates_by_bandwidth_multiple"],
+    )
     if res.abstain is None:
         assert abs(res.effect - TRUE_RDD) < 0.4
     else:

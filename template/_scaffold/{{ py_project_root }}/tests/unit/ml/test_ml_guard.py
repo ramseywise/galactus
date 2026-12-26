@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+
 from ml.api.guard import ArtifactContractMissingError, check_frame
 from ml.ingest.contract import infer_contract
 from ml.persistence import ModelMetadata, SchemaMismatchError

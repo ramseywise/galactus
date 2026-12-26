@@ -13,6 +13,8 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.datasets import load_breast_cancer, make_blobs, make_regression
+
 from ml.evaluation.metrics import CurvePoints
 from ml.reporting import (
     bar_svg,
@@ -24,7 +26,6 @@ from ml.reporting import (
 )
 from ml.selection.registry import RANDOM_STATE
 from ml.workflows import run_classification, run_clustering, run_prediction
-from sklearn.datasets import load_breast_cancer, make_blobs, make_regression
 
 # Any src=/href= pointing at a scheme or a protocol-relative URL. Catches
 # http://, https://, //cdn..., and data-less external references alike.

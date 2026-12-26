@@ -13,6 +13,7 @@ import dataclasses
 
 import numpy as np
 import pytest
+
 from ml.markov import Attribution, MarkovChain, Refusal, removal_effects
 
 RAW_A = 1 - 0.10 / 0.43
@@ -83,7 +84,9 @@ def test_removing_start_or_absorbing_state_is_refused(bad):
 
 def test_unknown_state_in_arguments_refuses():
     chain = journey_chain()
-    assert isinstance(removal_effects(chain, start="nope", conversion="conv", churn="churn"), Refusal)
+    assert isinstance(
+        removal_effects(chain, start="nope", conversion="conv", churn="churn"), Refusal
+    )
     assert isinstance(
         removal_effects(chain, start="start", conversion="conv", churn="churn", states=("Z",)),
         Refusal,

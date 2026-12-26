@@ -15,12 +15,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+
 from ml.api import Decision, ScoringService, artifact_path
 from ml.ingest.contract import infer_contract
 from ml.persistence import ModelMetadata, SchemaMismatchError
 from ml.schemas import OperatingPoint, ThresholdPolicy
-from sklearn.linear_model import LogisticRegression
-from sklearn.svm import SVC
 
 SEED = 42
 

@@ -125,7 +125,7 @@ def check_stationarity(
             kpss_result = kpss(values, regression="c", nlags="auto", store=False)
             kpss_stat, kpss_p = kpss_result[0], kpss_result[1]
             kpss_stationary = bool(kpss_p > 0.05)
-        except Exception:  # noqa: BLE001 - KPSS is optional evidence; None means not computed
+        except Exception:
             kpss_stat, kpss_p, kpss_stationary = None, None, None
 
         d = 0

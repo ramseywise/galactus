@@ -14,6 +14,12 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from sklearn.datasets import make_blobs, make_classification
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import brier_score_loss
+from sklearn.model_selection import train_test_split
+
 from ml.evaluation.calibration import (
     assess_calibration,
     calibrate_classifier,
@@ -35,11 +41,6 @@ from ml.evaluation.threshold import (
     expected_cost,
     threshold_for_capacity,
 )
-from sklearn.datasets import make_blobs, make_classification
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import brier_score_loss
-from sklearn.model_selection import train_test_split
 
 RANDOM_STATE = 42
 

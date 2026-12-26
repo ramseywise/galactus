@@ -7,11 +7,12 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
+
 from ml.api import ArtifactContractMissingError, ScoringService
 from ml.api.batch import EmptyPartitionError, fingerprint_frame, score_partition
 from ml.ingest.contract import infer_contract
 from ml.persistence import ModelMetadata, SchemaMismatchError
-from sklearn.linear_model import LogisticRegression
 
 
 @pytest.fixture

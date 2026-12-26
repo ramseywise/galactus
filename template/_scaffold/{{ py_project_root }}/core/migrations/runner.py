@@ -50,7 +50,10 @@ log = logging.getLogger(__name__)
 LEDGER = "applied_migrations"
 _PATTERN = re.compile(r"^(\d{4})_(.+)\.sql(\.jinja)?$")
 _NUMBERED = re.compile(r"^\d{4}_")
-_CLI_TABLE = {"sqlite": "supabase_migrations__schema_migrations", "postgres": "supabase_migrations.schema_migrations"}
+_CLI_TABLE = {
+    "sqlite": "supabase_migrations__schema_migrations",
+    "postgres": "supabase_migrations.schema_migrations",
+}
 _PLACEHOLDER = {"sqlite": "?", "postgres": "%s"}
 
 
@@ -109,8 +112,13 @@ def discover(directory: Path) -> list[Migration]:
             raise MigrationError(f"{path.name} is numbered but is not NNNN_name.sql[.jinja]")
         raw = path.read_bytes()
         found.append(
-            Migration(match.group(1), match.group(2), path, hashlib.sha256(raw).hexdigest(),
-                      raw.decode("utf-8"))
+            Migration(
+                match.group(1),
+                match.group(2),
+                path,
+                hashlib.sha256(raw).hexdigest(),
+                raw.decode("utf-8"),
+            )
         )
     versions = [m.version for m in found]
     if len(set(versions)) != len(versions):
@@ -182,8 +190,12 @@ def status(conn: Any, directory: Path, *, dialect: str = "sqlite") -> list[Row]:
         finally:
             cur.close()
         return [
-            Row(m.version, m.name, "cli-applied" if m.version in seen else "cli-pending",
-                "the Supabase CLI owns this database")
+            Row(
+                m.version,
+                m.name,
+                "cli-applied" if m.version in seen else "cli-pending",
+                "the Supabase CLI owns this database",
+            )
             for m in files
         ]
     ledger = _ledger(conn, dialect)
@@ -274,7 +286,9 @@ def mark(
     """Record `versions` as applied without running them (baseline an existing database)."""
     _dialect(dialect)
     if not confirm:
-        raise MigrationError("mark records migrations as applied without running them; pass confirm=True")
+        raise MigrationError(
+            "mark records migrations as applied without running them; pass confirm=True"
+        )
     _refuse_if_cli_owned(conn, dialect, "mark")
     by_version = {m.version: m for m in discover(directory)}
     unknown = [v for v in versions if v not in by_version]
@@ -316,13 +330,19 @@ def rehash(
     ph = _PLACEHOLDER[dialect]
     cur = conn.cursor()
     try:
-        cur.execute(f"update {LEDGER} set sha256 = {ph} where version = {ph}",
-                    (by_version[version].sha256, version))
+        cur.execute(
+            f"update {LEDGER} set sha256 = {ph} where version = {ph}",
+            (by_version[version].sha256, version),
+        )
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
         cur.close()
-    log.warning("migration %s checksum rehashed: %s -> %s", version, ledger[version][0],
-                by_version[version].sha256)
+    log.warning(
+        "migration %s checksum rehashed: %s -> %s",
+        version,
+        ledger[version][0],
+        by_version[version].sha256,
+    )

@@ -6,7 +6,7 @@
   "meta": [
     [
       "Built",
-      "FRAME, BUILD, REVIEW and CROSS skills; seven agents; the review engine; the template; ten runs"
+      "FRAME, BUILD, REVIEW and CROSS skills; seven agents; the review engine; the template; twelve runs"
     ],
     [
       "Built, not wired",
@@ -2307,7 +2307,7 @@
                 [
                   "R1 A design exists before code",
                   "[Main path](#pipeline)",
-                  "Six of ten runs have `docs/DESIGN.md`; two have a rendered page. The three oldest runs predate the rule",
+                  "Six of twelve runs have `docs/DESIGN.md`; two have a rendered page. The three oldest runs predate the rule",
                   "@partial:q5 three runs have no design doc"
                 ],
                 [
