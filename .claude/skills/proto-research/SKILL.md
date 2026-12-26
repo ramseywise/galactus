@@ -95,6 +95,24 @@ a leak until proven otherwise, and it gets reported that way rather than celebra
 
 ## Start mode
 
+### Issue maturity check: before anything else
+
+When the work item is a GitHub issue, read its labels first (`gh issue view <N> --json labels,body`).
+The labels are defined in `.claude/specs/issue-shape.md` §3.
+
+- **`needs-decision`**: stop. Say which decision is open and who owns it. Research does not
+  start on an undecided choice, because the findings would assume an answer.
+- **`needs-repro`**: the research question becomes "does this reproduce on the default
+  branch?" Run the smallest command or test that would show the failure, on the current
+  default branch, and record the command, the output and the commit under `## Research` as
+  `### Reproduction`. If it reproduces, comment the output on the issue and remove
+  `needs-repro`, then continue with normal research. If it does not, comment what you ran and
+  stop: closing the issue as not a defect is Ramsey's call. A `read` finding is a hypothesis,
+  and a plan built on an unreproduced one is a plan to fix something that may not be broken.
+- **`needs-measurement`**: research may continue, but the plan cannot set a threshold or claim
+  a quality gain until the measurement issue it depends on has closed. Name that issue under
+  Key Unknowns.
+
 Write to `.claude/docs/plans/$DATE-$SLUG.md` — `$DATE` is today (`YYYY-MM-DD`); prefix the slug with `lin-<id>-` when a Linear issue exists (e.g. `2026-07-17-lin-12-add-auth.md`). One doc per work item — plan and review phases append to this same file. No SESSION.md, no in-progress/: the dated filename and `Status:` line are the index.
 
 ### Constraints
@@ -235,6 +253,7 @@ When research is reviewed and approved:
    ```bash
    gh issue edit <N> --remove-label "backlog" --add-label "refinement"
    ```
+   Leave `needs-measurement` in place. Only the measurement clears it (`issue-shape.md` §3).
 
 2. **Compact** — call `/compact "phase: research → plan"` to shed research context.
 

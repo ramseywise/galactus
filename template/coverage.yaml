@@ -598,13 +598,17 @@ rows:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/pipeline/lineage.py', symbol: write_lineage, where: template}
 - note: data-engineering/02-ingest-and-modelling/01-ingest
   status: partial
-  note_text: "CSV, Parquet and DB-API readers run the contract check, and read_incremental proposes a watermark that the caller commits after its own write (at-least-once; single writer, no lock, late commits and hard deletes unhandled). No API reader (needs a stored approval). Parquet needs pyarrow, declared under include_ml (approved 2026-12-25); its round-trip test skips where pyarrow is absent. The DB reader is tested on sqlite3 and a fake %s cursor, never a live Postgres."
+  note_text: "CSV, Parquet and DB-API readers run the contract check, and read_incremental proposes a watermark that the caller commits after its own write (at-least-once; single writer, no lock, late commits and hard deletes unhandled). core/sources/api.py is a paginated API reader (retry, budget, rate limit, cursor bound, proposed mark) over core/outbound safe_get, which asks the stored approval on every request and pins the checked IP. Conflict - resolved (CLAUDE.md order, step 1): Ramsey 2026-12-26 chose 'Fix; keep approval', so a read of a configured, allow-listed host keeps the stored-approval clause. The guard holds only while no model-reachable tool exposes raw HTTP or code exec; the three integrations and web_research.research are unguarded. Parquet needs pyarrow, declared under include_ml (approved 2026-12-25); its round-trip test skips where pyarrow is absent. The DB reader is tested on sqlite3 and a fake %s cursor, never a live Postgres."
   evidence:
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_csv_checked, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_sql_checked, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/readers.py', symbol: read_parquet_checked, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/ml/ingest/incremental.py', symbol: read_incremental, where: template}
   - {path: 'template/_scaffold/{{ py_project_root }}/tests/unit/ml/test_ml_incremental.py', symbol: test_failed_downstream_rereads_batch, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/sources/api.py', symbol: run_source, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/sources/api.py', symbol: iter_pages, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/outbound/fetch.py', symbol: safe_get, where: template}
+  - {path: 'template/_scaffold/{{ py_project_root }}/core/outbound/bridge.py', symbol: AsyncVerdictBridge, where: template}
 - note: data-engineering/05-quality-and-observability/04-schema-and-data-migrations
   status: partial
   note_text: "core/migrations/runner.py applies numbered SQL with a sha256 ledger, refuses an edited applied file, and defers to the Supabase CLI when its table exists; 0002 is an expand-only column. Tested on SQLite and fixture files only: 0001 uses auth.users and uuid-ossp and has never run through the runner, 0002 is checked by lint, and nothing ran against live Postgres or Supabase. No down-migrations by design."

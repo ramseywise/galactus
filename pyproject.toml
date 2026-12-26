@@ -172,6 +172,8 @@ testpaths = [
     "template/_scaffold/{{ py_project_root }}/tests/unit/jobs",
     "template/_scaffold/{{ py_project_root }}/tests/unit/migrations",
     "template/_scaffold/{{ py_project_root }}/tests/unit/research",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/outbound",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/sources",
 ]
 asyncio_mode = "auto"
 markers = [

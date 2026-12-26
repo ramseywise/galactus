@@ -40,6 +40,7 @@ they are linked in the same way.
 | `agent-voice.md` | Agent conventions: full-duplex audio |
 | `design-views.md` | How a design is drawn or written so it can be checked against the code: one question per view, exact values in the boxes, built kept apart from proposed, fail direction per step, decisions with cost and reopen condition. **Load when** writing a `DESIGN.md`, a spec, or a deck of an existing system |
 | `decision-record-shape.md` | How a design decision is recorded: user decision (dated, quoted) kept apart from implementation choice; reversibility classes; dissent |
+| `issue-shape.md` | How a finding becomes a GitHub issue: evidence state (reproduced, read or inferred), one acceptance boundary per issue, maturity and sequence labels, umbrella reconciliation, shared policies linked not redefined, template capability fields. **Load when** filing or triaging issues |
 | `langgraph.md`, `google-adk.md`, `adk-vercel.md` | Framework bindings for the agent conventions |
 
 `~/.claude/refs/agent-skills/` (vendored LangChain/ADK cheatsheets) stays a local
