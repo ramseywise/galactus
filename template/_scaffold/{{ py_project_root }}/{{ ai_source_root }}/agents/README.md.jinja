@@ -39,12 +39,16 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   test; copier refuses a dirty project, so the removal appears as a git diff to
   review.{% endif %}{% if include_approval_gate %}
   The send step is behind an approval gate: a paused run waits for `POST /chat/resume`
-  from an approver who is not the requester, and both the paused run and the approval
-  record live in SQLite. The first decision is final. Approvals expire after
+  from an approver who is on the `APPROVER_IDS` allow-list (comma-separated session ids;
+  empty refuses every decision) and is not the requester. The approver reads the stored
+  args with `GET /chat/approvals/{id}?thread_id=...` first. A draft is graded before
+  approval is requested. Both the paused run and the approval record live in SQLite. The first decision is final. Approvals expire after
   `approval_ttl_seconds` (900) with no cleanup job. With `AUTH_DISABLED` there is no
   approver, so every approval is refused. A crash between consuming an approval and
   sending reports `approval_denied`; it never sends twice. The gated action is a
-  stand-in that writes one keyed row; swap in a real client and keep the key.{% endif %}
+  stand-in that writes one keyed row; swap in a real client and keep the key. A failed
+  send is not retried: the row's `send_status` reads `failed`. `/chat/resume` has no rate
+  limiter; add one before exposing it.{% endif %}
 {% endif -%}
 {% if primary_chat_agent in ["adk_agent", "both"] -%}
 - `{{ adk_agent_dir }}/` — {% if primary_chat_agent == "both" %}the same assistant role built on Google ADK (comparison implementation){% else %}the user-facing chat agent (Google ADK){% endif %}:

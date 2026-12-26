@@ -30,6 +30,27 @@ from evals.models import EvalInteraction, GraderResult
 log = logging.getLogger(__name__)
 
 _MAX_RETRIES_DEFAULT = 3
+{%- if include_approval_gate %}
+
+# The gated graph stops before `request_approval` (see graph.py). The draft is graded
+# there, and only a draft that passes is released to ask for approval.
+_REJECTED = {
+    "terminal": "draft_rejected",
+    "answer": "not sent: the draft did not pass verification",
+}
+
+
+async def _paused_before_approval(graph, config: RunnableConfig) -> bool:
+    if not hasattr(graph, "aget_state"):  # a bare stub, not a checkpointed graph
+        return False
+    snapshot = await graph.aget_state(config)
+    return tuple(snapshot.next) == ("request_approval",)
+
+
+async def _release(graph, config: RunnableConfig, result: dict[str, Any], paused: bool):
+    """Let a graded draft go on to request approval; a run that never paused is as it was."""
+    return await graph.ainvoke(None, config) if paused else result
+{%- endif %}
 
 
 async def run_with_verification(
@@ -78,13 +99,20 @@ async def run_with_verification(
 {%- if include_approval_gate %}
 
         if "__interrupt__" in last_result:
-            # A pause is neither a failure nor a retry, and the grader never sees it.
+            if grader is not None:
+                # A pause before grading would let an ungraded draft reach the approver.
+                raise RuntimeError("graph paused before the draft was graded")
             return last_result, attempt
+        paused = await _paused_before_approval(graph, config)
 {%- endif %}
 
         if grader is None:
             log.debug("verification-loop no-grader attempt=%d", attempt)
+{%- if include_approval_gate %}
+            return await _release(graph, config, last_result, paused), attempt
+{%- else %}
             return last_result, attempt
+{%- endif %}
 
         interaction = EvalInteraction(
             id=config.get("configurable", {}).get("thread_id", "unknown"),
@@ -99,7 +127,11 @@ async def run_with_verification(
                 "attempt=%d — accepting response",
                 attempt,
             )
+{%- if include_approval_gate %}
+            return await _release(graph, config, last_result, paused), attempt
+{%- else %}
             return last_result, attempt
+{%- endif %}
 
         log.debug(
             "verification-loop attempt=%d score=%.3f pass=%s",
@@ -109,7 +141,11 @@ async def run_with_verification(
         )
 
         if last_grade.score >= pass_threshold:
+{%- if include_approval_gate %}
+            return await _release(graph, config, last_result, paused), attempt
+{%- else %}
             return last_result, attempt
+{%- endif %}
 
         if attempt < max_retries:
             # Feed failure context back so the next attempt can improve.
@@ -131,4 +167,9 @@ async def run_with_verification(
         max_retries,
         last_grade.score if last_grade else 0.0,
     )
+{%- if include_approval_gate %}
+    if paused:
+        # Contract 5: a draft that never passed is a stated end, not an approval request.
+        return {**last_result, **_REJECTED}, max_retries
+{%- endif %}
     return last_result, max_retries

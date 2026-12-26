@@ -1,7 +1,7 @@
 from __future__ import annotations
 {%- if include_approval_gate %}
 
-from typing import Literal
+from typing import Any, Literal
 {%- endif %}
 
 from pydantic import BaseModel, {% if include_approval_gate %}ConfigDict, {% endif %}Field
@@ -15,7 +15,7 @@ class Source(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    thread_id: str
+    thread_id: str{% if include_approval_gate %} = Field(min_length=1, max_length=128){% endif %}
 
 
 class ChatResponse(BaseModel):
@@ -29,6 +29,7 @@ class ChatResponse(BaseModel):
         "approval_denied",
         "approval_expired",
         "approval_unavailable",
+        "draft_rejected",
     ] = "answered"
     approval_id: str | None = None
 
@@ -39,4 +40,15 @@ class ResumeRequest(BaseModel):
     thread_id: str = Field(min_length=1, max_length=128)
     approval_id: str = Field(min_length=1, max_length=64)
     decision: Literal["approve", "reject"]
+
+
+class ApprovalView(BaseModel):
+    """What an approver reads before deciding: the stored action and args, no credentials."""
+
+    approval_id: str
+    thread_id: str
+    action: Literal["send"] = "send"
+    args: dict[str, Any]
+    deadline: str
+    decision: Literal["approve", "reject"] | None = None
 {%- endif %}

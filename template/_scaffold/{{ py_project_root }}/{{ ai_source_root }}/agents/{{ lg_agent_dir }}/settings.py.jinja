@@ -1,6 +1,15 @@
 from __future__ import annotations
+{%- if include_approval_gate %}
+
+import json
+from typing import Annotated
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+{%- else %}
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+{%- endif %}
 
 
 class Settings(BaseSettings):
@@ -45,6 +54,20 @@ class Settings(BaseSettings):
     approval_store_path: str = "data/stores/checkpoints.sqlite"
     # An approval older than this is expired at resume time (no sweeper).
     approval_ttl_seconds: int = 900
+    # Session ids allowed to read and decide an approval (APPROVER_IDS, comma-separated
+    # or a JSON list). Empty means every decision is refused: a missing setting never
+    # widens access (contract 6). The requester is refused even when listed.
+    approver_ids: Annotated[list[str], NoDecode] = []
+
+    @field_validator("approver_ids", mode="before")
+    @classmethod
+    def _split_approver_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [part.strip() for part in text.split(",") if part.strip()]
+        return value{{ "\n" }}
 {%- else %}
     lg_checkpointer: str = "memory"  # memory | postgres
 {%- endif %}

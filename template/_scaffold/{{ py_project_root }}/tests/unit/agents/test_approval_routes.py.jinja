@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 from types import SimpleNamespace
 
@@ -8,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from agents.{{ lg_agent_dir }} import approvals
 from agents.{{ lg_agent_dir }}.main import app
-from agents.{{ lg_agent_dir }}.nodes import generate as generate_module
 from agents.{{ lg_agent_dir }}.settings import settings
 from agents.{{ lg_agent_dir }}.verification_loop import run_with_verification
 from middleware.auth import DEV_USER_ID, get_current_user_id
@@ -20,19 +20,8 @@ BOB = {"X-Test-User": "bob"}
 
 
 @pytest.fixture(autouse=True)
-def fake_model(monkeypatch: pytest.MonkeyPatch{% if has_corpus_pipeline %}, wired_vectordb: str{% endif %}) -> None:
-    async def _agenerate(system_prompt, messages, tools=None, **_kwargs):
-        return SimpleNamespace(
-            stop_reason="end_turn",
-            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
-            content=[SimpleNamespace(type="text", text=ANSWER)],
-        )
-
-    async def _no_tools() -> list[object]:
-        return []
-
-    monkeypatch.setattr(generate_module, "agenerate", _agenerate)
-    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+def _model(fake_model: str{% if has_corpus_pipeline %}, wired_vectordb: str{% endif %}) -> None:
+    assert fake_model == ANSWER  # the shared fake in conftest writes this text
 
 
 def _chat(client: TestClient, thread: str, headers: dict = ALICE, message: str = "How often?"):
@@ -82,12 +71,80 @@ def test_resume_as_a_different_session_sends() -> None:
     assert _db("SELECT COUNT(*) FROM noop_sends") == [(1,)]
 
 
-def test_resume_as_the_requester_is_denied() -> None:
+def test_the_requester_is_refused_and_the_row_stays_open(
+    approvers: list[str],
+) -> None:
+    approvers.append("alice")  # even a listed approver cannot decide their own request
     with TestClient(app) as client:
         aid = _chat(client, "r4").json()["approval_id"]
-        response = _resume(client, "r4", aid, "approve", ALICE)
-    assert response.json()["status"] == "approval_denied"
+        own = _resume(client, "r4", aid, "approve", ALICE)
+        assert own.status_code == 403 and own.json() == {"detail": "requester_cannot_decide"}
+        assert _db("SELECT decision, approver_id FROM approvals") == [(None, None)]
+        real = _resume(client, "r4", aid, "approve", BOB)  # not locked out
+    assert real.json()["status"] == "answered"
+    assert _db("SELECT COUNT(*) FROM noop_sends") == [(1,)]
+
+
+def test_a_session_not_on_the_allow_list_is_refused() -> None:
+    with TestClient(app) as client:
+        aid = _chat(client, "r4a").json()["approval_id"]
+        other = _resume(client, "r4a", aid, "approve", {"X-Test-User": "carol"})
+        viewed = client.get(
+            f"/chat/approvals/{aid}", params={"thread_id": "r4a"}, headers={"X-Test-User": "carol"}
+        )
+    assert other.status_code == 403 and other.json() == {"detail": "approver_not_permitted"}
+    assert viewed.status_code == 403
+    assert _db("SELECT decision FROM approvals") == [(None,)]
+
+
+def test_an_empty_allow_list_refuses_every_decision(approvers: list[str]) -> None:
+    approvers.clear()
+    with TestClient(app) as client:
+        aid = _chat(client, "r4b").json()["approval_id"]
+        response = _resume(client, "r4b", aid, "approve", BOB)
+    assert response.status_code == 403  # a stated refusal, not a 500
     assert _db("SELECT COUNT(*) FROM noop_sends") == [(0,)]
+    assert _db("SELECT decision FROM approvals") == [(None,)]
+
+
+def test_approver_ids_parse_from_a_comma_list_and_a_json_list() -> None:
+    assert type(settings)(approver_ids="bob, carol").approver_ids == ["bob", "carol"]
+    assert type(settings)(approver_ids='["bob"]').approver_ids == ["bob"]
+    assert type(settings)(approver_ids="").approver_ids == []
+
+
+def test_the_approver_reads_the_stored_args_before_deciding() -> None:
+    with TestClient(app) as client:
+        aid = _chat(client, "r4c").json()["approval_id"]
+        seen = client.get(f"/chat/approvals/{aid}", params={"thread_id": "r4c"}, headers=BOB)
+        wrong = client.get(f"/chat/approvals/{aid}", params={"thread_id": "other"}, headers=BOB)
+        unknown = client.get("/chat/approvals/nope", params={"thread_id": "r4c"}, headers=BOB)
+        missing = client.get(f"/chat/approvals/{aid}", headers=BOB)
+    assert seen.status_code == 200
+    body = seen.json()
+    assert body["args"] == {"body": ANSWER} and body["action"] == "send"
+    assert body["decision"] is None and body["deadline"]
+    assert set(body) == {"approval_id", "thread_id", "action", "args", "deadline", "decision"}
+    assert wrong.status_code == 404 and unknown.status_code == 404
+    assert missing.status_code == 422
+
+
+def test_every_chat_route_carries_the_session_dependency() -> None:
+    # The route-enumeration check for this app: a /chat route without get_current_user_id
+    # in its dependencies fails here, so a forgotten guard is not silent.
+    guarded = {"/chat", "/chat/resume", "/chat/approvals/{approval_id}"}
+    seen = {
+        route.path: any(d.dependency is get_current_user_id for d in route.dependencies)
+        for route in app.routes
+        if getattr(route, "path", "").startswith("/chat")
+    }
+    assert set(seen) == guarded and all(seen.values()), seen
+
+
+def test_chat_rejects_an_oversize_thread_id() -> None:
+    with TestClient(app) as client:
+        response = _chat(client, "t" * 129)
+    assert response.status_code == 422
 
 
 def test_reject_is_denied() -> None:
@@ -155,11 +212,12 @@ def test_dev_mode_cannot_self_approve(monkeypatch: pytest.MonkeyPatch) -> None:
     app.dependency_overrides.pop(get_current_user_id)
     monkeypatch.setattr(auth_settings, "supabase_url", "")
     monkeypatch.setattr(auth_settings, "auth_disabled", True)
+    monkeypatch.setattr(settings, "approver_ids", [DEV_USER_ID])
     with TestClient(app) as client:
         pending = _chat(client, "r11").json()
         response = _resume(client, "r11", pending["approval_id"], "approve", {})
-    assert response.json()["status"] == "approval_denied"
-    assert _db("SELECT requester_id, approver_id FROM approvals") == [(DEV_USER_ID, DEV_USER_ID)]
+    assert response.status_code == 403
+    assert _db("SELECT requester_id, approver_id FROM approvals") == [(DEV_USER_ID, None)]
 
 
 def test_app_refuses_to_start_on_memory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,7 +227,7 @@ def test_app_refuses_to_start_on_memory(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_store_unreadable_before_resume_503_and_nothing_resumed(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     with TestClient(app) as client:
         aid = _chat(client, "r12").json()["approval_id"]
@@ -179,8 +237,11 @@ def test_store_unreadable_before_resume_503_and_nothing_resumed(
                 raise RuntimeError("disk gone")
 
             patch.setattr(approvals.ApprovalStore, "get", _broken)
-            failed = _resume(client, "r12", aid, "approve", BOB)
+            with caplog.at_level(logging.WARNING):
+                failed = _resume(client, "r12", aid, "approve", BOB)
         assert failed.status_code == 503
+        records = [r for r in caplog.records if r.getMessage() == "approval.resume_unreadable"]
+        assert records and records[0].exc_info  # the cause is in the log, not dropped
         assert _db("SELECT decision FROM approvals") == [(None,)]
         assert _resume(client, "r12", aid, "approve", BOB).status_code == 200  # still pending
 
@@ -204,11 +265,22 @@ async def test_verification_loop_does_not_retry_an_interrupt() -> None:
             calls.append(1)
             return {"__interrupt__": [SimpleNamespace(value={"approval_id": "a"})]}
 
-    class _Grader:
-        def grade(self, interaction):
-            raise AssertionError("the grader must not see an interrupt")
-
     result, attempts = await run_with_verification(
-        _Graph(), {"message": "hi"}, {"configurable": {"thread_id": "v"}}, grader=_Grader()
+        _Graph(), {"message": "hi"}, {"configurable": {"thread_id": "v"}}
     )
     assert "__interrupt__" in result and attempts == 1 and len(calls) == 1
+
+
+async def test_verification_loop_fails_closed_on_a_pause_before_grading() -> None:
+    class _Graph:
+        async def ainvoke(self, state, config):
+            return {"__interrupt__": [SimpleNamespace(value={"approval_id": "a"})]}
+
+    class _Grader:
+        def grade(self, interaction):
+            raise AssertionError("not reached")
+
+    with pytest.raises(RuntimeError, match="before the draft was graded"):
+        await run_with_verification(
+            _Graph(), {"message": "hi"}, {"configurable": {"thread_id": "v"}}, grader=_Grader()
+        )

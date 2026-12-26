@@ -34,6 +34,7 @@ _NOT_SENT = {
     "approval_denied": "not sent: approval denied",
     "approval_expired": "not sent: approval expired",
     "approval_unavailable": "not sent: approval could not be checked",
+    "draft_rejected": "not sent: the draft did not pass verification",
 }
 
 
@@ -87,7 +88,6 @@ async def request_approval_node(state: State, config: RunnableConfig) -> dict[st
         return _stop("approval_unavailable")
     return {
         "approval_id": approval_id,
-        "approval_nonce": nonce,
         "approval_deadline": record.deadline,
         "requester_id": requester,
     }
@@ -129,10 +129,24 @@ async def send_node(state: State) -> dict[str, Any]:
         if not await ledger.mark_sent(record.approval_id):
             return _stop("approval_unavailable")
         body = json.loads(record.args)["body"]
+    except Exception:
+        log.warning("approval.send_failed", exc_info=True)
+        return _stop("approval_unavailable")
+    try:
         await approvals.NoopSendClient(ledger).send(
             send_key=f"{record.thread_id}:{record.args_hash}", body=body
         )
     except Exception:
+        # At most once: the claim stays, so a replay cannot retry. The row says "failed".
         log.warning("approval.send_failed", exc_info=True)
+        await _set_status(ledger, record.approval_id, "failed")
         return _stop("approval_unavailable")
+    await _set_status(ledger, record.approval_id, "sent")
     return {"terminal": "sent"}
+
+
+async def _set_status(ledger: approvals.ApprovalStore, approval_id: str, status: str) -> None:
+    try:
+        await ledger.set_send_status(approval_id, status)  # type: ignore[arg-type]
+    except Exception:
+        log.warning("approval.status_unrecorded", exc_info=True)

@@ -3,7 +3,7 @@
 A paused run is released only by a record written by an approver who is not the
 requester, read back at resume time. The resume value carries no grant: a requester who
 learns the thread id cannot approve by sending a body. The record holds the exact args
-shown to the approver, a deadline, and two single-use bits (`consumed`, `sent_at`).
+shown to the approver, a deadline, and two single-use bits (`consumed`, `sent_at`) and a `send_status`.
 
 Rules enforced here, each with a test:
 - `evaluate` is pure: a record plus a clock in, `approved | denied | expired` out. A
@@ -39,7 +39,7 @@ _DDL = (
     """CREATE TABLE IF NOT EXISTS approvals (
   approval_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, requester_id TEXT NOT NULL,
   args TEXT NOT NULL, args_hash TEXT NOT NULL, deadline TEXT NOT NULL,
-  approver_id TEXT, decision TEXT, consumed INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
+  approver_id TEXT, decision TEXT, consumed INTEGER NOT NULL DEFAULT 0, sent_at TEXT, send_status TEXT,
   UNIQUE(thread_id, args_hash))""",
     """CREATE TABLE IF NOT EXISTS noop_sends (
   send_key TEXT PRIMARY KEY, body TEXT NOT NULL, at TEXT NOT NULL)""",
@@ -47,7 +47,7 @@ _DDL = (
 
 _COLUMNS = (
     "approval_id, thread_id, requester_id, args, args_hash, deadline, approver_id, "
-    "decision, consumed, sent_at"
+    "decision, consumed, sent_at, send_status"
 )
 
 
@@ -68,6 +68,9 @@ class ApprovalRecord:
     decision: str | None
     consumed: int
     sent_at: str | None
+    # None until a send is claimed, then attempting | sent | failed. `sent_at` is the
+    # at-most-once claim, not proof of a send: read `send_status == "sent"` for that.
+    send_status: str | None = None
 
 
 def _args_hash(args_json: str, nonce: str) -> str:
@@ -209,13 +212,24 @@ class ApprovalStore:
         return cursor.rowcount > 0
 
     async def mark_sent(self, approval_id: str) -> bool:
+        """Claim the one send for this row (at most once; never cleared, so no retry)."""
         db = self._db()
         cursor = await db.execute(
-            "UPDATE approvals SET sent_at = ? WHERE approval_id = ? AND sent_at IS NULL",
+            "UPDATE approvals SET sent_at = ?, send_status = 'attempting' "
+            "WHERE approval_id = ? AND sent_at IS NULL",
             (utcnow().isoformat(), approval_id),
         )
         await db.commit()
         return cursor.rowcount > 0
+
+    async def set_send_status(self, approval_id: str, status: Literal["sent", "failed"]) -> None:
+        """Record how the claimed send ended, so the audit row says what happened."""
+        db = self._db()
+        await db.execute(
+            "UPDATE approvals SET send_status = ? WHERE approval_id = ? AND sent_at IS NOT NULL",
+            (status, approval_id),
+        )
+        await db.commit()
 
     async def record_send(self, send_key: str, body: str) -> bool:
         db = self._db()

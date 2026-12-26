@@ -58,4 +58,40 @@ def fake_auth():
     app.dependency_overrides[get_current_user_id] = _session_user
     yield
     app.dependency_overrides.pop(get_current_user_id, None)
+
+
+@pytest.fixture(autouse=True)
+def approvers(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """`bob` may decide; `alice` (the default requester) is not on the list."""
+    ids = ["bob"]
+    monkeypatch.setattr(settings, "approver_ids", ids)
+    return ids
+
+
+@pytest.fixture
+def fake_model(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The one fake for the generate port, shared by the gate and route tests.
+
+    Returns the text the model "writes". A change to the port's signature breaks this
+    one fixture, not a copy per test module.
+    """
+    from types import SimpleNamespace
+
+    from agents.{{ lg_agent_dir }}.nodes import generate as generate_module
+
+    answer = "Descale every 2-3 months."
+
+    async def _agenerate(system_prompt, messages, tools=None, **_kwargs):
+        return SimpleNamespace(
+            stop_reason="end_turn",
+            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+            content=[SimpleNamespace(type="text", text=answer)],
+        )
+
+    async def _no_tools() -> list[object]:
+        return []
+
+    monkeypatch.setattr(generate_module, "agenerate", _agenerate)
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+    return answer
 {%- endif %}

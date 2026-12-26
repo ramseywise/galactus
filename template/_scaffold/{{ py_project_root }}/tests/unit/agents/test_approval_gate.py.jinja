@@ -13,8 +13,8 @@ from langgraph.types import Command
 from agents.{{ lg_agent_dir }} import approvals
 from agents.{{ lg_agent_dir }}.approvals import ApprovalRecord, ApprovalStore, evaluate
 from agents.{{ lg_agent_dir }}.graph import build_graph
-from agents.{{ lg_agent_dir }}.nodes import generate as generate_module
-from agents.{{ lg_agent_dir }}.nodes.approval import request_approval_node
+from agents.{{ lg_agent_dir }}.nodes.approval import request_approval_node, send_node
+from agents.{{ lg_agent_dir }}.verification_loop import run_with_verification
 
 NOW = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
 ANSWER = "Descale every 2-3 months."
@@ -127,23 +127,8 @@ async def test_naive_deadline_rejected(store: ApprovalStore) -> None:
 
 
 @pytest.fixture
-def fake_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _agenerate(system_prompt, messages, tools=None, **_kwargs):
-        return SimpleNamespace(
-            stop_reason="end_turn",
-            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
-            content=[SimpleNamespace(type="text", text=ANSWER)],
-        )
-
-    async def _no_tools() -> list[object]:
-        return []
-
-    monkeypatch.setattr(generate_module, "agenerate", _agenerate)
-    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
-
-
-@pytest.fixture
-def graph(store: ApprovalStore, fake_model: None{% if has_corpus_pipeline %}, wired_vectordb: str{% endif %}):
+def graph(store: ApprovalStore, fake_model: str{% if has_corpus_pipeline %}, wired_vectordb: str{% endif %}):
+    assert fake_model == ANSWER  # the shared fake in conftest writes this text
     return build_graph(InMemorySaver())
 
 
@@ -152,7 +137,6 @@ def _turn(message: str = "How often should I descale?", turn_id: str | None = No
         "message": message,
         "turn_id": turn_id or uuid4().hex,
         "approval_id": None,
-        "approval_nonce": None,
         "approval_deadline": None,
         "terminal": None,
     }
@@ -162,8 +146,16 @@ def _cfg(thread: str, requester: str | None = "alice") -> dict:
     return {"configurable": {"thread_id": thread, "requester_id": requester}}
 
 
+async def _run(graph, thread: str, grader=None, **turn) -> dict:
+    """One /chat turn as the route runs it: through the loop, which grades before approval."""
+    result, _attempts = await run_with_verification(
+        graph, _turn(**turn), _cfg(thread), grader=grader
+    )
+    return result
+
+
 async def _pause(graph, thread: str, **turn) -> str:
-    result = await graph.ainvoke(_turn(**turn), _cfg(thread))
+    result = await _run(graph, thread, **turn)
     return result["__interrupt__"][0].value["approval_id"]
 
 
@@ -175,7 +167,7 @@ async def _resume(graph, thread: str) -> dict:
 
 
 async def test_graph_pauses_and_sends_nothing(graph, store: ApprovalStore) -> None:
-    result = await graph.ainvoke(_turn(), _cfg("g1"))
+    result = await _run(graph, "g1")
     payload = result["__interrupt__"][0].value
     assert payload["args"] == {"body": ANSWER}
     assert payload["approval_id"] and payload["deadline"]
@@ -346,8 +338,64 @@ async def test_new_turn_resets_approval_fields(graph, store: ApprovalStore) -> N
     ended = (await graph.aget_state(config)).values
     assert ended["terminal"] == "sent"
 
-    await graph.ainvoke(_turn(), _cfg("g17"))
+    await _run(graph, "g17")
     values = (await graph.aget_state(config)).values
     assert values["terminal"] is None
     assert values["approval_id"] != first
     assert values["turn_id"] != ended["turn_id"]
+
+
+class _Grader:
+    def __init__(self, score: float) -> None:
+        self.score, self.seen = score, []
+
+    def grade(self, interaction):
+        self.seen.append(interaction.response)
+        return SimpleNamespace(score=self.score, is_correct=self.score >= 0.7, reasoning="r")
+
+
+async def test_a_rejected_draft_never_reaches_approval(graph, store: ApprovalStore) -> None:
+    grader = _Grader(0.1)
+    result, attempts = await run_with_verification(
+        graph, _turn(), _cfg("g18"), grader=grader, max_retries=2
+    )
+    assert attempts == 2 and grader.seen == [ANSWER, ANSWER]
+    assert "__interrupt__" not in result and result["terminal"] == "draft_rejected"
+    assert await _rows(store) == 0 and await store.count_sends() == 0
+
+
+async def test_a_graded_draft_is_released_to_approval(graph, store: ApprovalStore) -> None:
+    grader = _Grader(0.9)
+    result = await _run(graph, "g19", grader=grader)
+    assert grader.seen == [ANSWER]
+    assert result["__interrupt__"][0].value["approval_id"]
+    assert await _rows(store) == 1 and await store.count_sends() == 0
+
+
+async def test_a_failed_send_is_recorded_as_failed_and_not_retried(
+    graph, store: ApprovalStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    aid = await _pause(graph, "g20")
+    await store.decide(aid, "g20", "bob", "approve")
+
+    async def _boom(self, *, send_key: str, body: str) -> bool:
+        raise OSError("client down")
+
+    monkeypatch.setattr(approvals.NoopSendClient, "send", _boom)
+    with caplog.at_level("WARNING"):
+        result = await _resume(graph, "g20")
+    assert result["terminal"] == "approval_unavailable"
+    record = await store.get(aid)
+    assert record.send_status == "failed" and record.consumed == 1
+    assert "approval.send_failed" in caplog.text
+    assert await store.count_sends() == 0
+    # The claim stays: a replay does not retry.
+    again = await send_node({"approval_id": aid})
+    assert again["terminal"] == "approval_unavailable"
+
+
+async def test_a_sent_row_says_sent(graph, store: ApprovalStore) -> None:
+    aid = await _pause(graph, "g21")
+    await store.decide(aid, "g21", "bob", "approve")
+    await _resume(graph, "g21")
+    assert (await store.get(aid)).send_status == "sent"

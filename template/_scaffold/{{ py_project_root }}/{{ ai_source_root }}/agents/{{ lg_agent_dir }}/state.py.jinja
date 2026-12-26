@@ -25,12 +25,11 @@ class State(TypedDict):
     # as additional context so subsequent attempts can improve on the prior response.
     verification_feedback: NotRequired[Annotated[str, _last]]
 {%- if include_approval_gate %}
-    # Approval gate. /chat writes a fresh turn_id and clears the other four on every turn,
+    # Approval gate. /chat writes a fresh turn_id and clears the other three on every turn,
     # so nothing from an earlier turn on the same thread survives into this one.
     turn_id: NotRequired[Annotated[str, _last]]
     requester_id: NotRequired[Annotated[str, _last]]
     approval_id: NotRequired[Annotated[str | None, _last]]
-    approval_nonce: NotRequired[Annotated[str | None, _last]]
     approval_deadline: NotRequired[Annotated[str | None, _last]]
     # sent | approval_denied | approval_expired | approval_unavailable
     terminal: NotRequired[Annotated[str | None, _last]]

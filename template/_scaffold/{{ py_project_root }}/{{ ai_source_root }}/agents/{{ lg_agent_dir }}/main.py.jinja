@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+{% if include_approval_gate -%}
+import json
+import logging
+import sqlite3
+{% endif -%}
 from contextlib import asynccontextmanager
 {%- if has_corpus_pipeline %}
 from pathlib import Path
@@ -8,7 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 {%- endif %}
 
-from fastapi import Depends, {% if include_approval_gate %}FastAPI, HTTPException{% else %}FastAPI{% endif %}
+from fastapi import Depends, {% if include_approval_gate %}FastAPI, HTTPException, Query{% else %}FastAPI{% endif %}
 from fastapi.responses import JSONResponse
 from langchain_core.runnables import RunnableConfig
 {%- if include_approval_gate %}
@@ -22,11 +27,17 @@ from . import approvals
 from .checkpointer import aclose_checkpointer, aget_checkpointer, require_durable
 {% endif -%}
 from .graph import build_graph
-from .schema import ChatRequest, ChatResponse{% if include_approval_gate %}, ResumeRequest{% endif %}
+from .schema import {% if include_approval_gate %}ApprovalView, {% endif %}ChatRequest, ChatResponse{% if include_approval_gate %}, ResumeRequest{% endif %}
 from .settings import settings
 from .verification_loop import run_with_verification
 
 _graph = None
+{%- if include_approval_gate %}
+log = logging.getLogger(__name__)
+# What an unreadable store or checkpointer looks like. Anything else is a bug and surfaces
+# as the catch-all 500, not as a stable 503 that reads like an infrastructure fault.
+_UNREADABLE = (sqlite3.Error, OSError, RuntimeError)
+{%- endif %}
 
 
 @asynccontextmanager
@@ -43,6 +54,8 @@ async def lifespan(app: FastAPI):
     # Refuse to start before anything is opened: a gate on a checkpointer that loses a
     # paused run, or on a path that cannot be opened, must not come up (contract 6).
     require_durable(True)
+    if not settings.approver_ids:
+        log.warning("approval.no_approvers: APPROVER_IDS is empty, every decision is refused")
     ledger = approvals.ApprovalStore()
     await ledger.setup()
     approvals.set_store(ledger)
@@ -159,7 +172,6 @@ async def chat(request: ChatRequest) -> ChatResponse:
             "message": request.message,
             "turn_id": uuid4().hex,
             "approval_id": None,
-            "approval_nonce": None,
             "approval_deadline": None,
             "terminal": None,
         }
@@ -205,6 +217,42 @@ def _pending_approval_id(snapshot) -> str | None:
     return None
 
 
+def _require_approver(session_id: str | None) -> str:
+    """The caller must be a readable session on the allow-list; otherwise a stated refusal."""
+    if not session_id:
+        # The session cannot be read: nothing is decided, shown or resumed.
+        raise HTTPException(status_code=503, detail="approver_unreadable")
+    if session_id not in settings.approver_ids:  # an empty list refuses everyone
+        raise HTTPException(status_code=403, detail="approver_not_permitted")
+    return session_id
+
+
+# The allow-list guard is the first call in each handler, under the same session auth as
+# /chat (`chat_auth`). `/chat/approvals/{id}` is read-only; `/chat/resume` is a write path.
+@app.get("/chat/approvals/{approval_id}", response_model=ApprovalView, dependencies=chat_auth)
+async def chat_approval(
+    approval_id: str,
+    thread_id: str = Query(min_length=1, max_length=128),
+    viewer_id: str | None = Depends(session_user),
+) -> ApprovalView:
+    """Show an approver the stored action and args they are asked to approve."""
+    _require_approver(viewer_id)
+    try:
+        record = await approvals.get_store().get(approval_id)
+    except _UNREADABLE:
+        log.warning("approval.view_unreadable", exc_info=True)
+        raise HTTPException(status_code=503, detail="approval_unreadable") from None
+    if record is None or record.thread_id != thread_id:
+        raise HTTPException(status_code=404, detail="Not found")
+    return ApprovalView(
+        approval_id=record.approval_id,
+        thread_id=record.thread_id,
+        args=json.loads(record.args),
+        deadline=record.deadline,
+        decision=record.decision,
+    )
+
+
 # No rate limiter ships in this app, so /chat/resume has none either. It is a write path:
 # add one in front of it (app-boundaries.md section 3.1) before exposing it.
 @app.post("/chat/resume", response_model=ChatResponse, dependencies=chat_auth)
@@ -212,15 +260,14 @@ async def chat_resume(
     request: ResumeRequest, approver_id: str | None = Depends(session_user)
 ) -> ChatResponse:
     assert _graph is not None
-    if not approver_id:
-        # The approver cannot be read from a session: nothing is decided or resumed.
-        raise HTTPException(status_code=503, detail="approver_unreadable")
+    approver_id = _require_approver(approver_id)
     config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
     try:
         ledger = approvals.get_store()
         record = await ledger.get(request.approval_id)
         snapshot = await _graph.aget_state(config)
-    except Exception:
+    except _UNREADABLE:
+        log.warning("approval.resume_unreadable", exc_info=True)
         raise HTTPException(status_code=503, detail="approval_unreadable") from None
     if (
         record is None
@@ -228,10 +275,15 @@ async def chat_resume(
         or _pending_approval_id(snapshot) != request.approval_id
     ):
         raise HTTPException(status_code=404, detail="Not found")
+    if record.requester_id == approver_id:
+        # Refuse before deciding: the first decision on a row is final, so a requester's
+        # own call must not use it up and lock the real approver out.
+        raise HTTPException(status_code=403, detail="requester_cannot_decide")
     try:
         # First decision on the row wins and is final; the resume value carries no grant.
         await ledger.decide(request.approval_id, request.thread_id, approver_id, request.decision)
-    except Exception:
+    except _UNREADABLE:
+        log.warning("approval.decide_failed", exc_info=True)
         raise HTTPException(status_code=503, detail="approval_unreadable") from None
     with invoke_agent_span(
         agent_id="{{ lg_agent_dir }}",
