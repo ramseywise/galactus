@@ -22,6 +22,10 @@ ALLOWLIST: set[str] = {
     "design-system",  # template-only real file, not a symlink
     "langgraph-persistence",  # 568 lines, under the byte cap
     "langgraph-human-in-the-loop",  # 532 lines, under the byte cap
+    # Split reverted 2026-12-27: src/prototyper/router.py and checks.py load this file's
+    # stage sections by heading at runtime, so moving them to references/ hands the
+    # prototyper a one-line pointer. Split it together with a router that follows pointers.
+    "proto-design",
 }
 
 
