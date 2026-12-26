@@ -1,29 +1,43 @@
 """Support Assistant Gateway — FastAPI server with SSE streaming.
 
 Endpoints:
-  POST /chat            Trigger a new agent turn (fires background task)
-  GET  /chat/stream      SSE stream for a session
+  POST /chat            Start an agent turn; returns the server-minted request_id
+  GET  /chat/stream      SSE stream for that request_id (token-grain events)
   GET  /health           Health check
 """
 
 from __future__ import annotations
 
-import asyncio
 import hmac
-import json
+import logging
 import os
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Security  # noqa: E402
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import StreamingResponse  # noqa: E402
 from fastapi.security import APIKeyHeader  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from .session_manager import _SENTINEL, session_manager  # noqa: E402
+from ...streaming import (  # noqa: E402
+    SENTINEL,
+    StreamGuardUnavailable,
+    TurnSink,
+    encode,
+    get_guard,
+)
+from .principal import current_principal, startup_warnings  # noqa: E402
+from .session_manager import (  # noqa: E402
+    STREAM_IDLE_TIMEOUT_S,
+    SessionOwnershipError,
+    session_manager,
+)
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Auth
@@ -35,9 +49,6 @@ _GATEWAY_API_KEY = os.getenv("GATEWAY_API_KEY", "")
 _AUTH_DISABLED = os.getenv("AUTH_DISABLED", "").strip().lower() in {"1", "true", "yes"}
 _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 _MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "4000"))
-# Fire-and-forget turn tasks need a live reference or the event loop may GC
-# them mid-run (RUF006); done-callback discards keep the set bounded.
-_turn_tasks: set[asyncio.Task] = set()
 
 
 def _require_api_key(key: str | None = Security(_api_key_header)) -> None:
@@ -52,7 +63,13 @@ def _require_api_key(key: str | None = Security(_api_key_header)) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-app = FastAPI(title=f"{__package__.split('.')[1]} api")
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    startup_warnings()
+    yield
+
+
+app = FastAPI(title=f"{__package__.split('.')[1]} api", lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -71,10 +88,22 @@ except ImportError:
 
 
 class ChatRequest(BaseModel):
+    """Extra fields are ignored: a client-sent request_id or user_id changes nothing.
+    The id is minted here and the owner is the session principal (contract 3)."""
+
     session_id: str
-    request_id: str
     message: str
-    user_id: str = "default"
+
+
+def _guard_or_503() -> None:
+    try:
+        get_guard()
+    except StreamGuardUnavailable:
+        raise HTTPException(status_code=503, detail="stream_guard_unavailable") from None
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="Not found")
 
 
 @app.get("/health")
@@ -83,51 +112,69 @@ async def health():
 
 
 @app.post("/chat", dependencies=[Depends(_require_api_key)])
-async def post_chat(req: ChatRequest):
+async def post_chat(req: ChatRequest, principal: str = Depends(current_principal)):
     """Accept a user message and start an ADK turn as a background task.
 
-    The client must open GET /chat/stream BEFORE calling this endpoint so that
-    SSE events are not lost.
+    Returns the server-minted ``request_id``. Open GET /chat/stream with it AFTER this
+    call: the stream never creates a turn, and events wait in a bounded queue.
     """
     if len(req.message) > _MAX_MESSAGE_CHARS:
         raise HTTPException(
             status_code=400, detail=f"Message exceeds {_MAX_MESSAGE_CHARS} characters"
         )
-
-    # Ensure session + queue exist before the background task starts
-    await session_manager.get_or_create(req.session_id, req.user_id)
-
-    task = asyncio.create_task(
-        session_manager.run_turn(
-            session_id=req.session_id,
-            message=req.message,
-            user_id=req.user_id,
-        )
-    )
-    _turn_tasks.add(task)
-    task.add_done_callback(_turn_tasks.discard)
-    return {"status": "accepted", "request_id": req.request_id}
+    _guard_or_503()  # before any model call, queue or task
+    try:
+        request_id = await session_manager.start_turn(req.session_id, req.message, principal)
+    except SessionOwnershipError:
+        raise _not_found() from None
+    return {"status": "accepted", "request_id": request_id}
 
 
 @app.get("/chat/stream", dependencies=[Depends(_require_api_key)])
-async def stream_chat(session_id: str = Query(...)):
-    """SSE stream for a session.
+async def stream_chat(
+    request: Request,
+    session_id: str = Query(...),
+    request_id: str = Query(...),
+    principal: str = Depends(current_principal),
+):
+    """SSE stream for one turn (one consumer; unknown, foreign, claimed ids are all 404).
 
-    Events:
-      data: {"type": "text",     "data": "<markdown chunk>"}
+    Events (closed set; see ``agents/streaming.py``):
+      data: {"type": "token",    "text": "<delta>"}
+      data: {"type": "retract",  "reason": "verifier|guard|stall|replace|error"}
       data: {"type": "response", "data": {<AssistantResponse>}}
-      data: {"type": "error",    "data": "<error message>"}
+      data: {"type": "error",    "code": "internal|stream_overflow|stream_timeout"}
       data: {"type": "done"}
+    On ``retract`` label the partial text withdrawn; ``response`` is the final text.
     """
-    session = await session_manager.get_or_create(session_id)
+    _guard_or_503()
+    turn = session_manager.claim(request_id, session_id, principal)
+    if turn is None:
+        raise _not_found()
+    sink: TurnSink = turn.sink
 
     async def event_generator():
-        while True:
-            item = await session.queue.get()
-            if item is _SENTINEL:
-                yield f"data: {json.dumps({'type': 'done'})}\n\n"
-                break
-            yield f"data: {json.dumps(item)}\n\n"
+        idle = 0.0
+        try:
+            while True:
+                try:
+                    item = await turn.queue.get(timeout=min(1.0, STREAM_IDLE_TIMEOUT_S))
+                except TimeoutError:
+                    if await request.is_disconnected():
+                        return
+                    idle += 1.0
+                    if idle >= STREAM_IDLE_TIMEOUT_S:
+                        sink.fail(TimeoutError("stream idle"), code="stream_timeout")
+                        idle = 0.0
+                    continue
+                idle = 0.0
+                if item is SENTINEL:
+                    yield encode({"type": "done"})
+                    return
+                yield encode(item)
+        finally:
+            # client left, stream ended or errored: stop the spend and drop the entry
+            session_manager.drop(request_id)
 
     return StreamingResponse(
         event_generator(),

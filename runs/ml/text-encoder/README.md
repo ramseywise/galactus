@@ -31,8 +31,15 @@ uv run python runs/ml/text-encoder/run.py --source tiny --out /tmp/tiny.json
 
 ## Limits
 
-- CPU only, one seed. The intervals cover test-sample noise, not seed-to-seed training
-  variance.
+- CPU only. DistilBERT is one seed, so the intervals cover test-sample noise, not
+  seed-to-seed training variance. The two neural rows below add a `seed_spread`
+  (`--seeds`, default 3) for that.
+- Two more rows, `neural_bag` (mean embedding bag) and `neural_gru` (GRU over packed
+  sequences), from scratch with no pretrained vectors (`ml/deep/text_neural.py`). Their
+  vocabulary comes from the fit rows only. TF-IDF is expected to hold or win on a corpus
+  this size; the report prints the result either way and nothing is tuned toward them.
+  `--probe` times the GRU per epoch and, if it would not fit the deadline, cuts epochs and
+  then max length and prints `CUT: ...` (recorded in `meta.neural_cut`).
 - One wall-clock deadline for the run (`--deadline-minutes`, default 70); training stops at
   the smaller of `--max-seconds` (3600) and the time left. A budget stop is `budget_stopped`,
   not a result.

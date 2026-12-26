@@ -134,6 +134,33 @@ def record_finish_reason(span: Any, reason: str) -> None:
     _recorded_finish_reason.set(reason)
 
 
+def latency_split(
+    start: float, first_token: float | None, end: float, output_tokens: int
+) -> tuple[int | None, float | None]:
+    """(time to first token in ms, output tokens per second) from three clock reads.
+
+    ``ttft_ms`` is None when no text delta arrived (a tool-only turn).
+    ``tokens_per_second`` is None when there was no first token, no generation
+    time (``end <= first_token``) or no output tokens — never ``inf``.
+    """
+    if first_token is None:
+        return None, None
+    ttft_ms = int((first_token - start) * 1000)
+    if end <= first_token or output_tokens <= 0:
+        return ttft_ms, None
+    return ttft_ms, output_tokens / (end - first_token)
+
+
+def record_latency_split(span: Any, ttft_ms: int | None, tokens_per_second: float | None) -> None:
+    """Set the latency-split attributes that are known. Safe with ``span=None``."""
+    if span is None:
+        return
+    if ttft_ms is not None:
+        span.set_attribute("gen_ai.response.time_to_first_token_ms", ttft_ms)
+    if tokens_per_second is not None:
+        span.set_attribute("gen_ai.response.output_tokens_per_second", tokens_per_second)
+
+
 @contextmanager
 def _span(name: str, attributes: dict[str, Any]) -> Generator[Any, None, None]:
     """Inner span wrapper — absorbs tracing errors so callers never crash."""

@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import TypedDict
+
+import pytest
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from agents.{{ lg_agent_dir }} import checkpointer as checkpointer_module
+from agents.{{ lg_agent_dir }}.approvals import ApprovalStore
+from agents.{{ lg_agent_dir }}.checkpointer import (
+    aclose_checkpointer,
+    aget_checkpointer,
+    get_checkpointer,
+    require_durable,
+)
+from agents.{{ lg_agent_dir }}.settings import settings
+
+
+class _State(TypedDict):
+    x: str
+
+
+def _ask(_state: _State) -> dict:
+    return {"x": interrupt({"q": 1})}
+
+
+def _graph(saver):
+    builder = StateGraph(_State).add_node("ask", _ask)
+    builder.add_edge(START, "ask").add_edge("ask", END)
+    return builder.compile(checkpointer=saver)
+
+
+@pytest.fixture
+def sqlite_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "lg_checkpointer", "sqlite")
+
+
+async def test_paused_run_resumes_after_the_connection_is_closed(sqlite_backend: None) -> None:
+    config = {"configurable": {"thread_id": "restart-1"}}
+    first = await aget_checkpointer()
+    paused = await _graph(first).ainvoke({"x": ""}, config)
+    assert "__interrupt__" in paused
+    await aclose_checkpointer()  # the "restart"
+
+    second = await aget_checkpointer()
+    try:
+        resumed = await _graph(second).ainvoke(Command(resume="ok"), config)
+    finally:
+        await aclose_checkpointer()
+    assert resumed == {"x": "ok"}
+
+
+def test_sync_factory_refuses_sqlite(sqlite_backend: None) -> None:
+    with pytest.raises(RuntimeError, match="aget_checkpointer"):
+        get_checkpointer()
+
+
+def test_require_durable_refuses_memory_and_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    for backend in ("memory", "postgres"):
+        monkeypatch.setattr(settings, "lg_checkpointer", backend)
+        with pytest.raises(RuntimeError, match="LG_CHECKPOINTER=sqlite"):
+            require_durable(True)
+    require_durable(False)  # no gate, no requirement
+
+
+def test_require_durable_passes_on_sqlite(sqlite_backend: None) -> None:
+    require_durable(True)
+
+
+def test_require_durable_refuses_an_unwritable_path(
+    sqlite_backend: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blocker = tmp_path / "a-file"
+    blocker.write_text("not a directory")
+    monkeypatch.setattr(settings, "lg_sqlite_path", str(blocker / "x.sqlite"))
+    with pytest.raises(RuntimeError, match="cannot open"):
+        require_durable(True)
+
+
+async def test_both_connections_use_wal_and_a_busy_timeout(
+    sqlite_backend: None, approval_paths: str
+) -> None:
+    await aget_checkpointer()
+    store = ApprovalStore()
+    await store.setup()
+    try:
+        for conn in (checkpointer_module._conn, store._conn):
+            async with conn.execute("PRAGMA busy_timeout") as cursor:
+                assert (await cursor.fetchone())[0] == 5000
+    finally:
+        await store.close()
+        await aclose_checkpointer()
+    assert sqlite3.connect(approval_paths).execute("PRAGMA journal_mode").fetchone()[0] == "wal"

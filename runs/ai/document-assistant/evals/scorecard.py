@@ -52,6 +52,7 @@ class Metric:
     source: str
     bar: str | None = None
     design: str | None = None
+    gate: str = ""
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,11 @@ def _metric_problems(metric: Metric) -> list[str]:
     return out
 
 
-def _gate_line_ok(line: Any) -> bool:
+def _gate_line_ok(line: Any, suffix: str = "") -> bool:
+    if suffix:
+        if not isinstance(line, str) or not line.endswith(suffix):
+            return False
+        line = line[: -len(suffix)]
     if not isinstance(line, str) or not line.startswith(GATE_PREFIX):
         return False
     rest = line[len(GATE_PREFIX) :]
@@ -117,10 +122,11 @@ def _gate_line_ok(line: Any) -> bool:
     if not rest.startswith(head):
         return False
     tail = rest[len(head) :]
-    return tail.startswith("; unmet: ") and bool(tail[len("; unmet: ") :].strip())
+    ids = tail[len("; unmet: ") :]
+    return tail.startswith("; unmet: ") and bool(ids.strip()) and ";" not in ids
 
 
-def problems(card: Scorecard) -> list[str]:
+def problems(card: Scorecard, *, gate_suffix: str = "") -> list[str]:
     """Every rule the card breaks, in a fixed order; empty means it may be written."""
     out: list[str] = []
     if card.banner != BANNER:
@@ -131,7 +137,7 @@ def problems(card: Scorecard) -> list[str]:
         out.append("gateway must be 'fake' (no live mode is built)")
     if card.plumbing_label != PLUMBING_LABEL:
         out.append("the plumbing label is missing or not exact")
-    if not _gate_line_ok(card.gate_line):
+    if not _gate_line_ok(card.gate_line, gate_suffix):
         out.append("the gate line is missing or lacks the plumbing label")
     if card.design_bar != DESIGN_BAR_PARTIAL:
         out.append("design_bar must be the partial-computation line and never claim the bar met")
@@ -166,7 +172,7 @@ def _fmt(metric: Metric) -> str:
         head = f"{metric.name}: {metric.value:.4f}"
     else:
         head = f"{metric.name}: {metric.value}"
-    extra = ""
+    extra = f" gate={metric.gate}" if metric.gate else ""
     if metric.bar:
         extra += f" bar={metric.bar}"
     if metric.design:
@@ -205,3 +211,97 @@ def render(card: Scorecard) -> str:
 def write(card: Scorecard, stream: TextIO) -> None:
     """Render first, then write once; a refused card writes nothing."""
     stream.write(render(card))
+
+
+# --- the combined card (`--stage all`): the same rules plus the all-card rules -----------------
+
+ALL_GATE_SUFFIX = "; text answers ungraded"
+E2E_METRIC = "end_to_end_code_graded_correct"
+E2E_NOTE = "answer text not graded"
+TEXT_ANSWERS_PREFIX = "text_answers: ungraded: "
+_MISS = re.compile(r"^miss (\S+) (\S+) row (\d+): (\S+) \(([^()]*)\)$")
+_HIST = re.compile(r"^label (\S+): (\d+)$")
+
+
+def _all_lines(card: Scorecard) -> list[str]:
+    """The card lines, with the end-to-end note appended to the code-graded figure by name."""
+    out = _lines(card)
+    return [
+        f"{line}; {E2E_NOTE}" if line.lstrip().startswith(f"{E2E_METRIC}: ") else line
+        for line in out
+    ]
+
+
+def problems_all(
+    card: Scorecard, *, stage_order: tuple[str, ...], labels: tuple[str, ...]
+) -> list[str]:
+    """`problems` with the suffix gate line, plus the all-card rules. Empty may be written."""
+    out = problems(card, gate_suffix=ALL_GATE_SUFFIX)
+    if card.stage != "all":
+        out.append("the combined card's stage must be 'all'")
+    titles = [section.title for section in card.sections]
+    wanted = [f"stage: {name}" for name in stage_order]
+    for title in wanted:
+        if title not in titles:
+            out.append(f"section missing: {title}")
+    for title in titles:
+        if title.startswith("stage: ") and title not in wanted:
+            out.append(f"unknown stage section: {title}")
+    metrics = [m for section in card.sections for m in section.metrics]
+    for metric in metrics:
+        if not (isinstance(metric.gate, str) and metric.gate.strip()):
+            out.append(f"metric {metric.name}: gate is missing")
+    by_name = {m.name: m for m in metrics}
+    if E2E_METRIC not in by_name:
+        out.append(f"metric {E2E_METRIC} is missing")
+    grounded = by_name.get("groundedness")
+    if grounded is None or grounded.value is not None or not grounded.reason:
+        out.append("groundedness must be not applicable with a reason (no judge is built)")
+    lines = [line.strip() for section in card.sections for line in section.lines]
+    for line in lines:
+        if line.startswith(E2E_METRIC) and not line.endswith(E2E_NOTE):
+            out.append(f"an end-to-end line lacks the note {E2E_NOTE!r}")
+    texts = [line for line in lines if line.startswith("text_answers:")]
+    if len(texts) != 1:
+        out.append("there must be exactly one text_answers line")
+    elif not texts[0].startswith(TEXT_ANSWERS_PREFIX):
+        out.append("the text_answers line must start 'text_answers: ungraded: '")
+    misses = 0
+    miss_labels: dict[str, int] = {}
+    hist: dict[str, int] = {}
+    for line in lines:
+        if line.startswith("miss "):
+            found = _MISS.match(line)
+            if found is None:
+                out.append(f"malformed miss line: {line}")
+                continue
+            misses += 1
+            label = found.group(4)
+            miss_labels[label] = miss_labels.get(label, 0) + 1
+            if label not in labels:
+                out.append(f"miss line carries a label outside the eight: {label}")
+        elif line.startswith("label "):
+            found = _HIST.match(line)
+            if found is None:
+                out.append(f"malformed histogram line: {line}")
+                continue
+            hist[found.group(1)] = int(found.group(2))
+            if found.group(1) not in labels:
+                out.append(f"histogram label outside the eight: {found.group(1)}")
+    if sum(hist.values()) != misses or hist != miss_labels:
+        out.append("the histogram does not match the miss lines")
+    return out
+
+
+def render_all(card: Scorecard, *, stage_order: tuple[str, ...], labels: tuple[str, ...]) -> str:
+    found = problems_all(card, stage_order=stage_order, labels=labels)
+    if found:
+        raise ScorecardRefused(found)
+    return "\n".join(_all_lines(card)) + "\n"
+
+
+def write_all(
+    card: Scorecard, stream: TextIO, *, stage_order: tuple[str, ...], labels: tuple[str, ...]
+) -> None:
+    """Render first, then write once; a refused card writes nothing."""
+    stream.write(render_all(card, stage_order=stage_order, labels=labels))

@@ -24,6 +24,21 @@ supabase test db                # runs tests/rls.test.sql
 migration chain still applies cleanly from empty, which is the only thing
 production will ever do.
 
+### Migration runner and the CLI
+
+`supabase db reset` (and `supabase db push` for a hosted database) remains the
+applier for a Supabase database; the CLI keeps its own
+`supabase_migrations.schema_migrations`. `core/migrations/runner.py` is for databases
+the CLI does not manage: it keeps an `applied_migrations` ledger with a sha256 per file,
+refuses to run when an applied file was edited, reports `status` without changing
+anything, and refuses `apply`/`mark` when the CLI's table exists. Against a Supabase
+database use only `status`.
+
+There are no down-migrations. To reverse `0002` by hand, an operator runs
+`alter table items drop column if exists description;` outside the runner (and removes
+the ledger row if the runner applied it). Rolling back application code does not undo an
+applied migration.
+
 ## Rules
 
 1. **Every domain table gets `organization_id`, `enable row level security`,

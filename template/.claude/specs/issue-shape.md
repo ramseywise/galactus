@@ -1,0 +1,1 @@
+../../../.claude/specs/issue-shape.md

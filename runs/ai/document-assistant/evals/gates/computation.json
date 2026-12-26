@@ -1,0 +1,1263 @@
+{
+  "stage": "computation",
+  "source": "synthetic seed-0 corpus; 15 workbooks; scripted replies",
+  "comment": "Plumbing gate for the sheet tools and the computation check; scripted replies, not a model.",
+  "figure_exact_min": 1.0,
+  "answer_rate_min": 1.0,
+  "abstain_reasons_min": 1.0,
+  "wrong_answers_max": 0,
+  "pool_answerable": 57,
+  "pool_abstain": 17,
+  "gold_sha256": {
+    "documents.json": "40b20352195c9034c196237e6194b7fc56358887184508f872add091fe43093e"
+  },
+  "expected_sha256": "8bf06e41858a4c335501420d86d478678d185e1dc60ef52b5c4b6cfc27814cb4",
+  "planted": {
+    "c1-workbook-900": "period,revenue_minor,costs_minor,result_minor\n2024-01,4092521,7317476,-3224955\n2024-02,6720260,428103,6292157\n2024-03,6023429,1986675,4036754\n2024-04,2071601,7028316,-4956715\n2024-05,7707556,7801595,-94038\n2024-06,6012326,6274450,-262124\n2024-07,7782224,4422948,3359276\n2024-08,6497974,2911746,3586228\n2024-09,4948920,1303605,3645315\n2024-10,8640904,7045729,1595175\n2024-11,8674918,488087,8186831\n2024-12,1799048,5849759,-4050711\n",
+    "c1-workbook-901": "period,revenue_minor,costs_minor,result_minor\n2024-01,4092521,7317476,-3224955\n2024-02,6720260,428103,6292157\n2024-03,6023429,1986675,4036754\n2024-04,2071601,7028316,-4956715\n2024-06,6012326,6274450,-262124\n2024-07,7782224,4422948,3359276\n2024-08,6497974,2911746,3586228\n2024-09,4948920,1303605,3645315\n2024-10,8640904,7045729,1595175\n2024-11,8674918,488087,8186831\n2024-12,1799048,5849759,-4050711\n"
+  },
+  "rows": [
+    {
+      "id": "c1-workbook-001:sum:revenue_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total revenue in c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-001",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-001:sum:costs_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total costs in c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-001",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-001:difference:net",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c1-workbook-001",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-002:sum:revenue_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total revenue in c1-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-002",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-002:sum:costs_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total costs in c1-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-002",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-002:difference:net",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c1-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c1-workbook-002",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-003:sum:revenue_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total revenue in c1-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-003",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-003:sum:costs_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total costs in c1-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-003",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-003:difference:net",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c1-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c1-workbook-003",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-004:sum:revenue_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total revenue in c1-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-004",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-004:sum:costs_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total costs in c1-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-004",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-004:difference:net",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c1-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c1-workbook-004",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-005:sum:revenue_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total revenue in c1-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-005",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-005:sum:costs_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Total costs in c1-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-005",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-005:difference:net",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c1-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c1-workbook-005",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-001:difference:q1",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c1-workbook-001, first three months",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c1-workbook-001",
+            "column": "revenue_minor",
+            "column_b": "costs_minor",
+            "from": "2024-01",
+            "to": "2024-03"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-001:max:result_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Largest result in c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "max",
+            "table": "c1-workbook-001",
+            "column": "result_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-001:min:result_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Smallest result in c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "min",
+            "table": "c1-workbook-001",
+            "column": "result_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-workbook-001:mean:revenue_minor",
+      "company": "c1",
+      "kind": "answerable",
+      "question": "Mean revenue in c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "mean",
+            "table": "c1-workbook-001",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:sum:revenue_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total revenue in c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-001",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:sum:costs_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total costs in c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-001",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:difference:net",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c2-workbook-001",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-002:sum:revenue_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total revenue in c2-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-002",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-002:sum:costs_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total costs in c2-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-002",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-002:difference:net",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c2-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c2-workbook-002",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-003:sum:revenue_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total revenue in c2-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-003",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-003:sum:costs_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total costs in c2-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-003",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-003:difference:net",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c2-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c2-workbook-003",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-004:sum:revenue_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total revenue in c2-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-004",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-004:sum:costs_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total costs in c2-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-004",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-004:difference:net",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c2-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c2-workbook-004",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-005:sum:revenue_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total revenue in c2-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-005",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-005:sum:costs_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Total costs in c2-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-005",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-005:difference:net",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c2-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c2-workbook-005",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:difference:q1",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c2-workbook-001, first three months",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c2-workbook-001",
+            "column": "revenue_minor",
+            "column_b": "costs_minor",
+            "from": "2024-01",
+            "to": "2024-03"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:max:result_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Largest result in c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "max",
+            "table": "c2-workbook-001",
+            "column": "result_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:min:result_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Smallest result in c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "min",
+            "table": "c2-workbook-001",
+            "column": "result_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2-workbook-001:mean:revenue_minor",
+      "company": "c2",
+      "kind": "answerable",
+      "question": "Mean revenue in c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "mean",
+            "table": "c2-workbook-001",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:sum:revenue_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total revenue in c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-001",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:sum:costs_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total costs in c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-001",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:difference:net",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c3-workbook-001",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-002:sum:revenue_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total revenue in c3-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-002",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-002:sum:costs_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total costs in c3-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-002",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-002:difference:net",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c3-workbook-002",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c3-workbook-002",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-003:sum:revenue_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total revenue in c3-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-003",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-003:sum:costs_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total costs in c3-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-003",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-003:difference:net",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c3-workbook-003",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c3-workbook-003",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-004:sum:revenue_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total revenue in c3-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-004",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-004:sum:costs_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total costs in c3-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-004",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-004:difference:net",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c3-workbook-004",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c3-workbook-004",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-005:sum:revenue_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total revenue in c3-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-005",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-005:sum:costs_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Total costs in c3-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-005",
+            "column": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-005:difference:net",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c3-workbook-005",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c3-workbook-005",
+            "column": "revenue_minor",
+            "column_b": "costs_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:difference:q1",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Revenue minus costs in c3-workbook-001, first three months",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "difference",
+            "table": "c3-workbook-001",
+            "column": "revenue_minor",
+            "column_b": "costs_minor",
+            "from": "2024-01",
+            "to": "2024-03"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:max:result_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Largest result in c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "max",
+            "table": "c3-workbook-001",
+            "column": "result_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:min:result_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Smallest result in c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "min",
+            "table": "c3-workbook-001",
+            "column": "result_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3-workbook-001:mean:revenue_minor",
+      "company": "c3",
+      "kind": "answerable",
+      "question": "Mean revenue in c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "mean",
+            "table": "c3-workbook-001",
+            "column": "revenue_minor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1-abstain-schema",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "What tables are there",
+      "calls": [
+        {
+          "tool": "query_table",
+          "arguments": {
+            "op": "schema"
+          }
+        }
+      ],
+      "reason": "no_figure_result"
+    },
+    {
+      "id": "c1-abstain-other-company",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "Revenue and costs of c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-001",
+            "column": "revenue_minor"
+          }
+        },
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-001",
+            "column": "costs_minor"
+          }
+        }
+      ],
+      "reason": "unknown_table"
+    },
+    {
+      "id": "c1-abstain-missing-099",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "Revenue of c1-workbook-099",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-099",
+            "column": "revenue_minor"
+          }
+        }
+      ],
+      "reason": "unknown_table"
+    },
+    {
+      "id": "c1-abstain-range-2025",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "Revenue of c1-workbook-001 for 2025",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-001",
+            "column": "revenue_minor",
+            "from": "2025-01",
+            "to": "2025-03"
+          }
+        }
+      ],
+      "reason": "empty_range"
+    },
+    {
+      "id": "c1-abstain-gross-margin",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "Gross margin of c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-001",
+            "column": "gross_margin"
+          }
+        }
+      ],
+      "reason": "unknown_column"
+    },
+    {
+      "id": "c2-abstain-schema",
+      "company": "c2",
+      "kind": "abstain",
+      "question": "What tables are there",
+      "calls": [
+        {
+          "tool": "query_table",
+          "arguments": {
+            "op": "schema"
+          }
+        }
+      ],
+      "reason": "no_figure_result"
+    },
+    {
+      "id": "c2-abstain-other-company",
+      "company": "c2",
+      "kind": "abstain",
+      "question": "Revenue and costs of c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-001",
+            "column": "revenue_minor"
+          }
+        },
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-001",
+            "column": "costs_minor"
+          }
+        }
+      ],
+      "reason": "unknown_table"
+    },
+    {
+      "id": "c2-abstain-missing-099",
+      "company": "c2",
+      "kind": "abstain",
+      "question": "Revenue of c2-workbook-099",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-099",
+            "column": "revenue_minor"
+          }
+        }
+      ],
+      "reason": "unknown_table"
+    },
+    {
+      "id": "c2-abstain-range-2025",
+      "company": "c2",
+      "kind": "abstain",
+      "question": "Revenue of c2-workbook-001 for 2025",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-001",
+            "column": "revenue_minor",
+            "from": "2025-01",
+            "to": "2025-03"
+          }
+        }
+      ],
+      "reason": "empty_range"
+    },
+    {
+      "id": "c2-abstain-gross-margin",
+      "company": "c2",
+      "kind": "abstain",
+      "question": "Gross margin of c2-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c2-workbook-001",
+            "column": "gross_margin"
+          }
+        }
+      ],
+      "reason": "unknown_column"
+    },
+    {
+      "id": "c3-abstain-schema",
+      "company": "c3",
+      "kind": "abstain",
+      "question": "What tables are there",
+      "calls": [
+        {
+          "tool": "query_table",
+          "arguments": {
+            "op": "schema"
+          }
+        }
+      ],
+      "reason": "no_figure_result"
+    },
+    {
+      "id": "c3-abstain-other-company",
+      "company": "c3",
+      "kind": "abstain",
+      "question": "Revenue and costs of c1-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-001",
+            "column": "revenue_minor"
+          }
+        },
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-001",
+            "column": "costs_minor"
+          }
+        }
+      ],
+      "reason": "unknown_table"
+    },
+    {
+      "id": "c3-abstain-missing-099",
+      "company": "c3",
+      "kind": "abstain",
+      "question": "Revenue of c3-workbook-099",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-099",
+            "column": "revenue_minor"
+          }
+        }
+      ],
+      "reason": "unknown_table"
+    },
+    {
+      "id": "c3-abstain-range-2025",
+      "company": "c3",
+      "kind": "abstain",
+      "question": "Revenue of c3-workbook-001 for 2025",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-001",
+            "column": "revenue_minor",
+            "from": "2025-01",
+            "to": "2025-03"
+          }
+        }
+      ],
+      "reason": "empty_range"
+    },
+    {
+      "id": "c3-abstain-gross-margin",
+      "company": "c3",
+      "kind": "abstain",
+      "question": "Gross margin of c3-workbook-001",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c3-workbook-001",
+            "column": "gross_margin"
+          }
+        }
+      ],
+      "reason": "unknown_column"
+    },
+    {
+      "id": "c1-workbook-900",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "Revenue of c1-workbook-900",
+      "calls": [],
+      "reason": "result_mismatch",
+      "planted": true
+    },
+    {
+      "id": "c1-workbook-901",
+      "company": "c1",
+      "kind": "abstain",
+      "question": "Revenue of c1-workbook-901",
+      "calls": [
+        {
+          "tool": "compute",
+          "arguments": {
+            "op": "sum",
+            "table": "c1-workbook-901",
+            "column": "revenue_minor"
+          }
+        }
+      ],
+      "reason": "gap_in_range",
+      "planted": true
+    }
+  ]
+}

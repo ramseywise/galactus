@@ -81,21 +81,69 @@ def test_rag_generate_sends_no_sampling_params(monkeypatch: pytest.MonkeyPatch) 
 {%- endif %}
 
 
+class _FakeStream:
+    """Async context manager standing in for ``client.messages.stream(...)``."""
+
+    def __init__(self, response: SimpleNamespace) -> None:
+        self._response = response
+        self.received: dict[str, Any] | None = None
+
+    async def __aenter__(self) -> _FakeStream:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    @property
+    def text_stream(self):
+        async def _gen():
+            yield "an answer"
+
+        return _gen()
+
+    async def get_final_message(self) -> SimpleNamespace:
+        return self._response
+
+
+def _stream_client(fake: _FakeStream) -> SimpleNamespace:
+    def _stream(**kwargs: Any) -> _FakeStream:
+        fake.received = kwargs
+        return fake
+
+    return SimpleNamespace(messages=SimpleNamespace(stream=_stream))
+
+
 @pytest.mark.asyncio
 async def test_lg_agenerate_sends_no_sampling_params(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The async tool-loop path is a separate call site and regresses separately."""
+    """The async tool-loop path is a separate call site and regresses separately.
 
-    class _AsyncCapturingMessages(_CapturingMessages):
-        async def create(self, **kwargs: Any) -> SimpleNamespace:  # type: ignore[override]
-            self.received = kwargs
-            return self._response
-
-    client = SimpleNamespace(messages=_AsyncCapturingMessages(_text_response()))
-    monkeypatch.setattr(lg_llm, "get_async_client", lambda: client)
+    It streams, so the payload is captured on ``messages.stream``.
+    """
+    fake = _FakeStream(_text_response())
+    monkeypatch.setattr(lg_llm, "get_async_client", lambda: _stream_client(fake))
 
     await lg_llm.agenerate("system", [{"role": "user", "content": "hello"}])
 
-    sent = client.messages.received
-    assert sent is not None, "messages.create was never called"
+    sent = fake.received
+    assert sent is not None, "messages.stream was never called"
     for param in SAMPLING_PARAMS:
         assert param not in sent, f"{param} 400s on thinking-by-default models"
+
+
+@pytest.mark.asyncio
+async def test_lg_agenerate_forwards_cache_control_on_the_marked_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A list system reaches the request intact: block 0 marked, block 1 not."""
+    from context_budget.context_budget import cache_breakpoint
+
+    fake = _FakeStream(_text_response())
+    monkeypatch.setattr(lg_llm, "get_async_client", lambda: _stream_client(fake))
+    system = [cache_breakpoint("static"), {"type": "text", "text": "dynamic"}]
+
+    await lg_llm.agenerate(system, [{"role": "user", "content": "hello"}])
+
+    sent = fake.received
+    assert sent is not None
+    assert sent["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in sent["system"][1]

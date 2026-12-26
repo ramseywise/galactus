@@ -33,7 +33,30 @@ n = required_sample_size(effect_size=0.2)  # Cohen's d; each arm needs >= n inte
 ```
 
 That N sets DEPLOYMENT.md's **bake window** — run the canary until both arms
-clear it, not for a fixed wall-clock time.
+clear it, not for a fixed wall-clock time. For a rate, use
+`ml.stats_testing.power.required_sample_size_proportions(p0, p1)`; after the
+test, `achieved_power_mean` / `achieved_power_proportions` say whether a result
+whose interval spans 0 is "no effect" or just underpowered (below 0.80 power it
+is inconclusive).
+
+#### Variance reduction
+
+If you have a pre-assignment value of the same metric per user (last week's
+score), `ml.stats_testing.cuped.cuped_adjust` subtracts the part of the outcome
+it predicts; variance falls by about rho^2, so the same N detects a smaller
+effect. The covariate must be measured **before** assignment: the function
+requires every covariate declared `pre` or `post` in a `timing` map and refuses
+`post` or undeclared ones.
+
+#### Peeking
+
+Checking a fixed-horizon test every day and stopping at the first p < 0.05
+rejects about 14% of true nulls at five looks. Plan the looks up front and use
+`ml.stats_testing.sequential.obrien_fleming_bounds` with `sequential_decision`
+(strict early, near 1.96 at the end). An estimate from a test that stopped early
+is biased away from zero and its fixed-sample interval under-covers; say so in
+the readout. Check `srm_check` first: a 55/45 split on a 50/50 design means the
+assignment is broken and nothing downstream is readable.
 
 ### 2. During — grade both arms with the SAME suite
 

@@ -1,0 +1,7 @@
+-- 0002: add an optional description to the example items table.
+--
+-- Expand-only: a nullable column added with IF NOT EXISTS. It changes no existing row,
+-- drops and renames nothing, and the previous application version keeps working against
+-- it (app-data-ops §1.1). RLS needs no change; the table's policies already cover the row.
+
+alter table items add column if not exists description text;

@@ -147,7 +147,9 @@ def run_classification(
         raise ValueError(f"review_cost must be non-negative, got {review_cost}")
     if min_slice_count < 1:
         raise ValueError(f"min_slice_count must be at least 1, got {min_slice_count}")
-    if slice_by is not None and (isinstance(slice_by, str) or not all(isinstance(c, str) for c in slice_by)):
+    if slice_by is not None and (
+        isinstance(slice_by, str) or not all(isinstance(c, str) for c in slice_by)
+    ):
         raise ValueError("slice_by must be a sequence of column names, not a single string")
     if not is_binary and (slice_by is not None or review_cost is not None):
         raise ValueError(

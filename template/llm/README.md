@@ -39,9 +39,9 @@ Then in your own code:
 ```python
 from llm_kit import call, text_of, cost_of, guard_tokens
 
-guard_tokens(prompt, limit=50_000)          # fail before you spend
+guard_tokens(prompt, limit=50_000)  # fail before you spend
 resp = call(prompt, system="You are terse.")
-print(text_of(resp))                         # loud on truncation / empty
+print(text_of(resp))  # loud on truncation / empty
 print(f"${cost_of(resp):.4f}")
 ```
 
@@ -51,9 +51,11 @@ Structured output, when you want objects instead of prose:
 from pydantic import BaseModel
 from llm_kit import parsed
 
+
 class Ticket(BaseModel):
     title: str
     severity: int
+
 
 ticket = parsed("Summarize this incident: ...", Ticket)
 ```

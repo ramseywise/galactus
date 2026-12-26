@@ -118,20 +118,38 @@ def record_cost(
     *,
     input_tokens: int,
     output_tokens: int,
+    cache_read_tokens: int | None = None,
+    cache_creation_tokens: int | None = None,
     trace_id: str | None = None,
 ) -> None:
-    """Record token usage for a model call.
+    """Record token usage (and dollars, when the model has a price) for a model call.
 
     Token counts, not raw text -- this path is safe at every data_sensitivity
-    level. Providers derive spend from the model name plus these counts.
+    level. Dollars come from the dated table in `pricing.py`; an unknown model
+    records no `cost_usd` attribute at all (never 0).
     """
     try:
+        from .pricing import cost_usd
+
+        cost = cost_usd(
+            model,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens or 0,
+            cache_creation_tokens or 0,
+        )
+        attrs: dict[str, Any] = {}
+        if cost is not None:
+            attrs["cost_usd"] = cost
         with trace_span(
             "llm.cost",
             model=model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_creation_tokens=cache_creation_tokens,
             trace_id=trace_id,
+            **attrs,
         ):
             pass
     except Exception as exc:  # cost tracking is best-effort

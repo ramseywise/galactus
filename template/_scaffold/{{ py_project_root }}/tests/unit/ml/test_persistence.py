@@ -271,3 +271,45 @@ def test_describe_is_human_readable(fitted):
     assert "logistic" in lines
     assert "threshold" in lines
     assert "features: " in lines
+
+
+# --------------------------------------------------------------------------- #
+# Serving additions: stored contract, model hash, derived version
+# --------------------------------------------------------------------------- #
+
+
+def test_contract_round_trips_through_the_sidecar(fitted, cancer_frame, tmp_path):
+    result, model = fitted
+    features = list(result.column_plan.features)
+    metadata = build_metadata(result, frame=cancer_frame[features])
+    path = save_model(model.estimator, tmp_path / "model.joblib", metadata=metadata)
+
+    _, loaded = load_model(path)
+
+    assert loaded.contract is not None
+    assert {c["name"] for c in loaded.contract["columns"]} == set(features)
+
+
+def test_a_sidecar_without_the_contract_key_loads_with_none():
+    meta = ModelMetadata.from_json(json.dumps({"feature_names": ["a"]}))
+    assert meta.contract is None
+    assert meta.model_sha256 is None
+
+
+def test_a_model_file_changed_after_saving_is_refused_at_load(fitted, tmp_path):
+    result, model = fitted
+    path = save_model(model.estimator, tmp_path / "model.joblib", metadata=build_metadata(result))
+    path.write_bytes(path.read_bytes() + b"x")
+
+    with pytest.raises(SchemaMismatchError, match="hash"):
+        load_model(path)
+
+
+def test_the_version_is_derived_from_the_artifact(fitted, tmp_path):
+    result, model = fitted
+    path = save_model(model.estimator, tmp_path / "model.joblib", metadata=build_metadata(result))
+
+    _, loaded = load_model(path)
+
+    assert loaded.version.endswith(loaded.model_sha256[:8])
+    assert loaded.version.startswith(loaded.model_name)

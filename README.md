@@ -171,11 +171,15 @@ Each run is working code with its own tests and documentation.
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
 | `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
+| `runs/ai/deep-research` | Offline demo of the template's deep research loop: quoted claims checked against fetched text, a code-enforced budget, scripted model, no live search | [README](runs/ai/deep-research/README.md) |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |
 | `runs/ai/knowledge-graph` | Knowledge-graph extraction with gates and a blind judge | [README](runs/ai/knowledge-graph/README.md), [design](runs/ai/knowledge-graph/docs/DESIGN.md) |
 | `runs/ml/fraud` | Tabular ML case study that ends in a refusal, not a metric | [README](runs/ml/fraud/README.md), [design](runs/ml/fraud/docs/DESIGN.md) |
 | `runs/ml/lending` | Tabular ML case study | [README](runs/ml/lending/README.md), [design](runs/ml/lending/docs/DESIGN.md) |
 | `runs/ml/credit` | Tabular ML prototype; the reference for the ML branch of `/new` | [README](runs/ml/credit/README.md) |
+| `runs/ml/text-encoder` | Text classification: TF-IDF baseline against a fine-tuned encoder, with an int8 copy | [README](runs/ml/text-encoder/README.md), [findings](runs/ml/text-encoder/docs/FINDINGS.md) |
+| `runs/ml/columnar-transforms` | Columnar layout, a tested SQL transform layer, an incremental model and an SCD2 snapshot, on DuckDB over synthetic data | [README](runs/ml/columnar-transforms/README.md) |
+| `runs/ml/experiment-readout` | One experiment readout over synthetic data with known effects, exercising the template's stats-testing and causal toolkit | [README](runs/ml/experiment-readout/README.md) |
 | `runs/ml/best-time-to-call-challenge` | ML coding challenge: predict the best time of day to call a customer | kept local, not in this repository |
 | `runs/ml/customer segmentation` | Customer segmentation | none yet |
 

@@ -1,0 +1,484 @@
+"""Token streaming for agent replies: one closed event set over SSE.
+
+What lives here (no model, ADK or LangGraph dependency, so it imports anywhere):
+
+- ``StreamEvent``: the closed set ``token | retract | response | error | done``.
+  ``encode`` refuses anything outside it (``app-boundaries.md`` section 2.5).
+- ``BoundedEventQueue``: a bounded queue with one stated overflow rule. When the
+  consumer is too slow the turn is cancelled and a generic ``error`` is sent; the
+  queue never grows without bound and the producer is never blocked.
+- ``generic_error``: the cause is logged server side, the client gets
+  ``error{code}`` and never exception text (``app-boundaries.md`` section 2.7).
+- ``TurnSink``: the one object a turn writes through. It owns the scrubber and the
+  queue and knows whether tokens are outstanding, so every terminal error withdraws
+  the partial text (``retract``) before the ``error`` event.
+- ``StreamScrubber``: runs the output guard incrementally so no raw model text
+  leaves. ``retract`` is NEVER the control for a secret: a token already sent
+  cannot be un-sent, so the scrubber holds text back until it is safe.
+
+Client duty: on any ``retract`` label the partial text withdrawn; ``response`` is
+the authoritative final text and replaces whatever was streamed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+{%- if include_security_guards %}
+import re
+{%- endif %}
+from collections.abc import Callable
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, TypeAdapter
+
+log = logging.getLogger(__name__)
+
+# Decided when the template renders, never by a runtime import probe: with guards
+# rendered a broken guard package refuses to stream (contract 6); with guards not
+# rendered there is no check to fail and the stream behaves like the unguarded reply.
+GUARDS_RENDERED = {{ 'True' if include_security_guards else 'False' }}
+
+RetractReason = Literal["verifier", "cascade", "guard", "stall", "replace", "error"]
+
+
+class Token(BaseModel):
+    type: Literal["token"] = "token"
+    text: str
+
+
+class Retract(BaseModel):
+    """Withdraw the partial text. A closed reason, never free text or replacement text."""
+
+    type: Literal["retract"] = "retract"
+    reason: RetractReason
+
+
+class Response(BaseModel):
+    type: Literal["response"] = "response"
+    data: dict[str, Any]
+
+
+class Error(BaseModel):
+    type: Literal["error"] = "error"
+    code: Literal["internal", "stream_overflow", "stream_timeout"]
+
+
+class Done(BaseModel):
+    type: Literal["done"] = "done"
+
+
+StreamEvent = Annotated[Token | Retract | Response | Error | Done, Field(discriminator="type")]
+_EVENT_ADAPTER: TypeAdapter[StreamEvent] = TypeAdapter(StreamEvent)
+
+
+def encode(event: BaseModel | dict[str, Any]) -> str:
+    """Serialise one event as an SSE frame. Raises on a type or reason outside the set."""
+    validated = _EVENT_ADAPTER.validate_python(
+        event.model_dump() if isinstance(event, BaseModel) else event
+    )
+    return f"data: {validated.model_dump_json()}\n\n"
+
+
+def generic_error(exc: BaseException, logger: logging.Logger | None = None) -> Error:
+    """Log the cause server side; return the only thing the client may see."""
+    (logger or log).error("stream.turn_error", exc_info=exc)
+    return Error(code="internal")
+
+
+# --- bounded queue ---------------------------------------------------------
+
+_SENTINEL = object()  # end of stream
+_RESERVED = 3  # one retract, one error, one sentinel beyond the data slots
+
+
+class BoundedEventQueue:
+    """Bounded event queue with reserved terminal slots.
+
+    ``put`` never blocks and never awaits. When ``maxsize`` data events are already
+    queued the queue is *overflowed*: ``on_overflow`` runs once (the owner cancels the
+    turn and queues the terminal events), and every later data event is dropped.
+    ``put_reserved`` and ``close`` use three slots held back for that purpose, so a
+    full queue with no consumer cannot hang the turn's ``finally``.
+    """
+
+    def __init__(self, maxsize: int = 256, on_overflow: Callable[[], None] | None = None):
+        self._data_max = maxsize
+        self._q: asyncio.Queue[Any] = asyncio.Queue(maxsize + _RESERVED)
+        self._on_overflow = on_overflow
+        self.overflowed = False
+        self._closed = False
+
+    def put(self, event: BaseModel) -> bool:
+        if self.overflowed or self._closed:
+            return False
+        if self._q.qsize() >= self._data_max:
+            self.overflowed = True
+            if self._on_overflow is not None:
+                self._on_overflow()
+            return False
+        self._q.put_nowait(event)
+        return True
+
+    def put_reserved(self, event: BaseModel) -> None:
+        if self._closed:
+            return
+        try:
+            self._q.put_nowait(event)
+        except asyncio.QueueFull:  # reserved slots exhausted: drop, never block
+            log.warning("stream.reserved_slots_exhausted")
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._q.put_nowait(_SENTINEL)
+        except asyncio.QueueFull:
+            log.warning("stream.sentinel_dropped")
+
+    def drain_nowait(self) -> list[Any]:
+        """Everything queued right now (tests and shutdown paths); never blocks."""
+        items: list[Any] = []
+        while not self._q.empty():
+            items.append(self._q.get_nowait())
+        return items
+
+    def qsize(self) -> int:
+        return self._q.qsize()
+
+    async def get(self, timeout: float | None = None) -> Any:
+        """Next event, or ``SENTINEL`` at the end. Raises ``TimeoutError`` on a stall."""
+        async with asyncio.timeout(timeout):
+            return await self._q.get()
+
+
+SENTINEL = _SENTINEL
+
+{% if include_security_guards %}
+# --- guard resolution ------------------------------------------------------
+
+
+class StreamGuardUnavailable(RuntimeError):  # noqa: N818 - named for the 503 it maps to
+    """Guards were rendered but ``guardrails.guards`` cannot be imported."""
+
+
+def resolve_guard() -> Callable[[str], Any]:
+    """Return ``guardrails.guards.check_output``.
+
+    No identity fallback: a guard package that exists but fails to import must refuse
+    to stream, not stream unscrubbed (contract 6).
+    """
+    try:
+        from guardrails.guards import check_output
+    except Exception as exc:
+        raise StreamGuardUnavailable("guardrails.guards failed to import") from exc
+    return check_output
+
+
+# --- incremental scrubber ----------------------------------------------------
+
+# Holdback is the longest a pattern can span a cut. Credentials contain no whitespace,
+# so a whitespace cut can never fall inside one. The PII shapes (card up to 32 chars
+# with separators, then the trailing word boundary and a margin) need 40.
+_HOLDBACK_CREDENTIAL = 0
+_HOLDBACK_PII = 40
+_MAX_CRED_RUN = 512
+_MAX_EMAIL_RUN = 512
+_UNSENT_FLOOR = 256
+
+# Start of a credential at the very end of the buffer: a complete head plus body, or a
+# partial head a delta boundary can leave. AKIA is bounded (20 chars), so it is held
+# only while it can still become a match.
+_CRED_TAIL = re.compile(
+    r"\b(?:(?:sk-|gh[pousr]_)[A-Za-z0-9_-]*|AKIA\w{0,16}|sk?|A(?:K(?:I)?)?|gh?[pousr]?)\Z"
+)
+_CRED_HEAD = re.compile(r"\b(?:sk-|AKIA|gh[pousr]_)")  # kept in step with _SECRET_PATTERNS
+_BODY = re.compile(r"[A-Za-z0-9_-]")
+# an email-shaped run that reaches the buffer end, including "local@domain-so-far"
+_EMAIL_TAIL = re.compile(r"[\w.+-]+(?:@[\w.-]*)?\Z")
+_EMAIL_CLASS = re.compile(r"[\w.+@-]")
+
+
+def _patterns() -> tuple[list[re.Pattern[str]], bool]:
+    from guardrails import guards
+
+    pii = list(getattr(guards, "_PII_PATTERNS", ()))
+    secrets = list(guards._SECRET_PATTERNS)
+    return [p for p, _ in secrets + pii], bool(pii)
+
+
+class StreamScrubber:
+    """Feed model deltas in, get only text that is safe to send out.
+
+    ``feed(delta)`` returns the part of the buffer that can no longer be touched by a
+    pattern still forming; ``finish()`` returns the rest. Every returned segment went
+    through the guard, so the concatenation equals ``check_output(full).text`` except
+    where a documented run bound applies.
+    """
+
+    def __init__(self, guard: Callable[[str], Any]):
+        self._guard = guard
+        self._patterns, self._pii = _patterns()
+        self.h = _HOLDBACK_PII if self._pii else _HOLDBACK_CREDENTIAL
+        self.cap = max(4 * self.h, _UNSENT_FLOOR)
+        self._buf = ""
+        self._sent = 0
+        self._ctx = ""  # the one char before the sent mark, so \b means what it did
+        self._discard: re.Pattern[str] | None = None
+        self.blocked = False
+        self.refusal = ""
+        self.max_unsent = 0  # high-water mark of the unsent buffer, for the bound test
+
+    # -- public ---------------------------------------------------------
+    def feed(self, delta: str) -> str:
+        if self.blocked:
+            return ""
+        if self._discard is not None:
+            i = 0
+            while i < len(delta) and self._discard.match(delta[i]):
+                i += 1
+            delta = delta[i:]
+            if delta:
+                self._discard = None
+        self._buf += delta
+        out = self._enter_discard_if_needed()
+        out += self._emit(self._cut())
+        self.max_unsent = max(self.max_unsent, len(self._buf) - self._sent)
+        return out
+
+    def finish(self) -> str:
+        if self.blocked:
+            return ""
+        return self._emit(len(self._buf))
+
+    # -- internals ------------------------------------------------------
+    def _emit(self, cut: int) -> str:
+        if cut <= self._sent:
+            return ""
+        segment = self._buf[self._sent : cut]
+        result = self._guard(self._ctx + segment)
+        if getattr(result, "blocked", False):
+            self.blocked = True
+            self.refusal = result.text
+            return ""
+        text = result.text[len(self._ctx) :] if result.text.startswith(self._ctx) else result.text
+        self._ctx = segment[-1:]
+        self._sent = cut
+        # keep memory bounded: drop the sent prefix
+        self._buf = self._buf[cut:]
+        self._sent = 0
+        return text
+
+    def _cut(self) -> int:
+        buf = self._buf
+        limit = len(buf) - self.h
+        cut = 0
+        if limit > 0:
+            region = buf[:limit]
+            m = max((region.rfind(c) for c in " \t\r\n"), default=-1)
+            if m >= 0:
+                cut = m + 1
+            elif len(buf) >= self.cap:
+                cut = limit  # forced cut, still subject to the holds below
+        if cut <= 0:
+            return 0
+        cut = min(cut, self._hold_from())
+        # a match overlapping the cut moves it to the match's start (full buffer)
+        moved = True
+        while moved and cut > 0:
+            moved = False
+            for pat in self._patterns:
+                for m in pat.finditer(buf):
+                    if m.start() < cut < m.end():
+                        cut = m.start()
+                        moved = True
+        return max(cut, 0)
+
+    def _hold_from(self) -> int:
+        """Start of a credential or email-shaped run that reaches the end of the buffer."""
+        buf = self._buf
+        start = len(buf)
+        m = _CRED_TAIL.search(buf, max(0, len(buf) - _MAX_CRED_RUN - 8))
+        if m:
+            start = min(start, m.start())
+        if self._pii:
+            e = _EMAIL_TAIL.search(buf, max(0, len(buf) - _MAX_EMAIL_RUN - 8))
+            if e:
+                start = min(start, e.start())
+        return start
+
+    def _enter_discard_if_needed(self) -> str:
+        """An over-long key-shaped or email-shaped run is replaced once and discarded."""
+        buf = self._buf
+        m = re.search(r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,})\Z", buf)
+        if m and len(buf) - m.start() > _MAX_CRED_RUN:
+            out = self._emit(m.start()) if m.start() > 0 else ""
+            self._buf, self._ctx = "", ""
+            self._discard = _BODY
+            return out + "[REDACTED_KEY]"
+        if self._pii and len(buf) > _MAX_EMAIL_RUN:
+            e = _EMAIL_TAIL.search(buf)
+            if e and len(buf) - e.start() > _MAX_EMAIL_RUN:
+                out = self._emit(e.start()) if e.start() > 0 else ""
+                self._buf, self._ctx = "", ""
+                self._discard = _EMAIL_CLASS
+                return out + "[EMAIL]"
+        return ""
+{% else %}
+# --- guards not rendered ---------------------------------------------------
+
+
+class StreamGuardUnavailable(RuntimeError):  # noqa: N818 - named for the 503 it maps to
+    """Never raised in this render: no guard exists, so no check can fail to run."""
+
+
+class _Verdict:
+    def __init__(self, text: str):
+        self.text = text
+        self.blocked = False
+
+
+def _no_guard(text: str) -> _Verdict:
+    """The rendered no-op. Chosen when the template rendered, not by a failed import:
+    the stream is exactly as unscrubbed as the unguarded reply it replaces."""
+    return _Verdict(text)
+
+
+def resolve_guard() -> Callable[[str], Any]:
+    return _no_guard
+
+
+class StreamScrubber:
+    """Pass-through: this render has no output guard."""
+
+    def __init__(self, guard: Callable[[str], Any]):
+        self.blocked = False
+        self.refusal = ""
+        self.max_unsent = 0
+
+    def feed(self, delta: str) -> str:
+        return delta
+
+    def finish(self) -> str:
+        return ""
+{% endif %}
+
+_guard_cache: list[Any] = []  # [callable] or [StreamGuardUnavailable]
+
+
+def get_guard() -> Callable[[str], Any]:
+    """Resolve once, lazily, never at import: a broken guard package cannot stop the app
+    from importing (``/health`` keeps answering) but it does refuse the streaming routes."""
+    if not _guard_cache:
+        try:
+            _guard_cache.append(resolve_guard())
+        except StreamGuardUnavailable as exc:
+            log.error("stream_guard_unavailable", exc_info=exc)
+            _guard_cache.append(exc)
+    cached = _guard_cache[0]
+    if isinstance(cached, StreamGuardUnavailable):
+        raise cached
+    return cached
+
+
+def reset_guard_cache() -> None:
+    _guard_cache.clear()
+
+
+# --- turn sink -------------------------------------------------------------
+
+
+class TurnSink:
+    """The one object a turn writes through. No raw model text reaches the queue."""
+
+    def __init__(
+        self,
+        queue: BoundedEventQueue | None = None,
+        guard: Callable[[str], Any] | None = None,
+        cancel: Callable[[], None] | None = None,
+    ):
+        self._cancel = cancel
+        self.queue = queue or BoundedEventQueue()
+        self.queue._on_overflow = self._overflow
+        self.guard = guard or get_guard()
+        self.scrubber = StreamScrubber(self.guard)
+        self.outstanding = False
+        self._terminal = False
+
+    # -- writes ---------------------------------------------------------
+    def token(self, delta: str) -> None:
+        if self._terminal:
+            return
+        text = self.scrubber.feed(delta)
+        self._send_text(text)
+        if self.scrubber.blocked:
+            self.retract("guard")
+
+    def flush(self) -> None:
+        """Release the held tail through the guard (call before ``response``)."""
+        if self._terminal:
+            return
+        self._send_text(self.scrubber.finish())
+        if self.scrubber.blocked:
+            self.retract("guard")
+
+    def withdraw(self, reason: RetractReason) -> bool:
+        """Retract and discard the held tail: the next text starts a fresh scrubber.
+
+        Use where the turn's text is replaced (verifier retry, tool turn, stall, cascade);
+        ``retract`` alone keeps the scrubber state (a guard block must stay blocked).
+        """
+        if self._terminal:
+            return False
+        self.scrubber = StreamScrubber(self.guard)
+        return self.retract(reason)
+
+    def retract(self, reason: RetractReason) -> bool:
+        """Withdraw outstanding tokens. Idempotent; a no-op when nothing is outstanding."""
+        if self._terminal or not self.outstanding:
+            return False
+        self.outstanding = False
+        return self.queue.put(Retract(reason=reason))
+
+    def response(self, data: dict[str, Any]) -> None:
+        if self._terminal:
+            return
+        self.queue.put(Response(data=data))
+
+    def fail(self, exc: BaseException, code: str | None = None) -> None:
+        """The single error path: withdraw the partial, send a generic error, close."""
+        if self._terminal:
+            return
+        self._terminal = True
+        if self.outstanding:
+            self.outstanding = False
+            self.queue.put_reserved(Retract(reason="error"))
+        if code in ("stream_timeout", "stream_overflow"):
+            log.error("stream.turn_error code=%s", code)
+            self.queue.put_reserved(Error(code=code))  # type: ignore[arg-type]
+        else:
+            self.queue.put_reserved(generic_error(exc))
+        self.queue.close()
+
+    def close(self) -> None:
+        """End of turn. Never awaits, never blocks."""
+        self._terminal = True
+        self.queue.close()
+
+    # -- internals ------------------------------------------------------
+    def _send_text(self, text: str) -> None:
+        if text and self.queue.put(Token(text=text)):
+            self.outstanding = True
+
+    def _overflow(self) -> None:
+        """Slow consumer: stop the spend, tell the client generically, close."""
+        if self._cancel is not None:
+            self._cancel()
+        was = self.outstanding
+        self._terminal = True
+        self.outstanding = False
+        if was:
+            self.queue.put_reserved(Retract(reason="error"))
+        self.queue.put_reserved(Error(code="stream_overflow"))
+        self.queue.close()

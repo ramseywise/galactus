@@ -1,0 +1,451 @@
+"""ADK token streaming: scripted runner, real routes, no model.
+
+``google.adk`` is imported for real (no ``importorskip``): a project that renders without it
+must fail here, not skip. The runner is replaced by a hand-written async generator that
+yields the events a real run would, so partial/final behaviour is explicit in each test.
+The disconnect test drives the ASGI app directly because ``TestClient`` cannot observe a
+client leaving.
+"""
+
+from __future__ import annotations
+
+import asyncio
+{%- if frontend_backend_topology != 'split_service' %}
+import hashlib
+{%- endif %}
+import importlib
+import json
+{%- if include_security_guards or frontend_backend_topology == 'split_service' %}
+import sys
+{%- endif %}
+from types import SimpleNamespace
+from typing import ClassVar
+
+import httpx
+import pytest
+
+from agents import streaming
+from agents.{{ adk_agent_dir }}.api import principal as principal_module
+from agents.{{ adk_agent_dir }}.api import session_manager as sm_module
+from agents.{{ adk_agent_dir }}.api.session_manager import SessionManager
+
+KEY = "test-gateway-key"
+HEADERS = {"X-API-Key": KEY{% if frontend_backend_topology == 'split_service' %}, "Authorization": "Bearer t"{% endif %}}
+WORDS = "word " * 30  # long enough to clear the PII holdback in a restricted render
+
+
+def _part(text: str, thought: bool = False):
+    return SimpleNamespace(text=text, thought=thought)
+
+
+def _event(text: str, *, partial: bool, author: str = "support_assistant", thought: bool = False):
+    return SimpleNamespace(
+        partial=partial,
+        author=author,
+        content=SimpleNamespace(parts=[_part(text, thought)]),
+        is_final_response=lambda: not partial,
+    )
+
+
+class ScriptedRunner:
+    """Stands in for ``Runner``. ``scripts`` maps the user message to the events to yield;
+    an exception instance is raised, the string ``"hang"`` blocks forever."""
+
+    scripts: ClassVar[dict[str, list]] = {}
+    calls: ClassVar[list[dict]] = []
+
+    def __init__(self, **_kwargs) -> None:
+        pass
+
+    async def run_async(self, **kwargs):
+        ScriptedRunner.calls.append(kwargs)
+        text = kwargs["new_message"].parts[0].text
+        for item in ScriptedRunner.scripts[text]:
+            if isinstance(item, BaseException):
+                raise item
+            if item == "hang":
+                await asyncio.Event().wait()
+            yield item
+
+
+def _import_main():
+    return importlib.import_module("agents.{{ adk_agent_dir }}.api.main")
+
+
+@pytest.fixture
+def api(monkeypatch):
+    ScriptedRunner.scripts, ScriptedRunner.calls = {}, []
+    monkeypatch.setattr(sm_module, "Runner", ScriptedRunner)
+    monkeypatch.setenv("GATEWAY_API_KEY", KEY)
+    monkeypatch.delenv("AUTH_DISABLED", raising=False)
+    streaming.reset_guard_cache()
+    main = _import_main()
+    manager = SessionManager()
+    monkeypatch.setattr(main, "session_manager", manager)
+    monkeypatch.setattr(main, "_GATEWAY_API_KEY", KEY)
+    monkeypatch.setattr(main, "_AUTH_DISABLED", False)
+{%- if frontend_backend_topology == 'split_service' %}
+    import middleware.auth as auth
+
+    async def _user(authorization: str = "") -> str:
+        return "user-1"
+
+    monkeypatch.setattr(auth, "get_current_user_id", _user)
+{%- endif %}
+    yield SimpleNamespace(main=main, manager=manager, app=main.app)
+    streaming.reset_guard_cache()
+
+
+def _client(app) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
+
+
+def _frames(text: str) -> list[dict]:
+    return [json.loads(f[len("data: ") :]) for f in text.split("\n\n") if f.startswith("data: ")]
+
+
+async def _run(api, script, message="hi", session="s1", headers=HEADERS):
+    ScriptedRunner.scripts[message] = script
+    async with _client(api.app) as c:
+        post = await c.post(
+            "/chat", json={"session_id": session, "message": message}, headers=headers
+        )
+        assert post.status_code == 200, post.text
+        rid = post.json()["request_id"]
+        got = await c.get(
+            "/chat/stream", params={"session_id": session, "request_id": rid}, headers=headers
+        )
+    return post, got
+
+
+def _types(frames) -> list[str]:
+    return [f["type"] for f in frames]
+
+
+def _tokens(frames) -> str:
+    return "".join(f["text"] for f in frames if f["type"] == "token")
+
+
+# --- token grain -----------------------------------------------------------------
+
+
+async def test_partials_become_tokens_final_becomes_response(api) -> None:
+    script = [
+        _event(WORDS, partial=True),
+        _event(WORDS, partial=True),
+        _event(WORDS + WORDS, partial=False),  # restates the partials: must not repeat
+    ]
+    post, got = await _run(api, script)
+    frames = _frames(got.text)
+    assert post.json()["status"] == "accepted"
+    assert _types(frames)[-2:] == ["response", "done"]
+    assert set(_types(frames)[:-2]) == {"token"}
+    assert _tokens(frames) == WORDS + WORDS  # no duplicated text
+    assert frames[-2]["data"]["message"].strip() == (WORDS + WORDS).strip()
+    assert got.headers["cache-control"] == "no-cache"
+    assert "text" not in _types(frames)  # the old event is gone
+
+
+async def test_adk_thought_part_not_streamed(api) -> None:
+    script = [
+        _event("hidden reasoning " * 10, partial=True, thought=True),
+        _event(WORDS, partial=True, thought=False),
+        _event(WORDS, partial=False),
+    ]
+    _, got = await _run(api, script)
+    assert "hidden reasoning" not in got.text
+    assert _tokens(_frames(got.text)) == WORDS
+
+
+async def test_schema_bound_agent_streams_no_tokens(api) -> None:
+    script = [
+        _event('{"message": "partial envelope', partial=True, author="direct_agent"),
+        _event('{"message": "done", "suggestions": []}', partial=False, author="direct_agent"),
+    ]
+    _, got = await _run(api, script)
+    frames = _frames(got.text)
+    assert "token" not in _types(frames)
+    assert _types(frames) == ["response", "done"]
+    assert frames[0]["data"]["message"] == "done"
+
+
+async def test_runner_asked_for_sse_partials(api) -> None:
+    await _run(api, [_event(WORDS, partial=False)])
+    run_config = ScriptedRunner.calls[0]["run_config"]
+    assert str(run_config.streaming_mode).endswith("SSE")
+
+
+# --- errors ----------------------------------------------------------------------
+
+
+async def test_error_is_generic_and_retracts_partial(api) -> None:
+    script = [_event(WORDS, partial=True), _event(WORDS, partial=True), RuntimeError("secret")]
+    _, got = await _run(api, script)
+    frames = _frames(got.text)
+    assert "secret" not in got.text
+    assert _types(frames) == ["token", "token", "retract", "error", "done"]
+    assert frames[2]["reason"] == "error" and frames[3]["code"] == "internal"
+
+
+async def test_error_before_any_token_has_no_retract(api) -> None:
+    _, got = await _run(api, [RuntimeError("secret")])
+    assert _types(_frames(got.text)) == ["error", "done"]
+    assert "secret" not in got.text
+
+
+# --- ownership and ordering ------------------------------------------------------
+
+
+async def test_stream_finds_queue_by_request_id(api) -> None:
+    ScriptedRunner.scripts = {
+        "first": [_event("alpha " * 40, partial=True), _event("alpha", partial=False)],
+        "second": [_event("beta " * 40, partial=True), _event("beta", partial=False)],
+    }
+    async with _client(api.app) as c:
+        ids = []
+        for message in ("first", "second"):
+            r = await c.post("/chat", json={"session_id": "s", "message": message}, headers=HEADERS)
+            ids.append(r.json()["request_id"])
+        second = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": ids[1]}, headers=HEADERS
+        )
+        first = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": ids[0]}, headers=HEADERS
+        )
+        bad = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": "../x"}, headers=HEADERS
+        )
+    assert "beta" in second.text and "alpha" not in second.text
+    assert "alpha" in first.text and "beta" not in first.text
+    assert bad.status_code == 404
+
+
+async def test_stream_refuses_other_principal(api) -> None:
+    ScriptedRunner.scripts["hi"] = [_event(WORDS, partial=False)]
+    async with _client(api.app) as c:
+        r = await c.post(
+            "/chat",
+            json={"session_id": "s", "message": "hi", "request_id": "x" * 32, "user_id": "evil"},
+            headers=HEADERS,
+        )
+        rid = r.json()["request_id"]
+        assert rid != "x" * 32  # a client-sent id is never honoured
+        unknown = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": "0" * 32}, headers=HEADERS
+        )
+        api.app.dependency_overrides[principal_module.current_principal] = lambda: "someone-else"
+        try:
+            foreign = await c.get(
+                "/chat/stream", params={"session_id": "s", "request_id": rid}, headers=HEADERS
+            )
+            inject = await c.post(
+                "/chat", json={"session_id": "s", "message": "hi"}, headers=HEADERS
+            )
+        finally:
+            api.app.dependency_overrides.clear()
+        mine = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": rid}, headers=HEADERS
+        )
+        again = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": rid}, headers=HEADERS
+        )
+    assert foreign.status_code == unknown.status_code == 404
+    assert foreign.text == unknown.text  # no existence leak
+    assert inject.status_code == 404  # cannot post into another principal's session
+    assert mine.status_code == 200
+    assert again.status_code == 404  # one consumer only
+    assert {c["user_id"] for c in ScriptedRunner.calls} <= {mine_user(api)}
+
+
+def mine_user(api) -> str:
+    return next(iter(api.manager._sessions.values())).principal
+
+
+async def test_post_refuses_without_principal_no_model_call(api, monkeypatch) -> None:
+{%- if frontend_backend_topology == 'split_service' %}
+    import middleware.auth as auth
+
+    monkeypatch.setattr(auth.settings, "supabase_url", "", raising=False)
+    monkeypatch.setattr(auth.settings, "auth_disabled", False, raising=False)
+    monkeypatch.undo()  # drop the stub from the fixture: the real dependency must refuse
+    monkeypatch.setattr(sm_module, "Runner", ScriptedRunner)
+    monkeypatch.setattr(auth.settings, "supabase_url", "", raising=False)
+    monkeypatch.setattr(auth.settings, "auth_disabled", False, raising=False)
+    monkeypatch.setattr(api.main, "session_manager", api.manager)
+    monkeypatch.setattr(api.main, "_GATEWAY_API_KEY", KEY)
+{%- else %}
+    monkeypatch.setattr(api.main, "_GATEWAY_API_KEY", "")
+    monkeypatch.delenv("GATEWAY_API_KEY", raising=False)
+{%- endif %}
+    ScriptedRunner.scripts["hi"] = [_event(WORDS, partial=False)]
+    async with _client(api.app) as c:
+        r = await c.post("/chat", json={"session_id": "s", "message": "hi"}, headers=HEADERS)
+    assert r.status_code == 503
+    assert ScriptedRunner.calls == []
+    assert api.manager._turns == {} and api.manager._sessions == {}
+
+
+async def test_disconnect_cancels_turn_task(api) -> None:
+    ScriptedRunner.scripts["hi"] = [_event(WORDS, partial=True), "hang"]
+    async with _client(api.app) as c:
+        r = await c.post("/chat", json={"session_id": "s", "message": "hi"}, headers=HEADERS)
+    rid = r.json()["request_id"]
+    turn = api.manager._turns[rid]
+    sent: list[dict] = []
+    calls = 0
+
+    async def receive():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await asyncio.sleep(0.3)  # the client is still there for a moment, then leaves
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "path": "/chat/stream",
+        "raw_path": b"/chat/stream",
+        "query_string": f"session_id=s&request_id={rid}".encode(),
+        "headers": [(k.lower().encode(), v.encode()) for k, v in HEADERS.items()],
+        "client": ("127.0.0.1", 1),
+        "server": ("t", 80),
+        "scheme": "http",
+        "root_path": "",
+    }
+    await asyncio.wait_for(api.app(scope, receive, send), timeout=5)
+    await asyncio.sleep(0.05)
+    assert turn.task is not None and turn.task.done()
+    assert turn.task.cancelled()
+    assert rid not in api.manager._turns
+
+
+# --- guards ------------------------------------------------------------------------
+{% if include_security_guards %}
+from guardrails.guards import check_output  # noqa: E402
+
+SECRET = "sk-" + "abcdefghijklmnopqrstu"
+
+
+async def test_adk_partial_secret_never_streamed(api) -> None:
+    script = [
+        _event("here is the key sk-abcd", partial=True),
+        _event("efghijklmnopqrstu", partial=True),
+        _event(" and more words follow", partial=True),
+        _event(f"here is the key {SECRET} and more words follow", partial=False),
+    ]
+    _, got = await _run(api, script)
+    frames = _frames(got.text)
+    assert "sk-" not in _tokens(frames)
+    assert SECRET not in got.text
+    full = "here is the key sk-abcd" + "efghijklmnopqrstu" + " and more words follow"
+    assert _tokens(frames) == check_output(full).text
+    assert "[REDACTED_KEY]" in frames[-2]["data"]["message"]
+
+
+async def test_stream_refuses_when_guard_import_broken(api, monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "guardrails.guards", None)
+    streaming.reset_guard_cache()
+    ScriptedRunner.scripts["hi"] = [_event(WORDS, partial=False)]
+    async with _client(api.app) as c:
+        post = await c.post("/chat", json={"session_id": "s", "message": "hi"}, headers=HEADERS)
+        get = await c.get(
+            "/chat/stream", params={"session_id": "s", "request_id": "0" * 32}, headers=HEADERS
+        )
+    assert post.status_code == get.status_code == 503
+    assert post.json()["detail"] == "stream_guard_unavailable"
+    assert ScriptedRunner.calls == [] and api.manager._turns == {}
+
+
+async def test_health_survives_broken_guard_import(api, monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "guardrails.guards", None)
+    streaming.reset_guard_cache()
+    main = importlib.reload(_import_main())  # importing the app must not raise
+    async with _client(main.app) as c:
+        health = await c.get("/health")
+    assert health.status_code == 200
+    importlib.reload(main)
+{% else %}
+
+async def test_stream_unguarded_render_streams(api) -> None:
+    # This render has no output guard, exactly like the reply it replaced: a key-shaped
+    # partial passes through unchanged. That is today's exposure, not a guarantee.
+    shaped = "key " + "sk-" + "abcdefghijklmnopqrstu " + WORDS
+    post, got = await _run(api, [_event(shaped, partial=True), _event(shaped, partial=False)])
+    assert post.status_code == 200 and got.status_code == 200
+    assert _types(_frames(got.text))[-2:] == ["response", "done"]
+    assert "sk-" in _tokens(_frames(got.text))
+    assert streaming.GUARDS_RENDERED is False
+{% endif -%}
+{% if frontend_backend_topology == 'split_service' %}
+
+async def test_split_valid_bearer_post_get(api) -> None:
+    post, got = await _run(api, [_event(WORDS, partial=False)])
+    assert post.status_code == got.status_code == 200
+    assert next(iter(api.manager._sessions.values())).principal == "user-1"
+
+
+async def test_split_topology_broken_auth_refuses(api, monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "middleware.auth", None)  # import raises
+    ScriptedRunner.scripts["hi"] = [_event(WORDS, partial=False)]
+    async with _client(api.app) as c:
+        r = await c.post("/chat", json={"session_id": "s", "message": "hi"}, headers=HEADERS)
+    assert r.status_code == 503 and r.json()["detail"] == "stream_auth_unavailable"
+    assert ScriptedRunner.calls == [] and api.manager._turns == {}
+    assert not any(p.principal.startswith("gateway:") for p in api.manager._sessions.values())
+
+
+def test_split_auth_disabled_warns_at_startup(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("AUTH_DISABLED", "1")
+    with caplog.at_level("WARNING"):
+        principal_module.startup_warnings()
+    assert "auth_disabled_in_split_topology" in caplog.text
+
+
+def test_principal_source_is_in_function_import() -> None:
+    import inspect
+
+    text = inspect.getsource(principal_module)
+    assert "from middleware.auth import get_current_user_id" in text
+    assert "stream_auth_unavailable" in text
+{% else %}
+
+async def test_single_topology_principal_is_gateway_key(api) -> None:
+    post, got = await _run(api, [_event(WORDS, partial=False)])
+    assert post.status_code == got.status_code == 200
+    expected = "gateway:" + hashlib.sha256(KEY.encode()).hexdigest()[:16]
+    assert next(iter(api.manager._sessions.values())).principal == expected
+    assert KEY not in repr(api.manager._sessions) and KEY not in got.text
+
+
+async def test_single_auth_disabled_no_key_post_get(api, monkeypatch) -> None:
+    monkeypatch.setattr(api.main, "_GATEWAY_API_KEY", "")
+    monkeypatch.setattr(api.main, "_AUTH_DISABLED", True)
+    monkeypatch.delenv("GATEWAY_API_KEY", raising=False)
+    monkeypatch.setenv("AUTH_DISABLED", "1")
+    post, got = await _run(api, [_event(WORDS, partial=False)], headers={})
+    assert post.status_code == got.status_code == 200
+    assert next(iter(api.manager._sessions.values())).principal == "dev:local"
+
+
+async def test_single_wrong_key_refused_before_principal(api) -> None:
+    async with _client(api.app) as c:
+        r = await c.post(
+            "/chat", json={"session_id": "s", "message": "hi"}, headers={"X-API-Key": "wrong"}
+        )
+    assert r.status_code == 401 and api.manager._sessions == {}
+
+
+def test_single_render_has_no_middleware_import() -> None:
+    import inspect
+
+    text = inspect.getsource(principal_module)
+    assert "from middleware" not in text and "import middleware" not in text
+    assert "except ImportError" not in text
+{% endif -%}

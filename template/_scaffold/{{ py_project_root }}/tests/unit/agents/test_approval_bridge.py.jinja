@@ -1,0 +1,121 @@
+"""The read approval through a real SQLite `ApprovalStore`, driven across the bridge.
+
+This is the gate the API source waits on: no production read may use the store-backed
+adapter until these pass. The fake-store tests in `tests/unit/outbound/` pin the bridge's
+own refusals; this file proves the real store, `evaluate` and the bridge agree.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+
+import pytest
+
+from agents.{{ lg_agent_dir }}.approvals import ApprovalStore, evaluate, utcnow
+from core.outbound import fetch as fetch_mod
+from core.outbound.approval import ApprovalRequired
+from core.outbound.bridge import AsyncVerdictBridge, BridgeInEventLoop, StoreReadApproval
+from core.outbound.fetch import safe_get
+from core.outbound.policy import FetchPolicy
+from core.outbound.testing import HOST, PUBLIC, RecordingBackend, Resolver, http_response
+
+SCOPE = {"source_id": "s", "host": HOST, "path_prefix": "/v1"}
+
+
+@pytest.fixture
+def wired(tmp_path):
+    """A real store in a temp file, opened and driven on the bridge's own loop."""
+    store = ApprovalStore(str(tmp_path / "approvals.db"))
+    bridge = AsyncVerdictBridge(timeout_s=5.0)
+    bridge.run(store.setup())
+    yield store, bridge
+    bridge.run(store.close())
+    bridge.close()
+
+
+def _record(store, bridge, nonce, *, approver="bob", deadline_in=timedelta(minutes=5)):
+    aid = bridge.run(store.propose("t1", "alice", SCOPE, nonce, utcnow() + deadline_in))
+    if approver is not None:
+        assert bridge.run(store.decide(aid, "t1", approver, "approve"))
+    return aid
+
+
+def _adapter(store, bridge, approval_id, requester="alice"):
+    return StoreReadApproval(
+        store,
+        bridge,
+        requester_id=requester,
+        approval_id=approval_id,
+        evaluate=evaluate,
+        now=utcnow,
+    )
+
+
+def test_real_store_through_bridge(wired, monkeypatch):
+    store, bridge = wired
+    approved = _record(store, bridge, "n-approved")
+    expired = _record(store, bridge, "n-expired", deadline_in=timedelta(minutes=-5))
+    self_granted = _record(store, bridge, "n-self", approver="alice")
+    missing = "no-such-record"
+
+    verdicts = [
+        _adapter(store, bridge, aid).verdict("s", HOST, "/v1/items")
+        for aid in (approved, expired, self_granted, missing)
+    ]
+    assert verdicts == ["approved", "expired", "denied", "denied"]
+
+    # the same record read by another session's adapter gives that session nothing
+    assert (
+        _adapter(store, bridge, approved, requester="carol").verdict("s", HOST, "/v1") == "denied"
+    )
+    # scope is source + host + path prefix, read from the stored args
+    assert _adapter(store, bridge, approved).verdict("s", HOST, "/v2") == "denied"
+    assert _adapter(store, bridge, approved).verdict("other", HOST, "/v1") == "denied"
+
+    # end to end: safe_get connects only for the approved record
+    policy = FetchPolicy(allowed_hosts=(HOST,))
+    for aid, connects in ((approved, [PUBLIC]), (expired, []), (self_granted, []), (missing, [])):
+        backend = RecordingBackend(lambda host, req: http_response(200, b"{}"))
+        monkeypatch.setattr(fetch_mod, "_network_backend_factory", lambda b=backend: b)
+        if connects:
+            safe_get(
+                f"https://{HOST}/v1/items",
+                policy,
+                approval=_adapter(store, bridge, aid),
+                source_id="s",
+                resolver=Resolver(),
+            )
+        else:
+            with pytest.raises(ApprovalRequired):
+                safe_get(
+                    f"https://{HOST}/v1/items",
+                    policy,
+                    approval=_adapter(store, bridge, aid),
+                    source_id="s",
+                    resolver=Resolver(),
+                )
+        assert backend.connects == connects
+
+
+def test_real_store_bridge_refused_inside_running_loop(wired):
+    store, bridge = wired
+    adapter = _adapter(store, bridge, _record(store, bridge, "n-loop"))
+
+    async def on_loop():
+        with pytest.raises(BridgeInEventLoop):
+            adapter.verdict("s", HOST, "/v1")
+        # the documented way out: run the sync read in a worker thread
+        return await asyncio.to_thread(adapter.verdict, "s", HOST, "/v1")
+
+    assert asyncio.run(on_loop()) == "approved"
+
+
+def test_real_store_closed_refuses(tmp_path):
+    store = ApprovalStore(str(tmp_path / "approvals.db"))  # never opened
+    bridge = AsyncVerdictBridge(timeout_s=1.0)
+    try:
+        with pytest.raises(ApprovalRequired):
+            _adapter(store, bridge, "a").verdict("s", HOST, "/v1")
+    finally:
+        bridge.close()

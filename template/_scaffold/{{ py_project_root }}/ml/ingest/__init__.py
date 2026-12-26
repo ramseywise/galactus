@@ -14,10 +14,34 @@ from ml.ingest.contract import (
     check_contract,
     infer_contract,
 )
+from ml.ingest.incremental import (
+    IncrementalBatch,
+    WatermarkCorruptError,
+    WatermarkRegressionError,
+    WatermarkStore,
+    read_incremental,
+)
+from ml.ingest.readers import (
+    IngestRefused,
+    IngestTooLargeError,
+    read_csv_checked,
+    read_parquet_checked,
+    read_sql_checked,
+)
 
 __all__ = [
     "ContractCheck",
     "DataContractError",
+    "IncrementalBatch",
+    "IngestRefused",
+    "IngestTooLargeError",
+    "WatermarkCorruptError",
+    "WatermarkRegressionError",
+    "WatermarkStore",
     "check_contract",
     "infer_contract",
+    "read_csv_checked",
+    "read_incremental",
+    "read_parquet_checked",
+    "read_sql_checked",
 ]

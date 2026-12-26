@@ -1,21 +1,32 @@
 from __future__ import annotations
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import json
+from typing import Annotated
+
+from pydantic import Field, field_validator{% if include_long_term_memory %}, model_validator{% endif %}
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     anthropic_api_key: str = ""
     lg_model: str = "claude-haiku-5-5"
+    # The stronger model the final answer is re-asked of when a code-computed check
+    # fails (blocked output, empty text, max_tokens, stall). Empty means the model
+    # cascade is off, and a blank or unreadable value never escalates.
+    lg_strong_model: str = ""
     lg_port: int = 8010
 
     # Set explicitly rather than inheriting SDK defaults — the LLM call is the
     # slowest and most failure-prone hop in the graph, and the plain-HTTP
     # connectors under integrations/ already pin their own timeouts.
     # The SDK retries 408/409/429/5xx and connection errors with exponential
-    # backoff; do NOT wrap the client in another retry loop. Worst-case
-    # wall-clock is llm_timeout_seconds * (llm_max_retries + 1) — 90s here.
+    # backoff; do NOT wrap the client in another retry loop. The bound
+    # llm_timeout_seconds * (llm_max_retries + 1) (90s here) holds for the
+    # non-streamed sync path only. The streamed agenerate path has a per-chunk
+    # read timeout and no overall wall-clock deadline, and a cascade escalation
+    # adds one more call on top.
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 2
     # 1024 truncates real answers, and a truncated response is wasted spend
@@ -29,8 +40,65 @@ class Settings(BaseSettings):
     # defaulting this to "postgres" would make `make test`/import fail hard
     # without a live Postgres reachable. Opt in via LG_CHECKPOINTER=postgres once
     # POSTGRES_DSN actually points at a reachable database.
+{%- if include_approval_gate %}
+    # The approval gate needs a checkpointer that survives a restart, so the gate-on
+    # default is sqlite; the app refuses to start with memory or postgres (require_durable).
+    lg_checkpointer: str = "sqlite"  # sqlite | memory | postgres
+    lg_sqlite_path: str = "data/stores/checkpoints.sqlite"
+    # The approval records live in this file; defaults to the checkpointer's file.
+    approval_store_path: str = "data/stores/checkpoints.sqlite"
+    # An approval older than this is expired at resume time (no sweeper).
+    approval_ttl_seconds: int = 900
+    # Session ids allowed to read and decide an approval (APPROVER_IDS, comma-separated
+    # or a JSON list). Empty means every decision is refused: a missing setting never
+    # widens access (contract 6). The requester is refused even when listed.
+    approver_ids: Annotated[list[str], NoDecode] = []
+
+    @field_validator("approver_ids", mode="before")
+    @classmethod
+    def _split_approver_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [part.strip() for part in text.split(",") if part.strip()]
+        return value{{ "\n" }}
+{%- else %}
     lg_checkpointer: str = "memory"  # memory | postgres
+{%- endif %}
     postgres_dsn: str = ""  # used by the postgres checkpointer
+{%- if include_long_term_memory %}
+
+    # Long-term memory (include_long_term_memory). One extractor call per qualifying turn,
+    # bounded by the switch, the skip rule, the identity gate and the daily cap below.
+    memory_extract_enabled: bool = True
+    memory_extract_model: str = ""  # empty means lg_model
+    memory_extract_timeout_seconds: float = 8.0
+    # Extractor calls per user per UTC day, counted per process. A missing, zero,
+    # negative or non-int value means no calls (a setting that cannot be read never
+    # spends).
+    memory_daily_extract_cap: int = 50
+    # Minutes a stored fact lives. None keeps it until forgotten. Needs a store that
+    # supports expiry (Postgres); with the in-memory store, memory switches itself off.
+    memory_ttl_minutes: int | None = None
+    memory_min_message_words: int = 3
+    memory_max_new_per_turn: int = 3
+    memory_max_facts: int = 10  # per-user item cap
+    memory_max_per_topic: int = 3  # multi-valued topics (language, interests)
+    memory_max_chars: int = 200
+    memory_recall_limit: int = 10
+    memory_recall_timeout_seconds: float = 2.0
+    memory_write_timeout_seconds: float = 2.0
+
+    @model_validator(mode="after")
+    def _recall_covers_every_fact(self) -> Settings:
+        if self.memory_recall_limit < self.memory_max_facts:
+            raise ValueError(
+                "memory_recall_limit must be at least memory_max_facts, or stored facts "
+                "would never be recalled"
+            )
+        return self
+{%- endif %}
 {%- if has_corpus_pipeline %}
 
     retrieval_top_k: int = 5
@@ -41,6 +109,41 @@ class Settings(BaseSettings):
     # reject list grows with each release. Steer with the prompt instead.
     mcp_enabled: bool = {{ include_mcp_server }}
     mcp_server_dir: str = "mcp/{{ mcp_server_slug | default(project_slug) }}"
+    # Tool boundary (model/tool_boundary.py). Every list is empty by default and an empty
+    # allow-list refuses every MCP tool; write tools also need include_approval_gate.
+    # Env names are the upper-case field names, lists comma-separated or a JSON list.
+    tool_allowlist: Annotated[list[str], NoDecode] = []
+    # `<tool>=<argname>` per allow-listed tool, or `<tool>=none` when the server scopes by
+    # its own credential. A kept tool with no entry stops the boundary from building.
+    tool_tenant_args: Annotated[list[str], NoDecode] = []
+    # Operator attestation that a tool is read-only: `<tool>=<16-hex hash>` (print the
+    # hashes with `python -m ...model.mcp`). Anything not listed, or changed, is a write.
+    tool_read_allowlist: Annotated[list[str], NoDecode] = []
+    tool_write_allowlist: Annotated[list[str], NoDecode] = []
+    # Argument names the path jail checks, and the directory it holds them to.
+    tool_path_args: Annotated[list[str], NoDecode] = []
+    # `<tool>=token`: a read tool whose `token` argument is a pagination cursor.
+    tool_pagination_args: Annotated[list[str], NoDecode] = []
+    tool_root: str = ""
+    tool_timeout_seconds: float = Field(30.0, gt=0, allow_inf_nan=False)
+
+    @field_validator(
+        "tool_allowlist",
+        "tool_tenant_args",
+        "tool_read_allowlist",
+        "tool_write_allowlist",
+        "tool_path_args",
+        "tool_pagination_args",
+        mode="before",
+    )
+    @classmethod
+    def _split_tool_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [part.strip() for part in text.split(",") if part.strip()]
+        return value
 
     wandb_api_key: str = ""
     wandb_project: str = "{{ project_slug }}"

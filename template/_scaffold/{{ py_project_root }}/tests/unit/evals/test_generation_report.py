@@ -96,3 +96,10 @@ class TestFormatReport:
         results = [_result(case_id="ok")]
         report = format_report(results, compute_metrics(results))
         assert "Errors:" not in report
+
+
+def test_unattributed_llm_calls_render_as_na_not_zero() -> None:
+    results = [_result(case_id="a", llm_calls=None), _result(case_id="b", llm_calls=None)]
+    report = format_report(results, compute_metrics(results))
+    assert "Total provider calls: n/a" in report
+    assert "Total provider calls: 0" not in report

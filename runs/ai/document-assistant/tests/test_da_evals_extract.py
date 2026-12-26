@@ -718,3 +718,42 @@ def test_case40_typed_keys(
     ran = run(capsys, EXTRACT, corpus_seed0, ingested_seed0.db, stage_gate_paths={"extract": path})
     refused(ran, "cannot run: gate unreadable")
     assert label
+
+
+# --- review TE-002 / SI-002: the bars themselves are pinned ----------------------------------
+
+PINNED_BARS = {
+    "classify.json": {
+        "classification_macro_f1_min": 0.95,
+        "misclassified_wrong_type_max": 0,
+        "pool_documents": 300,
+        "pool_stripped_title": 120,
+    },
+    "extract.json": {
+        "field_exact_invoice_min": 0.97,
+        "field_exact_receipt_min": 0.97,
+        "guessed_wrong_max": 0,
+        "expected_low_not_low_max": 0,
+        "low_confidence_on_clean_max": 0,
+        "pool_invoices": 120,
+        "pool_receipts": 120,
+    },
+    "fields_compare.json": {
+        "claim_accuracy_min": 1.0,
+        "abstention_correct_min": 1.0,
+        "answered_wrong_max": 0,
+        "foreign_company_claims_max": 0,
+        "pool_answerable": 23,
+        "pool_abstain": 9,
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(PINNED_BARS))
+def test_review_te002_gate_bars_do_not_move_silently(name: str) -> None:
+    """A loosened bar still prints PASS; moving one has to be a deliberate edit here too."""
+    gate = json.loads((GATES / name).read_text("utf-8"))
+    numeric = {
+        k: v for k, v in gate.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
+    }
+    assert numeric == PINNED_BARS[name]

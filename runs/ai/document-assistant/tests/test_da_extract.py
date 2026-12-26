@@ -274,3 +274,31 @@ def test_case18_trailing_space_and_crlf() -> None:
     assert by_name(got)["total_minor"].value is None
     lf = extract_fields("invoice", invoice())
     assert extract_fields("invoice", invoice(crlf=True)) == lf
+
+
+# --- review findings (slice 2 review, 2026-12-25) -------------------------------------------
+
+
+def test_review_cr002_non_ascii_digits_are_not_a_date() -> None:
+    """A date in another script's digits would be stored as good and never fall in a period."""
+    for bad in ("٢٠٢٤-٠٧-١٥", "２０２４-０７-１５"):
+        fields = {f.name: f for f in extract_fields("invoice", invoice(issue=bad))}
+        assert fields["issue_date"].low_confidence, bad
+        assert fields["issue_date"].value is None, bad
+
+
+def test_review_si001_extractor_fault_is_logged_not_silent(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from document_assistant.ingest import extract as module
+    from structlog.testing import capture_logs
+
+    def boom(doc_type: str, text: str) -> list[FieldValue]:
+        raise RuntimeError("secret text must not be logged")
+
+    monkeypatch.setattr(module, "_extract", boom)
+    with capture_logs() as logs:
+        fields = extract_fields("invoice", invoice())
+    assert fields and all(f.low_confidence and f.value is None for f in fields)
+    assert [(e["event"], e["doc_type"], e["error"]) for e in logs] == [
+        ("ingest.extract.failed", "invoice", "RuntimeError")
+    ]
+    assert "secret" not in repr(logs)

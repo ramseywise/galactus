@@ -10,6 +10,21 @@ from agents.rag_agent.settings import settings
 log = logging.getLogger(__name__)
 
 
+def _cache_fields(usage: object) -> tuple[int, int, float]:
+    """(cache_read, cache_creation, hit_rate) of one response's usage.
+
+    Same arithmetic as ``context_budget.cache_stats``: hit_rate = read / (read +
+    creation + uncached input), 0.0 on a zero denominator. Kept local because
+    ``context_budget/`` is not rendered in every config that ships rag_agent
+    (project_type=rag has no lg_agent). Missing or None fields read as 0.
+    """
+    read = getattr(usage, "cache_read_input_tokens", None) or 0
+    created = getattr(usage, "cache_creation_input_tokens", None) or 0
+    fresh = getattr(usage, "input_tokens", None) or 0
+    total = read + created + fresh
+    return read, created, read / total if total else 0.0
+
+
 @lru_cache(maxsize=1)
 def get_client() -> anthropic.Anthropic:
     """The only place allowed to instantiate the Anthropic client directly —
@@ -41,6 +56,7 @@ def generate(system_prompt: str, user_message: str) -> str:
         messages=[{"role": "user", "content": user_message}],
     )
     usage = response.usage
+    cache_read, cache_creation, hit_rate = _cache_fields(usage)
     log.info(
         "llm.usage",
         extra={
@@ -48,6 +64,9 @@ def generate(system_prompt: str, user_message: str) -> str:
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "stop_reason": response.stop_reason,
+            "cache_read": cache_read,
+            "cache_creation": cache_creation,
+            "cache_hit_rate": hit_rate,
         },
     )
     for block in response.content:

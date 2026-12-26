@@ -1,11 +1,15 @@
 {
+  "ai/deep-research": "No live summary exists. evals/run.py runs 25 offline cases over synthetic fixtures with a scripted model; it makes no live search or model call and writes no summary file.",
   "ai/document-assistant": "Design only: docs/ holds design files and nothing has been run.",
   "ai/knowledge-graph": "docs/records/ is empty. The only printed numbers come from evals/run.py --dry-run, a scripted seat.",
   "ai/marketing-comms": "No live summary exists. evals/run.py --dry-run --json prints rates from the scripted adapter only.",
   "ai/order-voice": "Summaries under evals/reports/ are git-ignored and do not say live or scripted; the end-to-end ones come from a scripted oracle and carry no scored count.",
   "ml/best-time-to-call-challenge": "No machine-readable summary: artifacts/ is empty and REPORT.md is prose.",
+  "ml/columnar-transforms": "No summary: the run prints a scan report and has no live or scripted source field.",
   "ml/credit": "No eval output: docs/ holds only PROVENANCE.md.",
+  "ml/experiment-readout": "No committed summary: readout.json is written to a caller-chosen --out directory, is synthetic, and does not say live or scripted.",
   "ml/customer segmentation": "docs/segments.json is git-ignored local output and does not say live or scripted.",
   "ml/fraud": "docs/summary.json is tracked but does not say live or scripted, and its rates are unrounded fractions, not one-decimal percentages.",
-  "ml/lending": "No record on disk: src/run.py --dry-run needs ML_PACKAGE_ROOT and writes to a temp directory. The tracked docs/report.html would have to be scraped."
+  "ml/lending": "No record on disk: src/run.py --dry-run needs ML_PACKAGE_ROOT and writes to a temp directory. The tracked docs/report.html would have to be scraped.",
+  "ml/text-encoder": "docs/summary.json is tracked but does not say live or scripted, and its scores are macro-F1 fractions with intervals, not one-decimal percentages."
 }

@@ -24,7 +24,9 @@ def _ensure_jobs() -> None:
         return
     except ImportError:
         pass
-    pkg_dir = Path(__file__).resolve().parents[3] / "{{ ai_source_root }}" / "jobs"
+    # In the template tree the source root is an unrendered directory name; find it by
+    # its jobs package and not by name, so this file holds no template variable.
+    pkg_dir = next(Path(__file__).resolve().parents[3].glob("*/jobs/__init__.py")).parent
     spec = importlib.util.spec_from_file_location(
         "jobs", pkg_dir / "__init__.py", submodule_search_locations=[str(pkg_dir)]
     )

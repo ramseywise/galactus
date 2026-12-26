@@ -7,6 +7,7 @@ shell never changes what the suite sees; a test that wants a value sets it expli
 from __future__ import annotations
 
 import pytest
+from kg_store_helpers import NEO4J_SKIP_REASON, TEST_BUILD_PREFIX
 
 KG_ENV_VARS = (
     "ANTHROPIC_API_KEY",
@@ -33,12 +34,6 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 
 # -- Neo4j: skip countably, provide a store ------------------------------------------------
-
-NEO4J_SKIP_REASON = "neo4j: NEO4J_URI not set"
-"""Neo4j tests skip with this exact reason; the summary hook below counts on it, because the
-`neo4j` marker would have to be registered in the root `pyproject.toml`."""
-
-TEST_BUILD_PREFIX = "kgtest-"
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:

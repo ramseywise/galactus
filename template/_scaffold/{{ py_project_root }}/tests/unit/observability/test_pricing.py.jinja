@@ -1,0 +1,39 @@
+"""Price table and dollar helper: hand-computed expectations, no network."""
+
+from __future__ import annotations
+
+import pytest
+
+from observability.pricing import PRICES_AS_OF, cost_usd, price_for
+
+_M = "claude-haiku-5-5"
+
+
+def test_exact_dollars_for_a_hand_computed_case() -> None:
+    # 1000*0.10 + 200*0.50 + 500*0.01 + 100*0.125 = 100+100+5+12.5 = 217.5 per MTok-token
+    assert cost_usd(_M, 1000, 200, 500, 100) == pytest.approx(217.5 / 1_000_000)
+
+
+def test_tier_switches_above_the_threshold() -> None:
+    low = cost_usd(_M, 100_000, 0)
+    high = cost_usd(_M, 100_001, 0)
+    assert low == pytest.approx(100_000 * 0.10 / 1_000_000)
+    assert high == pytest.approx(100_001 * 0.50 / 1_000_000)
+
+
+def test_tier_counts_cache_tokens_in_the_prompt() -> None:
+    assert cost_usd(_M, 1, 0, 100_000, 0) == pytest.approx((1 * 0.50 + 100_000 * 0.05) / 1_000_000)
+
+
+def test_unknown_model_is_none_not_zero() -> None:
+    assert price_for("no-such-model") is None
+    assert cost_usd("no-such-model", 1, 1) is None
+
+
+def test_missing_count_is_none() -> None:
+    assert cost_usd(_M, None, 1) is None
+    assert cost_usd(_M, 1, 1, None, 0) is None
+
+
+def test_table_is_dated() -> None:
+    assert PRICES_AS_OF == "2026-12-25"

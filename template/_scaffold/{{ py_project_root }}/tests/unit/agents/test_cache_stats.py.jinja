@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from context_budget.context_budget import cache_stats
+
+
+def test_all_three_fields_present() -> None:
+    usage = SimpleNamespace(
+        cache_read_input_tokens=800, cache_creation_input_tokens=100, input_tokens=100
+    )
+    stats = cache_stats(usage)
+    assert (stats.cache_read, stats.cache_creation, stats.uncached_input) == (800, 100, 100)
+    assert stats.hit_rate == 0.8
+
+
+def test_missing_cache_fields_read_as_zero() -> None:
+    stats = cache_stats(SimpleNamespace(input_tokens=10))
+    assert (stats.cache_read, stats.cache_creation, stats.uncached_input) == (0, 0, 10)
+    assert stats.hit_rate == 0.0
+
+
+def test_none_cache_fields_read_as_zero() -> None:
+    usage = SimpleNamespace(
+        cache_read_input_tokens=None, cache_creation_input_tokens=None, input_tokens=5
+    )
+    stats = cache_stats(usage)
+    assert stats.cache_read == 0
+    assert stats.cache_creation == 0
+    assert stats.hit_rate == 0.0
+
+
+def test_zero_denominator_returns_zero_rate() -> None:
+    stats = cache_stats(SimpleNamespace(input_tokens=0))
+    assert stats.hit_rate == 0.0
+
+
+class _FakeSpan:
+    def __init__(self) -> None:
+        self.attributes: dict[str, object] = {}
+
+    def set_attribute(self, key: str, value: object) -> None:
+        self.attributes[key] = value
+
+
+def test_record_latency_split_sets_both_attributes() -> None:
+    from observability.spans import record_latency_split
+
+    span = _FakeSpan()
+    record_latency_split(span, 120, 55.5)
+    assert span.attributes == {
+        "gen_ai.response.time_to_first_token_ms": 120,
+        "gen_ai.response.output_tokens_per_second": 55.5,
+    }
+
+
+def test_record_latency_split_skips_none_values() -> None:
+    from observability.spans import record_latency_split
+
+    span = _FakeSpan()
+    record_latency_split(span, None, 10.0)
+    assert span.attributes == {"gen_ai.response.output_tokens_per_second": 10.0}
+    other = _FakeSpan()
+    record_latency_split(other, None, None)
+    assert other.attributes == {}
+
+
+def test_record_latency_split_tolerates_no_span() -> None:
+    from observability.spans import record_latency_split
+
+    record_latency_split(None, 1, 2.0)

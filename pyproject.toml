@@ -145,6 +145,7 @@ known-first-party = [
 # 35 tests had never run under a bare `uv run pytest`.
 testpaths = [
     "runs/ai/marketing-comms/tests",
+    "runs/ai/deep-research/tests",
     "review/tests",
     # Local-only since 1daca69: the segmentation run is not in git (real customer
     # records), so a clone collects nothing from this entry and that is expected.
@@ -153,6 +154,8 @@ testpaths = [
     "runs/ml/fraud/tests",
     "runs/ml/lending/tests",
     "runs/ml/credit/tests",
+    "runs/ml/experiment-readout/tests",
+    "runs/ml/columnar-transforms/tests",
     "template/_scaffold/{{ py_project_root }}/tests/unit/experiments",
     "template/_scaffold/{{ py_project_root }}/tests/unit/ml",
     "runs/_shared/tests",
@@ -167,6 +170,10 @@ testpaths = [
     "runs/ai/document-assistant/tests",
     "template/_scaffold/{{ py_project_root }}/tests/unit/retrieval",
     "template/_scaffold/{{ py_project_root }}/tests/unit/jobs",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/migrations",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/research",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/outbound",
+    "template/_scaffold/{{ py_project_root }}/tests/unit/sources",
 ]
 asyncio_mode = "auto"
 markers = [
@@ -179,4 +186,4 @@ addopts = "-m 'not slow'"
 # script directory imported as `evals.run` by the case study's `tests/test_evals.py`.
 # `runs/ai/knowledge-graph/src` holds one package, `kg`, so it adds no bare module names.
 pythonpath = [".", "template/_scaffold/{{ py_project_root }}", "src", "tools/template", "runs/ai/marketing-comms/src", "runs/ai/marketing-comms",
-              "runs/ai/knowledge-graph/src", "runs/ai/order-voice/src", "runs/ai/document-assistant/src"]
+              "runs/ai/knowledge-graph/src", "runs/ai/order-voice/src", "runs/ai/document-assistant/src", "runs/ai/deep-research/src"]

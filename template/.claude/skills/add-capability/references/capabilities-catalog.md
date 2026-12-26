@@ -168,6 +168,18 @@ scale vector store or the project already has a Postgres dependency.
 
 ---
 
+## deep-research
+
+**Label:** Deep research loop (offline by default; live search is operator opt-in)
+
+| Field | Value |
+|-------|-------|
+| sets | `include_deep_research=true` |
+| requires | `scaffold_full_project=true`; Python; `include_core_etl=true`; `observability_provider` not `none`; not an ML-shaped project |
+| adds | `core/research/` (plan, search, read, cite, quote check, fail-closed budget) + a LangGraph agent (agents/deep_research, in the AI source root) |
+
+---
+
 ## integration-meeting-intelligence
 
 **Label:** Meeting intelligence (transcript → action items/decisions)
@@ -229,9 +241,9 @@ answer relevancy uses a local sentence-transformers embedding model.
 | Field | Value |
 |-------|-------|
 | sets | `include_job_queue=true` |
-| requires | `scaffold_full_project=true`; `primary_backend_language` in `[python, both]`; a shape that ships the AI source root (not `ml_model` unless `include_rag_agent` is on) |
+| requires | `scaffold_full_project=true`; `primary_backend_language` in `[python, both]`; a shape that ships the AI source root (not `project_type=ml_model` unless `include_rag_agent` is on) |
 | conflicts_with | none |
-| companion_questions | none; `JOBS_QUEUE_BACKEND`, `JOBS_VISIBILITY_TIMEOUT_S` and the SQS URLs are env settings, not copier answers |
+| companion_questions | none; the queue backend, the visibility timeout and the SQS URLs are env settings (see `jobs/README.md`), not copier answers |
 | adds | `{py_project_root}/{ai_source_root}/jobs/` (queue, SQS adapter, worker, replay, router, README), `tests/unit/jobs/`, `boto3` in `pyproject.toml` |
 
 Note: nothing is mounted by default; the README shows the wiring. Tested with a
@@ -369,6 +381,31 @@ Two things to tell the user before running it:
 Add it only for the reasons in `.claude/specs/agent-architecture.md` section 5
 (different tools or trust levels, context that does not fit). A single agent with
 verification is the baseline.
+
+---
+
+## agent-surface
+
+**Label:** Text-turn voice surface (`agent_surface=voice`)
+
+| Field | Value |
+|-------|-------|
+| sets | `agent_surface=voice` |
+| requires | `primary_chat_agent=lg_agent`; `agent_topology=single`; `include_approval_gate=false`; `scaffold_full_project=true` |
+| conflicts_with | `primary_chat_agent` in `[adk_agent, none]`, `agent_topology=supervisor`, `include_approval_gate=true` (the render fails: each is refused by the validator) |
+| companion_questions | none |
+| adds | `{py_project_root}/{ai_source_root}/agents/{lg_agent_dir}/voice/` (turn envelope, tool guard, version-and-hash confirm gate, a graph driven by an injected model) and `tests/unit/agents/test_voice.py` |
+
+Two things to tell the user before running it:
+
+1. It is **text-turn only**: typed turns, no audio in or out, no duplex session. Audio
+   is a later slice. A project that needs live speech needs more than this flag.
+2. `agent_surface` is `when: false`, so it is **not recorded in
+   `.copier-answers.yml`**. A later `copier update` without `-d agent_surface=voice`
+   renders `chat` and removes `voice/` and its test (a git diff to review). The confirm
+   is the caller's own yes bound to a version and hash, and its write is an inert
+   stand-in; it is not the approval gate, so an external or destructive write needs a
+   separate design.
 
 ---
 

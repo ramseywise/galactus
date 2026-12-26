@@ -8,8 +8,9 @@ consumer wires its own `contract_for`/`produce`/`validate` and gets
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .ports import LLM
@@ -101,14 +102,32 @@ async def run_all(
     validate: Callable[[dict[str, str], Any], bool],
     is_grounded: Callable[[dict[str, str], list[str]], bool],
     provider: LLM | None = None,
+    max_concurrency: int = 1,
 ) -> list[CaseResult]:
-    """Run every case in order.
+    """Run every case; results come back in input order.
 
-    Sequential rather than gathered: the live path may cost money, and a
-    serial run keeps the spend legible and the rate limits comfortable.
+    ``max_concurrency=1`` (the default) is sequential: the live path may cost money,
+    and a serial run keeps the spend legible and the rate limits comfortable.
+
+    Above 1, cases run under an ``asyncio.Semaphore``: at most that many are in
+    flight and the rest wait for a slot, which is the backpressure (callers block
+    rather than a queue growing). Cases run in an ``asyncio.TaskGroup``, so a case
+    that raises (a producer failure is already scored by ``run_case``; this is a
+    contract_for, validate or is_grounded bug) cancels its siblings and the
+    exception propagates, as it does sequentially, leaving no orphaned paid calls.
+
+    ``llm_calls`` is recorded as None per case in the concurrent mode: a shared
+    provider's cumulative count cannot be attributed to one case when cases overlap.
+    Sequential mode is unchanged.
+
+    ``max_concurrency < 1`` raises ``ValueError``: a bad limit must not silently
+    become unbounded.
     """
-    return [
-        await run_case(
+    if max_concurrency < 1:
+        raise ValueError(f"max_concurrency must be >= 1, got {max_concurrency}")
+
+    async def _one(case: GenerationCase) -> CaseResult:
+        return await run_case(
             case,
             contract_for=contract_for,
             produce=produce,
@@ -116,5 +135,36 @@ async def run_all(
             is_grounded=is_grounded,
             provider=provider,
         )
-        for case in cases
-    ]
+
+    if max_concurrency == 1:
+        return [await _one(case) for case in cases]
+
+    sem = asyncio.Semaphore(max_concurrency)
+    results: list[CaseResult | None] = [None] * len(cases)
+
+    failed = False
+
+    async def _slot(index: int, case: GenerationCase) -> None:
+        nonlocal failed
+        async with sem:
+            # A slot freed by a failing case is handed to a waiter before the
+            # TaskGroup's cancellation lands; do not start a paid call in it.
+            if failed:
+                return
+            try:
+                results[index] = replace(await _one(case), llm_calls=None)
+            except BaseException:
+                failed = True
+                raise
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for index, case in enumerate(cases):
+                group.create_task(_slot(index, case))
+    except ExceptionGroup as group_error:
+        # Re-raise the original so callers see the same exception type as sequentially.
+        first, *rest = group_error.exceptions
+        for other in rest:
+            first.add_note(f"also failed: {type(other).__name__}: {other}")
+        raise first from None
+    return [result for result in results if result is not None]

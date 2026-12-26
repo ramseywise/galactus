@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+
 from ml.policy import (
     ABSTAIN,
     NotApplicable,
@@ -415,3 +416,18 @@ def test_every_method_refuses_when_support_fails(log):
             method, log, lambda f: np.full(len(f), 23), KnownLogger(), outcome_model=dr_model(log)
         )
         assert isinstance(res, NotApplicable)
+
+
+def test_fit_frame_overlap_with_the_evaluation_frame_raises():
+    from ml.policy import PropensityLeakError
+
+    lg = make_log(n_users=200, per_user=10, seed=31)
+    train, test = lg.frame[lg.frame["t"] < 5], lg.frame[lg.frame["t"] >= 5]
+    table = PropensityTable.fit(train, keys=("state", "hour"))
+    policy = best_hour_policy()
+    ok = estimate_value(test, policy(test), table, method="snips", n_boot=20, fit_frame=train)
+    assert ok is not None  # disjoint fit rows pass the check
+    with pytest.raises(PropensityLeakError):
+        estimate_value(
+            lg.frame, policy(lg.frame), table, method="snips", n_boot=20, fit_frame=train
+        )

@@ -189,7 +189,121 @@ _BILL_WORDS = frozenset(
 )  # fmt: skip
 
 FIELDS_VOCAB: frozenset[str] = frozenset(
-    ["compare", "comparing", "comparison", "list", "show", "give", "how", "much", "many", "total", "totals", "invoice", "invoices", "invoiced", "receipt", "receipts", "quarter", "period", "issued", "dated", "amount", "amounts", "stored", "document", "documents", "per", "each", "we", "our", "us", "pay", "pays", "paid", "paying", "charge", "charged", "charges", "spent", "bill", "bills", "billed", "billing", "cost", "costs", "all", "me", "my", "i", "you", "your", "has", "have", "every", "some", "only", "also", "than", "comparez", "comparer", "comparaison", "listez", "lister", "montrez", "quelles", "quels", "quelle", "quel", "facture", "factures", "reçu", "reçus", "recu", "recus", "trimestre", "émises", "emises", "montant", "montants", "totaux", "par", "chaque", "document", "documents", "nous", "notre", "combien", "payé", "payée", "payés", "payées", "paye", "payes", "dépensé", "dépensée", "dépensés", "dépensées", "facturé", "facturée", "facturés", "facturées", "coût", "coûts", "frais", "tous", "toutes", "tout", "moi", "mon", "ma", "mes", "votre", "vos", "à"]
+    [
+        "compare",
+        "comparing",
+        "comparison",
+        "list",
+        "show",
+        "give",
+        "how",
+        "much",
+        "many",
+        "total",
+        "totals",
+        "invoice",
+        "invoices",
+        "invoiced",
+        "receipt",
+        "receipts",
+        "quarter",
+        "period",
+        "issued",
+        "dated",
+        "amount",
+        "amounts",
+        "stored",
+        "document",
+        "documents",
+        "per",
+        "each",
+        "we",
+        "our",
+        "us",
+        "pay",
+        "pays",
+        "paid",
+        "paying",
+        "charge",
+        "charged",
+        "charges",
+        "spent",
+        "bill",
+        "bills",
+        "billed",
+        "billing",
+        "cost",
+        "costs",
+        "all",
+        "me",
+        "my",
+        "i",
+        "you",
+        "your",
+        "has",
+        "have",
+        "every",
+        "some",
+        "only",
+        "also",
+        "than",
+        "comparez",
+        "comparer",
+        "comparaison",
+        "listez",
+        "lister",
+        "montrez",
+        "quelles",
+        "quels",
+        "quelle",
+        "quel",
+        "facture",
+        "factures",
+        "reçu",
+        "reçus",
+        "recu",
+        "recus",
+        "trimestre",
+        "émises",
+        "emises",
+        "montant",
+        "montants",
+        "totaux",
+        "par",
+        "chaque",
+        "document",
+        "documents",
+        "nous",
+        "notre",
+        "combien",
+        "payé",
+        "payée",
+        "payés",
+        "payées",
+        "paye",
+        "payes",
+        "dépensé",
+        "dépensée",
+        "dépensés",
+        "dépensées",
+        "facturé",
+        "facturée",
+        "facturés",
+        "facturées",
+        "coût",
+        "coûts",
+        "frais",
+        "tous",
+        "toutes",
+        "tout",
+        "moi",
+        "mon",
+        "ma",
+        "mes",
+        "votre",
+        "vos",
+        "à",
+    ]
 )
 
 
@@ -238,8 +352,49 @@ def has_fields_trigger(question: str) -> bool:
     )
 
 
+_WORKBOOK_WORDS = frozenset(
+    {"workbook", "workbooks", "spreadsheet", "spreadsheets", "tableur", "tableurs", "classeur",
+     "classeurs"}
+)  # fmt: skip
+# Bare "sheet" is not a workbook word: "term sheet" and "balance sheet" are clause questions.
+_WORKBOOK_ID = re.compile(r"-workbook-\d+")
+_OPERATION_WORDS = frozenset(
+    {"sum", "total", "average", "mean", "lowest", "highest", "minimum", "maximum", "difference",
+     "somme", "moyenne"}
+)  # fmt: skip
+_COLUMN_NOUNS = frozenset(
+    {"revenue", "costs", "result", "recettes", "coûts", "résultat", "couts", "resultat"}
+)  # fmt: skip
+
+
+# A question that names a contract part or an invoice is about that document, whatever
+# operation word it carries. A missed workbook question abstains on the clause path; a stolen
+# clause question would lose its quote check, so the veto errs toward the miss.
+_DOCUMENT_NOUNS = frozenset(
+    {"clause", "clauses", "contract", "contracts", "agreement", "agreements", "article",
+     "articles", "section", "sections", "contrat", "contrats", "accord", "accords"}
+)  # fmt: skip
+
+
+def has_computation_trigger(question: str) -> bool:
+    """Whether the question names a workbook, or an operation beside a column noun.
+
+    The second form does not hold when the question also names a contract part, an invoice
+    or a receipt; a workbook word or doc id always holds."""
+    folded = _norm(question)
+    words = set(_WORD.findall(folded))
+    if words & _WORKBOOK_WORDS or _WORKBOOK_ID.search(folded):
+        return True
+    if words & (_DOCUMENT_NOUNS | INVOICE_NOUNS | RECEIPT_NOUNS):
+        return False
+    return bool(words & _OPERATION_WORDS and words & _COLUMN_NOUNS)
+
+
 def detect_shape(question: str) -> str:
-    """`fields` when any trigger holds, otherwise `clause`."""
+    """`computation` when a workbook trigger holds, else `fields` when any fields trigger
+    holds, otherwise `clause`. The computation check comes first."""
+    if has_computation_trigger(question):
+        return "computation"
     return "fields" if has_fields_trigger(question) else "clause"
 
 

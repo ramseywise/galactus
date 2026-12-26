@@ -26,15 +26,19 @@ import contextlib
 import hashlib
 import math
 import re
+import shutil
 import sqlite3
 import struct
+import tempfile
 import unicodedata
+import weakref
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
+import structlog
 from pydantic import BaseModel, ConfigDict
 
 from document_assistant.records import CompanyScope
@@ -55,10 +59,16 @@ __all__ = [
     "FieldRow",
     "FindResult",
     "ScopeUnreadable",
+    "ScopedSheets",
     "ScopedStores",
+    "SheetRow",
+    "SheetSource",
+    "SheetTable",
+    "SheetsRefused",
     "StoreUnreadable",
     "StoreWriter",
     "Stores",
+    "build_sheets",
     "check_store",
     "chunk_embedding_text",
     "cosine",
@@ -302,6 +312,10 @@ _STATEMENTS: dict[str, str] = {
     "field_rows": (
         "SELECT company, doc_id, name, value, confidence, low_confidence FROM fields "
         "WHERE company = ? AND doc_id = ? ORDER BY name"
+    ),
+    "workbook_docs": (
+        "SELECT company, doc_id, raw_text FROM documents "
+        "WHERE company = ? AND type = 'workbook' ORDER BY doc_id"
     ),
 }
 
@@ -562,7 +576,7 @@ def _make_runner(db_path: Path, company: str) -> Callable[..., list[tuple[Any, .
 
 
 class ScopedStores:
-    """A type name for annotations. Built only by `_scoped_stores`; exactly eight public methods."""
+    """A type name for annotations. Built only by `_scoped_stores`; exactly nine public methods."""
 
     def _require_built(self) -> Callable[..., list[tuple[Any, ...]]]:
         run = getattr(self, "_run", None)
@@ -675,11 +689,13 @@ class ScopedStores:
         for doc_id in sorted(set(doc_ids)):
             for company, did, name, value, confidence, low in run("field_rows", (doc_id,)):
                 if name in wanted:
-                    rows.append(
-                        FieldRow(did, name, value, float(confidence), bool(low), company)
-                    )
+                    rows.append(FieldRow(did, name, value, float(confidence), bool(low), company))
         rows.sort(key=lambda r: (r.doc_id, r.name))
         return rows
+
+    def get_workbooks(self) -> list[SheetSource]:
+        run = self._require_built()
+        return [SheetSource(did, raw, company) for company, did, raw in run("workbook_docs")]
 
 
 def _scoped_stores(db_path: Path, scope: CompanyScope) -> ScopedStores:
@@ -700,3 +716,153 @@ class Stores:
 
     def _for_scope(self, scope: CompanyScope) -> ScopedStores:
         return _scoped_stores(self._db_path, scope)
+
+
+# --- sheets: the read-only DuckDB handle over one company's validated workbooks ---------------
+
+
+@dataclass(frozen=True)
+class SheetRow:
+    period: str
+    revenue_minor: int
+    costs_minor: int
+    result_minor: int
+
+
+@dataclass(frozen=True)
+class SheetTable:
+    doc_id: str
+    company: str
+    rows: tuple[SheetRow, ...]
+
+
+class SheetSource(NamedTuple):
+    """One stored workbook: `(doc_id, raw_text, company)`."""
+
+    doc_id: str
+    raw_text: str
+    company: str
+
+
+class TableInfo(NamedTuple):
+    doc_id: str
+    row_count: int
+    first_period: str
+    last_period: str
+
+
+class Row(NamedTuple):
+    period: str
+    revenue_minor: int
+    costs_minor: int
+    result_minor: int
+
+
+class SheetsRefused(Exception):  # noqa: N818 — reads as the state
+    """The sheet handle could not be built: `mixed_company`, `duckdb_unavailable`, `build_failed`."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+_SHEET_STATEMENTS: dict[str, str] = {
+    "create": (
+        "CREATE TABLE sheet_rows (doc_id VARCHAR NOT NULL, period VARCHAR NOT NULL, "
+        "revenue_minor BIGINT NOT NULL, costs_minor BIGINT NOT NULL, "
+        "result_minor BIGINT NOT NULL)"
+    ),
+    "insert": "INSERT INTO sheet_rows VALUES (?, ?, ?, ?, ?)",
+    "list_tables": (
+        "SELECT doc_id, COUNT(*), MIN(period), MAX(period) FROM sheet_rows "
+        "GROUP BY doc_id ORDER BY doc_id"
+    ),
+    "rows": (
+        "SELECT period, revenue_minor, costs_minor, result_minor FROM sheet_rows "
+        "WHERE doc_id = ? AND period >= ? AND period <= ? ORDER BY period"
+    ),
+}
+
+
+def _drop_sheets(holder: dict[str, Any], directory: Path) -> None:
+    conn = holder.pop("conn", None)
+    if conn is not None:
+        with contextlib.suppress(Exception):
+            conn.close()
+    shutil.rmtree(directory, ignore_errors=True)
+
+
+class ScopedSheets:
+    """A type name for annotations. Built only by `build_sheets`; two read methods."""
+
+    def _require_built(self) -> Callable[..., list[tuple[Any, ...]]]:
+        run = getattr(self, "_run", None)
+        if not callable(run):
+            raise ScopeUnreadable("this handle was not built from workbooks")
+        return run
+
+    def list_tables(self) -> list[TableInfo]:
+        run = self._require_built()
+        return [TableInfo(d, int(n), lo, hi) for d, n, lo, hi in run("list_tables", ())]
+
+    def rows(self, doc_id: str, lo: str, hi: str) -> list[Row]:
+        run = self._require_built()
+        return [Row(p, int(a), int(b), int(c)) for p, a, b, c in run("rows", (doc_id, lo, hi))]
+
+
+def build_sheets(tables: Sequence[SheetTable], *, tmp_root: Path | None = None) -> ScopedSheets:
+    """Load validated workbooks into a private, read-only, locked-down DuckDB file."""
+    if len({t.company for t in tables}) > 1:
+        raise SheetsRefused("mixed_company")
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise SheetsRefused("duckdb_unavailable") from exc
+
+    handle = object.__new__(ScopedSheets)
+    holder: dict[str, Any] = {}
+    directory: Path | None = None
+    finalizer: weakref.finalize | None = None
+    try:
+        directory = Path(tempfile.mkdtemp(prefix="da-sheets-", dir=tmp_root))
+        finalizer = weakref.finalize(handle, _drop_sheets, holder, directory)
+        db_file = str(directory / "sheets.duckdb")
+        writer = duckdb.connect(db_file)
+        try:
+            writer.execute(_SHEET_STATEMENTS["create"])
+            for table in tables:
+                for row in table.rows:
+                    writer.execute(
+                        _SHEET_STATEMENTS["insert"],
+                        [
+                            table.doc_id,
+                            row.period,
+                            row.revenue_minor,
+                            row.costs_minor,
+                            row.result_minor,
+                        ],
+                    )
+        finally:
+            writer.close()
+        reader = duckdb.connect(db_file, read_only=True)
+        holder["conn"] = reader
+        reader.execute("SET enable_external_access=false")
+        reader.execute("SET lock_configuration=true")
+    except BaseException as exc:
+        if finalizer is not None:
+            finalizer.detach()
+        if directory is not None:
+            _drop_sheets(holder, directory)
+        if isinstance(exc, Exception):
+            # The stage prints only the refusal; the cause goes to the log (review SI-005).
+            structlog.get_logger(__name__).warning(
+                "stores.build_sheets.failed", error=type(exc).__name__
+            )
+            raise SheetsRefused("build_failed") from exc
+        raise
+
+    def _run(name: str, params: Sequence[Any]) -> list[tuple[Any, ...]]:
+        return list(holder["conn"].execute(_SHEET_STATEMENTS[name], list(params)).fetchall())
+
+    handle._run = _run  # type: ignore[attr-defined]
+    return handle

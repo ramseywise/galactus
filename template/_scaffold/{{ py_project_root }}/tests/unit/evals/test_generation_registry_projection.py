@@ -75,3 +75,10 @@ def test_a_real_repair_convergence_value_is_preserved_as_float() -> None:
     projected, _ = to_run_record_metrics(_metrics(repair_convergence=2.0))
     assert projected["repair_convergence"] == 2.0
     assert isinstance(projected["repair_convergence"], float)
+
+
+def test_unattributed_total_llm_calls_projects_to_not_applicable() -> None:
+    from experiments.record import NotApplicable
+
+    projected, _ = to_run_record_metrics(_metrics(total_llm_calls=None))
+    assert isinstance(projected["total_llm_calls"], NotApplicable)

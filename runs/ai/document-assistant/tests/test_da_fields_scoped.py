@@ -31,7 +31,7 @@ def handle_for(db: Path, company: str) -> ScopedStores:
     return Stores(db)._for_scope(CompanyScope(company=company))
 
 
-def planted_db(path: Path) -> Path:
+def planted_db(path: Path, *, more_c2: bool = False) -> Path:
     """c1: invoice a (2024-02-10), b (2024-05-01), c (low date), d (no date row), e (2023-12-31);
     c2: invoice x (2024-02-11)."""
     with StoreWriter(path) as w:
@@ -72,6 +72,10 @@ def planted_db(path: Path) -> Path:
         invoice("c1", "c1-invoice-d", None)
         invoice("c1", "c1-invoice-e", "2023-12-31")
         invoice("c2", "c2-invoice-x", "2024-02-11")
+        if more_c2:
+            invoice("c2", "c2-invoice-y", "2024-02-10")
+            invoice("c2", "c2-invoice-z", "2024-03-03", low=True)
+            invoice("c2", "c2-invoice-w", None)
     return path
 
 
@@ -165,3 +169,28 @@ def test_case10_statements_shape() -> None:
         sql = stores._STATEMENTS[key]
         assert sql.count("company = ?") == 1, key
         assert "join" not in sql.lower(), key
+
+
+# --- review TE-001: another company's fields never move this company's two reads ----------------
+
+
+def test_review_te001_fields_reads_ignore_another_companys_rows(tmp_path: Path) -> None:
+    base = planted_db(tmp_path / "base.sqlite")
+    perturbed = planted_db(tmp_path / "perturbed.sqlite", more_c2=True)
+    a, b = handle_for(base, "c1"), handle_for(perturbed, "c1")
+    found_a, found_b = (
+        a.find_documents("invoice", *EVERYTHING),
+        b.find_documents("invoice", *EVERYTHING),
+    )
+    assert found_a == found_b
+    assert found_a.in_period and found_a.unplaced  # the comparison is over a non-empty result
+    own = [r.doc_id for r in found_a.in_period] + list(found_a.unplaced)
+    assert a.get_fields(own, list(FIELD_NAMES)) == b.get_fields(own, list(FIELD_NAMES)) != []
+    foreign = ["c2-invoice-x", "c2-invoice-y", "c2-invoice-z", "c2-invoice-w"]
+    assert b.get_fields(foreign, list(FIELD_NAMES)) == []
+    # the perturbation is real: c2 itself sees its new rows
+    c2_a, c2_b = handle_for(base, "c2"), handle_for(perturbed, "c2")
+    seen_a = c2_a.find_documents("invoice", *EVERYTHING)
+    seen_b = c2_b.find_documents("invoice", *EVERYTHING)
+    assert len(seen_a.in_period) + len(seen_a.unplaced) == 1
+    assert len(seen_b.in_period) + len(seen_b.unplaced) == 4

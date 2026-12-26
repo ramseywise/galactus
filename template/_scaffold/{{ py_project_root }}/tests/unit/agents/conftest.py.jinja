@@ -1,9 +1,19 @@
 from __future__ import annotations
-{%- if has_corpus_pipeline %}
+{%- if has_corpus_pipeline or include_approval_gate or include_long_term_memory %}
 
 import pytest
+{%- if include_approval_gate %}
+from fastapi import Header
+{%- endif %}
+{%- if has_corpus_pipeline or include_approval_gate %}
 
 from agents.{{ lg_agent_dir }}.settings import settings
+{%- endif %}
+{%- if include_approval_gate %}
+from middleware.auth import get_current_user_id
+{%- endif %}
+{%- endif %}
+{%- if has_corpus_pipeline %}
 
 
 @pytest.fixture
@@ -19,7 +29,83 @@ def wired_vectordb(indexed_db: str, monkeypatch: pytest.MonkeyPatch) -> str:
     """
     monkeypatch.setattr(settings, "vectordb_path", indexed_db)
     return indexed_db
-{%- else %}
+{%- else %}{{ "\n" if include_approval_gate or include_long_term_memory }}
 # lg_agent is corpus-free in this render — the fixture that points its settings
 # at a temp index exists only when the corpus demo layer is scaffolded.
+{%- endif %}
+{%- if include_approval_gate %}
+
+
+@pytest.fixture(autouse=True)
+def approval_paths(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Keep every test's checkpoint and approval files under tmp_path, never data/stores."""
+    path = str(tmp_path / "approvals.sqlite")
+    monkeypatch.setattr(settings, "lg_sqlite_path", path)
+    monkeypatch.setattr(settings, "approval_store_path", path)
+    return path
+
+
+@pytest.fixture(autouse=True)
+def fake_auth():
+    """Two session ids without Supabase: the X-Test-User header picks one (default alice).
+
+    `alice` and `bob` stand in for a requester and an approver. Tests that need the real
+    dependency pop the override themselves.
+    """
+    from agents.{{ lg_agent_dir }}.main import app
+
+    def _session_user(x_test_user: str = Header(default="alice")) -> str:
+        return x_test_user
+
+    app.dependency_overrides[get_current_user_id] = _session_user
+    yield
+    app.dependency_overrides.pop(get_current_user_id, None)
+
+
+@pytest.fixture(autouse=True)
+def approvers(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """`bob` may decide; `alice` (the default requester) is not on the list."""
+    ids = ["bob"]
+    monkeypatch.setattr(settings, "approver_ids", ids)
+    return ids
+
+
+@pytest.fixture
+def fake_model(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The one fake for the generate port, shared by the gate and route tests.
+
+    Returns the text the model "writes". A change to the port's signature breaks this
+    one fixture, not a copy per test module.
+    """
+    from types import SimpleNamespace
+
+    from agents.{{ lg_agent_dir }}.nodes import generate as generate_module
+
+    answer = "Descale every 2-3 months."
+
+    async def _agenerate(system_prompt, messages, tools=None, **_kwargs):
+        return SimpleNamespace(
+            stop_reason="end_turn",
+            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+            content=[SimpleNamespace(type="text", text=answer)],
+        )
+
+    async def _no_tools() -> list[object]:
+        return []
+
+    monkeypatch.setattr(generate_module, "agenerate", _agenerate)
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+    return answer
+{%- endif %}
+{%- if include_long_term_memory %}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_memory_store():
+    """get_store() is cached per process; every test starts and ends with a clean one."""
+    from agents.{{ lg_agent_dir }}.memory import get_store
+
+    get_store.cache_clear()
+    yield
+    get_store.cache_clear()
 {%- endif %}

@@ -75,9 +75,21 @@ def _load_adk_main(monkeypatch, *, gateway_key: str, auth_disabled: str) -> type
         pkg = types.ModuleType(name)
         pkg.__path__ = []
         monkeypatch.setitem(sys.modules, name, pkg)
+    # main.py also imports the shared streaming module and the principal dependency; neither
+    # is under test here, so each is a stub that supplies the names it imports.
+    streaming_stub = types.ModuleType("_scaffold_agents.streaming")
+    for attr in ("SENTINEL", "StreamGuardUnavailable", "TurnSink", "encode", "get_guard"):
+        setattr(streaming_stub, attr, type(attr, (Exception,), {}))
+    monkeypatch.setitem(sys.modules, "_scaffold_agents.streaming", streaming_stub)
+    principal_stub = types.ModuleType(f"{ADK_PKG}.principal")
+    principal_stub.current_principal = lambda: "p"
+    principal_stub.startup_warnings = lambda: None
+    monkeypatch.setitem(sys.modules, f"{ADK_PKG}.principal", principal_stub)
     session_stub = types.ModuleType(f"{ADK_PKG}.session_manager")
     session_stub._SENTINEL = object()
     session_stub.session_manager = object()
+    session_stub.STREAM_IDLE_TIMEOUT_S = 30
+    session_stub.SessionOwnershipError = type("SessionOwnershipError", (Exception,), {})
     monkeypatch.setitem(sys.modules, f"{ADK_PKG}.session_manager", session_stub)
     monkeypatch.delitem(sys.modules, f"{ADK_PKG}.main", raising=False)
     return _load(f"{ADK_PKG}.main", ADK_MAIN_SRC)

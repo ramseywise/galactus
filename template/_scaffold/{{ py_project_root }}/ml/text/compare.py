@@ -156,7 +156,7 @@ def classify_import(
         if top in absent:
             return "skipped", f"{top} not installed"
         return "error", f"{type(exc).__name__}: {exc}"
-    except Exception as exc:  # noqa: BLE001 - recorded, never swallowed
+    except Exception as exc:
         return "error", f"{type(exc).__name__}: {exc}"
     return "ok", None
 
@@ -185,6 +185,16 @@ def validate_summary(summary: Mapping[str, Any]) -> None:
             if not lo <= f1 <= hi:
                 raise ValueError(f"{name}: interval [{lo}, {hi}] does not contain {f1}")
             scored_n.add(int(rec.get("n_test", -1)))
+            if name.startswith("neural_"):
+                spread = rec.get("seed_spread")
+                if not isinstance(spread, Mapping) or not all(
+                    _num(spread.get(k)) for k in ("n", "mean", "min", "max")
+                ):
+                    raise ValueError(f"{name}: ok record needs a numeric seed_spread")
+                if spread["n"] < 1 or not spread["min"] <= spread["mean"] <= spread["max"]:
+                    raise ValueError(f"{name}: seed_spread needs n >= 1 and min <= mean <= max")
+                if rec.get("stopped_by_budget") is not False:
+                    raise ValueError(f"{name}: an ok record cannot have stopped_by_budget true")
             if is_encoder:
                 if not isinstance(rec.get("stopped_by_budget"), bool):
                     raise ValueError(f"{name}: stopped_by_budget must be a bool")

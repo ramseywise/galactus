@@ -5,21 +5,26 @@ Deliberately thin, and deliberately not a web framework. Per naming.md §1 rule 
 `ThresholdPolicy` that `calibration/` produced, and returns a decision. Choosing
 the threshold is not its job; neither is fitting anything.
 
-The concrete transport (FastAPI route, Lambda handler, batch job) wraps
+The concrete transports (`batch.score_partition`, `online.create_app`) wrap
 `ScoringService` rather than reimplementing it, so the decision logic is testable
-without standing up a server. Deployment itself — Docker, Elastic Beanstalk, the
+without standing up a server. It is the only place `predict_proba` is called for
+serving, and it calls the skew guard (`guard.check_frame`) first, so neither
+transport can score a frame the guard has not seen. Deployment itself — Docker, Elastic Beanstalk, the
 AWS arc — is a later phase; this is the seam it will attach to.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 
+from ml.api.guard import check_frame, stored_contract
 from ml.config import settings
+from ml.persistence import ModelMetadata, load_model
 from ml.schemas import ThresholdPolicy
 
 
@@ -27,58 +32,93 @@ from ml.schemas import ThresholdPolicy
 class Decision:
     """One scored row: the probability, the decision, and the point that made it.
 
-    Carries `threshold` alongside `flagged` so a logged decision remains
-    interpretable after the policy is changed — a stored boolean whose threshold
-    is unknown cannot be audited later.
+    `decision` is `"flag"` or `"pass"` when an operating point exists and `"none"`
+    when it does not, so "no decision was made" cannot be read as "not flagged".
+    Carries `threshold` so a logged decision stays interpretable after the policy
+    changes. `calibrated` says whether the probability is calibrated; it is `False`
+    unless the served pipeline itself is calibrated.
     """
 
     probability: float
-    flagged: bool
-    threshold: float
+    decision: Literal["flag", "pass", "none"]
+    threshold: float | None
     model_version: str
+    calibrated: bool = False
 
 
 class ScoringService:
-    """Applies a fitted estimator plus a threshold policy to incoming rows."""
+    """The guarded scoring core: guard, then `predict_proba`, then the policy."""
 
     def __init__(
         self,
         estimator: Any,
-        policy: ThresholdPolicy,
-        model_version: str | None = None,
+        metadata: ModelMetadata,
+        policy: ThresholdPolicy | None = None,
+        *,
+        calibrated: bool = False,
     ):
-        if policy.selected is None:
+        selected = policy.selected if policy is not None else None
+        recorded = metadata.threshold
+        if selected is not None and recorded is not None and selected.threshold != recorded:
             raise ValueError(
-                "ThresholdPolicy has no selected operating point — calibration/ must "
-                "choose one before the model can serve decisions."
+                f"the policy threshold {selected.threshold} differs from the {recorded} "
+                "recorded in the model sidecar; refusing to serve a threshold the model "
+                "was not saved with."
             )
         self.estimator = estimator
+        self.metadata = metadata
         self.policy = policy
-        self.model_version = model_version or settings.model_version
+        self.calibrated = calibrated
+        self._threshold = selected.threshold if selected is not None else recorded
+        # The version comes from the artifact, never from settings.model_version.
+        self.model_version = metadata.version
+
+    @classmethod
+    def from_artifact(
+        cls, path: Path | str, policy: ThresholdPolicy | None = None, *, calibrated: bool = False
+    ) -> ScoringService:
+        estimator, metadata = load_model(path)
+        stored_contract(metadata)  # an artifact without a contract cannot be served
+        return cls(estimator, metadata, policy, calibrated=calibrated)
 
     @property
-    def threshold(self) -> float:
-        assert self.policy.selected is not None  # enforced in __init__
-        return self.policy.selected.threshold
+    def threshold(self) -> float | None:
+        """`None` when no operating point was chosen; the reply then carries
+        the probability only."""
+        return self._threshold
 
-    def score(self, frame: pd.DataFrame) -> list[Decision]:
-        """Score a frame. Raises if the estimator cannot produce probabilities —
-        a decision threshold applied to a raw label is meaningless."""
+    def score_frame(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """Guard, then probabilities, as the feature frame's index aligned to a column."""
         if not hasattr(self.estimator, "predict_proba"):
             raise TypeError(
                 f"{type(self.estimator).__name__} has no predict_proba; a "
-                "ThresholdPolicy cannot be applied to hard labels."
+                "threshold cannot be applied to hard labels."
             )
-        probabilities = self.estimator.predict_proba(frame)[:, 1]
-        return [
-            Decision(
-                probability=float(p),
-                flagged=bool(p >= self.threshold),
-                threshold=self.threshold,
-                model_version=self.model_version,
+        features = check_frame(frame, self.metadata)
+        probabilities = self.estimator.predict_proba(features)[:, 1]
+        return pd.DataFrame({"probability": probabilities}, index=features.index)
+
+    def score(self, frame: pd.DataFrame) -> list[Decision]:
+        """Score a frame. The guard raises `SchemaMismatchError` before any
+        probability is computed; a NaN probability raises rather than reading as "pass"."""
+        out = []
+        for p in self.score_frame(frame)["probability"]:
+            if math.isnan(p):
+                raise ValueError("the model produced a NaN probability; refusing to decide.")
+            if self.threshold is None:
+                decision = "none"
+            else:
+                decision = "flag" if p >= self.threshold else "pass"
+            out.append(
+                Decision(
+                    probability=float(p),
+                    decision=decision,
+                    threshold=self.threshold,
+                    model_version=self.model_version,
+                    calibrated=self.calibrated,
+                )
             )
-            for p in probabilities
-        ]
+        return out
 
 
 def artifact_path(name: str = "model.joblib", version: str | None = None) -> Path:

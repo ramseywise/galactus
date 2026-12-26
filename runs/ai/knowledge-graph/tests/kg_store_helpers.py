@@ -5,6 +5,15 @@ from __future__ import annotations
 from kg.models import Evidence, Judgement, Tier, Triple
 from kg.store import SqliteStore
 
+NEO4J_SKIP_REASON = "neo4j: NEO4J_URI not set"
+"""Neo4j tests skip with this exact reason; the summary hook in `conftest.py` counts on it, because the
+`neo4j` marker would have to be registered in the root `pyproject.toml`."""
+
+TEST_BUILD_PREFIX = "kgtest-"
+"""Both constants live here and not in `conftest.py`: every test directory in this repo is
+collected in one pytest session, so `from conftest import ...` resolves to whichever
+`conftest.py` was imported first."""
+
 
 def put(
     store: SqliteStore,

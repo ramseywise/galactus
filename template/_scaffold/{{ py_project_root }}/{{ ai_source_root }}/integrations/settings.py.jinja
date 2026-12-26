@@ -8,7 +8,7 @@ class IntegrationSettings(BaseSettings):
     separate from each agent's own Settings class since these aren't
     agent-specific (any present agent's FastAPI app can mount the same routes)."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     n8n_webhook_secret: str = ""
 {%- if include_calendar_integration %}

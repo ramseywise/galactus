@@ -8,6 +8,7 @@ surface only.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -240,3 +241,59 @@ def test_grade_pipeline_heuristic_only(tmp_path: Path, monkeypatch: pytest.Monke
     assert not report.judges_ran
     graded = (tmp_path / "graded.jsonl").read_text(encoding="utf-8")
     assert "[EMAIL]" in graded
+
+
+def test_old_interaction_shape_still_loads() -> None:
+    i = _interaction()
+    assert i.model is None and i.input_tokens is None and i.ttft_ms is None
+
+
+def test_usage_fields_round_trip() -> None:
+    i = _interaction(model="m", input_tokens=5, cache_read_tokens=2, ttft_ms=120.0)
+    again = EvalInteraction.model_validate(i.model_dump())
+    assert (again.model, again.input_tokens, again.cache_read_tokens) == ("m", 5, 2)
+
+
+def _row(**interaction_overrides: object) -> dict[str, object]:
+    return {"interaction": _interaction(**interaction_overrides).model_dump(), "grades": []}
+
+
+def _verdict(html: str) -> str:
+    match = re.search(r'<div class="verdict (pass|fail)">(PASS|FAIL)</div>', html)
+    assert match is not None
+    return match.group(2)
+
+
+def test_report_without_usage_says_so_and_verdict_unchanged() -> None:
+    report = build_report([_row()])
+    assert report.usage is None
+    html = render_html(report)
+    assert "no usage recorded" in html
+    with_usage = render_html(
+        build_report([_row(model="m", input_tokens=10, output_tokens=5, ttft_ms=100.0)])
+    )
+    assert _verdict(html) == _verdict(with_usage)
+
+
+def test_report_panel_discloses_excluded_interactions() -> None:
+    rows = [_row(model="m", input_tokens=10, output_tokens=5), _row(), _row()]
+    html = render_html(build_report(rows))
+    assert "1 of 3 interactions carry usage" in html
+
+
+def test_report_panel_unknown_model_reads_no_price() -> None:
+    report = build_report(
+        [_row(model="no-such-model", input_tokens=10, output_tokens=5, ttft_ms=100.0)]
+    )
+    html = render_html(report)
+    assert "Cost and latency" in html
+    assert "no price" in html
+    assert "$0.0000" not in html
+
+
+def test_report_panel_prices_known_model_with_as_of_date() -> None:
+    pytest.importorskip("observability.pricing")
+    report = build_report([_row(model="claude-haiku-5-5", input_tokens=1000, output_tokens=200)])
+    html = render_html(report)
+    assert "Prices as of 2026-12-25" in html
+    assert "$0.0002" in html  # (1000*0.10 + 200*0.50) / 1e6

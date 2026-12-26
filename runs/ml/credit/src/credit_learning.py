@@ -11,12 +11,12 @@ Local compute only: no network, no spend.
 
 from __future__ import annotations
 
-from sklearn.base import clone
-
-from credit_summary import learning_from_folds
 from ml.selection.registry import get_models
 from ml.transform.encoders import build_transformer
 from ml.workflows.base import build_pipeline
+from sklearn.base import clone
+
+from credit_summary import learning_from_folds
 
 
 def mlp_learning_check(df, result, *, target: str, split_plan, seed: int) -> dict:

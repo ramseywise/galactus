@@ -7,9 +7,10 @@ import logging
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.datasets import load_breast_cancer, load_iris
+
 from ml.workflows import classification
 from ml.workflows.classification import run_classification
-from sklearn.datasets import load_breast_cancer, load_iris
 
 
 @pytest.fixture(scope="module")
@@ -35,9 +36,7 @@ def test_slices_cover_every_row_once_per_column(cancer_frame):
 
 
 def test_band_pools_to_every_row(cancer_frame):
-    result = run_classification(
-        cancer_frame, review_cost=0.5, cost_fp=1.0, cost_fn=4.0, **KW
-    )
+    result = run_classification(cancer_frame, review_cost=0.5, cost_fp=1.0, cost_fn=4.0, **KW)
     band = result.models[0].decision_band
     assert band is not None
     assert sum(b.n for b in band.bands) == len(cancer_frame)
@@ -82,8 +81,9 @@ def test_bad_review_cost_raises_before_fitting(cancer_frame, monkeypatch):
 
 
 def test_wiring_with_non_range_index(cancer_frame):
-    args = dict(slice_by=["segment"], review_cost=0.5, cost_fp=1.0, cost_fn=4.0,
-                min_slice_count=20, **KW)
+    args = dict(
+        slice_by=["segment"], review_cost=0.5, cost_fp=1.0, cost_fn=4.0, min_slice_count=20, **KW
+    )
     plain = run_classification(cancer_frame, **args)
     gapped = cancer_frame.copy()
     gapped.index = np.random.default_rng(1).permutation(len(gapped)) * 3 + 11

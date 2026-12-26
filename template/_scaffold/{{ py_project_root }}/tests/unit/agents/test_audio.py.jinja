@@ -1,0 +1,176 @@
+"""Offline tests for the audio seams: fakes with recorded text, no network, no key, no audio file."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+
+import pytest
+
+from agents.{{ lg_agent_dir }}.voice import audio
+from agents.{{ lg_agent_dir }}.voice.audio import (
+    Accept,
+    AudioAbstain,
+    AudioNotConfigured,
+    Hypothesis,
+    ReadBack,
+    RealSpeaker,
+    RealTranscriber,
+    Transcript,
+    audio_turn,
+    confidence_from_logprob,
+    decide,
+)
+
+
+class UnknownAudio(Exception):  # noqa: N818
+    """The fake has no recording for these bytes: it refuses, it never invents."""
+
+
+class FakeTranscriber:
+    def __init__(self, recordings: dict[str, Transcript]) -> None:
+        self.recordings = recordings
+        self.calls = 0
+
+    def transcribe(self, audio_bytes: bytes, lang: str) -> Transcript:
+        self.calls += 1
+        key = hashlib.sha256(audio_bytes).hexdigest()
+        if key not in self.recordings:
+            raise UnknownAudio(key[:12])
+        return self.recordings[key]
+
+
+class FakeSpeaker:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def speak(self, text: str, lang: str) -> bytes:
+        self.calls += 1
+        return b"FAKE-AUDIO:" + hashlib.sha256((text + lang).encode()).digest()
+
+
+def _rec(audio_bytes: bytes, *hyps: tuple[str, float]) -> dict[str, Transcript]:
+    t = Transcript(tuple(Hypothesis(t_, c) for t_, c in hyps), audio_s=1.0)
+    return {hashlib.sha256(audio_bytes).hexdigest(): t}
+
+
+def _t(text: str, conf: float) -> Transcript:
+    return Transcript((Hypothesis(text, conf),))
+
+
+# ---- seams -------------------------------------------------------------------------
+
+
+def test_seams_fakes_are_deterministic() -> None:
+    fake = FakeTranscriber(_rec(b"clip", ("two cheeses", 0.9), ("to cheeses", 0.4)))
+    assert fake.transcribe(b"clip", "en") == fake.transcribe(b"clip", "en")
+    assert fake.transcribe(b"clip", "en").hypotheses[0].text == "two cheeses"
+    speaker = FakeSpeaker()
+    assert speaker.speak("hi", "en") == speaker.speak("hi", "en")
+    assert speaker.speak("hi", "en") != speaker.speak("hi", "de")
+
+
+def test_seams_missing_recording_raises() -> None:
+    with pytest.raises(UnknownAudio):
+        FakeTranscriber({}).transcribe(b"other", "en")
+
+
+def test_seams_unconfigured_real_stubs_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(audio.TRANSCRIBE_SETTING, raising=False)
+    monkeypatch.delenv(audio.SPEAK_SETTING, raising=False)
+    with pytest.raises(AudioNotConfigured, match=audio.TRANSCRIBE_SETTING):
+        RealTranscriber().transcribe(b"x", "en")
+    with pytest.raises(AudioNotConfigured, match=audio.SPEAK_SETTING):
+        RealSpeaker().speak("x", "en")
+
+
+def test_seams_configured_real_stubs_wire_no_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(audio.TRANSCRIBE_SETTING, "x")
+    monkeypatch.setenv(audio.SPEAK_SETTING, "x")
+    with pytest.raises(NotImplementedError):
+        RealTranscriber().transcribe(b"x", "en")
+    with pytest.raises(NotImplementedError):
+        RealSpeaker().speak("x", "en")
+
+
+def test_logprob_confidence_mapping() -> None:
+    a, b = confidence_from_logprob(-0.2), confidence_from_logprob(-1.5)
+    assert a != b and 0.0 < b < a <= 1.0
+    assert confidence_from_logprob(0.0) == 1.0
+    for bad in (0.3, math.nan, math.inf, -math.inf):
+        assert not math.isfinite(confidence_from_logprob(bad))
+
+
+# ---- decide ------------------------------------------------------------------------
+
+
+def test_decide_empty_hypotheses_abstains() -> None:
+    assert isinstance(decide(Transcript(())), AudioAbstain)
+
+
+@pytest.mark.parametrize("critical", [True, False])
+@pytest.mark.parametrize("conf", [math.nan, math.inf, -math.inf, 1.7, -0.1])
+def test_decide_nonfinite_confidence_abstains(conf: float, critical: bool) -> None:
+    assert isinstance(decide(_t("two cheeses", conf), critical=critical), AudioAbstain)
+
+
+@pytest.mark.parametrize("text", ["", "   ", "\n\t"])
+@pytest.mark.parametrize("critical", [True, False])
+def test_accept_refuses_empty_text(text: str, critical: bool) -> None:
+    result = decide(_t(text, 0.99), critical=critical)
+    assert isinstance(result, AudioAbstain) and not isinstance(result, Accept)
+
+
+def test_default_critical_slot_wrong_high_confidence_reads_back() -> None:
+    result = decide(_t("two hundred cheeses", 0.95))
+    assert isinstance(result, ReadBack)
+
+
+def test_decide_branches() -> None:
+    assert isinstance(decide(_t("x", 0.1)), AudioAbstain)  # critical, low
+    assert isinstance(decide(_t("x", 0.1), critical=False), ReadBack)
+    assert decide(_t("x", 0.99), critical=False) == Accept("x")
+    # the threshold itself counts as at-or-above
+    assert isinstance(decide(_t("x", 0.5), critical=False, min_confidence=0.5), Accept)
+
+
+# ---- per-turn helper ---------------------------------------------------------------
+
+
+def _turn(audio_bytes: bytes, conf: float, critical: bool):
+    tr = FakeTranscriber(_rec(audio_bytes, ("two cheeses", conf)))
+    sp = FakeSpeaker()
+    seen: list[str] = []
+
+    def reply(text: str) -> str:
+        seen.append(text)
+        return f"ok: {text}"
+
+    out = audio_turn(tr, sp, audio_bytes, reply, "en", critical=critical)
+    return tr, sp, seen, out
+
+
+def test_turn_accept_one_transcribe_one_speak() -> None:
+    tr, sp, seen, out = _turn(b"a", 0.99, critical=False)
+    assert (tr.calls, sp.calls) == (1, 1)
+    assert seen == ["two cheeses"] and out.kind == "reply" and out.reply_text == "ok: two cheeses"
+    assert out.audio.startswith(b"FAKE-AUDIO:")
+
+
+def test_turn_read_back_skips_reply_fn() -> None:
+    tr, sp, seen, out = _turn(b"b", 0.99, critical=True)
+    assert (tr.calls, sp.calls) == (1, 1) and seen == [] and out.kind == "read_back"
+    assert "two cheeses" in out.text
+
+
+def test_turn_abstain_never_calls_reply_fn() -> None:
+    tr, sp, seen, out = _turn(b"c", 0.1, critical=True)
+    assert (tr.calls, sp.calls) == (1, 1) and seen == [] and out.kind == "abstain"
+    assert out.text == audio.REFUSAL_LINE
+
+
+def test_turn_transcriber_refusal_speaks_nothing() -> None:
+    sp = FakeSpeaker()
+    with pytest.raises(UnknownAudio):
+        audio_turn(FakeTranscriber({}), sp, b"zzz", lambda t: t, "en")
+    assert sp.calls == 0

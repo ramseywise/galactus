@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from ml.stats_testing.ab_test import (
     bootstrap_cliffs_delta,
@@ -56,3 +57,12 @@ def test_bootstrap_cliffs_delta_ci_brackets_point_estimate():
     result = bootstrap_cliffs_delta(group_a, group_b, n_resamples=500, seed=3)
     assert result.ci_low <= result.delta <= result.ci_high
     assert len(result.deltas) == 500
+
+
+def test_nan_inputs_raise_instead_of_reporting_a_null_result():
+    clean = np.arange(10.0)
+    dirty = np.array([1.0, np.nan, 3.0, 4.0])
+    with pytest.raises(ValueError, match="NaN"):
+        mann_whitney_test(clean, dirty)
+    with pytest.raises(ValueError, match="NaN"):
+        cliffs_delta(dirty, clean)

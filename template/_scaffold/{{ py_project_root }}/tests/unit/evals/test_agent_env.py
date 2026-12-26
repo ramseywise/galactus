@@ -147,7 +147,7 @@ def test_episode_records_every_step_in_order_and_final_state():
 
 def test_env_reward_scoring_import_only_stdlib():
     agent = Path(__file__).resolve().parents[3] / "evals" / "agent"
-    for name in ("env.py", "reward.py", "policy_scoring.py"):
+    for name in ("env.py", "reward.py", "policy_scoring.py", "redteam.py"):
         tree = ast.parse((agent / name).read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

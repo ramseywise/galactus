@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from ml.schemas import ColumnContract, DataContract
@@ -84,6 +85,15 @@ def _dtype_is_compatible(series: pd.Series, expected: str) -> bool:
         series.astype(expected)
     except (ValueError, TypeError):
         return False
+    non_null = series.dropna()
+    if expected.startswith(("int", "uint", "Int", "UInt")):
+        # astype truncates 2.7 to 2; only values with no fractional part are lossless.
+        numeric = pd.to_numeric(non_null, errors="coerce")
+        return bool(numeric.notna().all() and (numeric == numeric.round()).all())
+    if expected in ("bool", "boolean"):
+        # astype(bool) turns any non-empty string True ('false' included); accept
+        # only values that are already booleans or 0/1.
+        return bool(non_null.map(lambda v: isinstance(v, (bool, np.bool_)) or v in (0, 1)).all())
     return True
 
 

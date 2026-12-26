@@ -25,8 +25,9 @@ from evals.variants import (
 )
 
 PROMPT = (
-    "# Layout: x\n\n# Brief\n" + "A long brief about the launch of a new product. " * 4 +
-    "\n\n# Source facts\nintro\n\n<source_facts>\nfact one\nfact two\n</source_facts>\n\n# Rules\n- r"
+    "# Layout: x\n\n# Brief\n"
+    + "A long brief about the launch of a new product. " * 4
+    + "\n\n# Source facts\nintro\n\n<source_facts>\nfact one\nfact two\n</source_facts>\n\n# Rules\n- r"
 )
 
 
@@ -74,9 +75,9 @@ def test_dry_run_cannot_see_prompt_prose(dry) -> None:
     # Deviation from the plan: it expected grounding to drop under facts_stripped. It does
     # not: with no facts block the scripted model falls back to a LOREM list whose words
     # overlap the case facts, so grounding is equal here. The limit is wider than planned.
-    assert dry["facts_stripped"].metrics["grounding_rate"] <= dry["baseline"].metrics[
-        "grounding_rate"
-    ]
+    assert (
+        dry["facts_stripped"].metrics["grounding_rate"] <= dry["baseline"].metrics["grounding_rate"]
+    )
 
 
 def test_sign_test_hand_values() -> None:

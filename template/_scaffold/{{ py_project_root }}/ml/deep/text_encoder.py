@@ -261,7 +261,7 @@ class QuantizedEncoder:
             self.model_ = torch.ao.quantization.quantize_dynamic(
                 copied, {nn.Linear}, dtype=torch.qint8
             )
-        except Exception as exc:  # noqa: BLE001 - reported as an error row, never a number
+        except Exception as exc:  # noqa: BLE001 - encoder load failure is recorded as status=error, not raised
             self.status = "error"
             self.reason = f"{type(exc).__name__}: {exc}"
 

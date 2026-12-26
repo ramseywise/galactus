@@ -7,9 +7,9 @@ import sys
 
 import numpy as np
 import pytest
+from ml.selection.registry import _importable, _optional_import
 
 from credit_summary import MLP_NOTE, learning_from_folds
-from ml.selection.registry import _importable, _optional_import
 
 
 def _require_mlp():

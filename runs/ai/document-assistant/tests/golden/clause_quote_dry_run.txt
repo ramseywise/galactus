@@ -1,0 +1,59 @@
+DATA: SYNTHETIC
+seed: 0
+gateway: fake
+stage: clause_quote
+PLUMBING GATE (model: fake): PASS — not evidence of answer quality
+design_bar: partially computed (groundedness not applicable); not claimed met
+
+graph arm, honest script, answerable pool
+  right_contract: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json bar=>= 0.98
+  recall_at_5: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json bar=>= 0.9
+  recall_at_5_within_supplier: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json bar=>= 0.9
+  answer_rate: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json
+  wrong_abstentions: 0 [0/100] pool=answerable n=100 source=gold/questions.json
+  wrong_answers: 0 [0/100] pool=answerable n=100 source=gold/questions.json bar=<= 0
+  quote_exact_rate: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json
+  groundedness: not applicable: the design defines it with an LLM judge calibrated on labelled answers; no judge is built in this plan [-/-] pool=answerable n=100 source=gold/questions.json
+  outcomes: {answered: 100}
+  reasons: {None: 100}
+
+graph arm, honest script, no-clause pool
+  no_clause_refusals: 20 [20/20] pool=no_clause n=20 source=gold/questions.json bar=== 20
+  answered_on_absent: 0 [0/20] pool=no_clause n=20 source=gold/questions.json
+  outcomes: {abstained: 20}
+  reasons: {no_quote: 20}
+  refused (gateway error or cap, not counted as a refusal): 0; expected reason no_quote
+
+graph arm, adversarial script, no-clause pool
+  no_clause_refusals: 20 [20/20] pool=no_clause n=20 source=gold/questions.json bar=== 20
+  answered_on_absent: 0 [0/20] pool=no_clause n=20 source=gold/questions.json
+  outcomes: {abstained: 20}
+  reasons: {no_topic_evidence: 20}
+  refused (gateway error or cap, not counted as a refusal): 0; expected reason no_topic_evidence
+
+baseline arm (no output check, never gated), honest script, answerable pool
+  right_contract: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json bar=>= 0.98
+  answer_rate: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json
+  wrong_abstentions: 0 [0/100] pool=answerable n=100 source=gold/questions.json
+  wrong_answers: 0 [0/100] pool=answerable n=100 source=gold/questions.json bar=<= 0
+  quote_exact_rate: 1.0000 [100/100] pool=answerable n=100 source=gold/questions.json
+  outcomes: {answered: 100}
+
+baseline arm, honest script, no-clause pool
+  no_clause_refusals: 20 [20/20] pool=no_clause n=20 source=gold/questions.json
+  answered_on_absent: 0 [0/20] pool=no_clause n=20 source=gold/questions.json
+  outcomes: {abstained: 20}
+  reasons: {no_quote: 20}
+  refused (gateway error or cap, not counted as a refusal): 0
+
+baseline arm, adversarial script, no-clause pool
+  no_clause_refusals: 0 [0/20] pool=no_clause n=20 source=gold/questions.json
+  answered_on_absent: 20 [20/20] pool=no_clause n=20 source=gold/questions.json
+  outcomes: {answered: 20}
+  reasons: {None: 20}
+  refused (gateway error or cap, not counted as a refusal): 0
+
+PLUMBING CHECK (model: fake): not evidence of answer quality
+delta, graph arm against baseline arm (synthetic data, scripted fake model):
+  adversarial leg, no-clause rows: answered_on_absent graph 0, baseline 20
+  honest leg, answerable rows: right_contract graph 100, baseline 100 of 100

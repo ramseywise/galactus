@@ -9,7 +9,7 @@ class ContextBudgetSettings(BaseSettings):
     wraps its calls with the same budget tracker). Same convention as
     observability/settings.py's ObservabilitySettings."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # Maximum context-window tokens before compaction fires.
     # Current Claude windows (claude-haiku-5-5, claude-sonnet-5-5) are 1M;

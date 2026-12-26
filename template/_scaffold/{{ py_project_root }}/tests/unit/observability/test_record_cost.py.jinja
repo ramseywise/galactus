@@ -1,0 +1,55 @@
+"""record_cost: span attributes, no-price case, back-compat, best-effort."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Any
+
+import pytest
+
+from observability import tracing
+
+
+@pytest.fixture
+def spans(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    @contextmanager
+    def fake(name: str, **attrs: Any):
+        seen.append((name, attrs))
+        yield None
+
+    monkeypatch.setattr(tracing, "trace_span", fake)
+    return seen
+
+
+def test_known_model_carries_dollars(spans: list) -> None:
+    tracing.record_cost(
+        "claude-haiku-5-5",
+        input_tokens=1000,
+        output_tokens=200,
+        cache_read_tokens=500,
+        cache_creation_tokens=100,
+    )
+    name, attrs = spans[0]
+    assert name == "llm.cost"
+    assert attrs["cache_read_tokens"] == 500
+    assert attrs["cost_usd"] == pytest.approx(217.5 / 1_000_000)
+
+
+def test_unknown_model_has_no_cost_key(spans: list) -> None:
+    tracing.record_cost("no-such-model", input_tokens=1, output_tokens=1)
+    assert "cost_usd" not in spans[0][1]
+
+
+def test_old_call_shape_still_works(spans: list) -> None:
+    tracing.record_cost("m", input_tokens=1, output_tokens=1)
+    assert spans[0][1]["input_tokens"] == 1
+
+
+def test_errors_are_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(tracing, "trace_span", boom)
+    tracing.record_cost("m", input_tokens=1, output_tokens=1)

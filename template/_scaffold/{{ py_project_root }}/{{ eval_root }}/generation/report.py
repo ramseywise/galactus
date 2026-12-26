@@ -45,7 +45,7 @@ def format_report(results: list[CaseResult], metrics: dict[str, Any]) -> str:
             "fallback": "yes" if r.used_fallback else "no",
             "grounded": "yes" if r.grounded else "no",
             "valid": "yes" if r.contract_valid else "NO",
-            "calls": r.llm_calls,
+            "calls": r.llm_calls if r.llm_calls is not None else "n/a",
         }
         for r in results
     ]
@@ -64,7 +64,10 @@ def format_report(results: list[CaseResult], metrics: dict[str, Any]) -> str:
         f"Grounding rate:       {metrics['grounding_rate']}%  (traceable to a source text)",
         "",
         f"Contract valid after repair+fallback: {metrics['contract_valid_rate']}%",
-        f"Total provider calls: {metrics['total_llm_calls']}",
+        (
+            "Total provider calls: "
+            f"{metrics['total_llm_calls'] if metrics['total_llm_calls'] is not None else 'n/a'}"
+        ),
     ]
 
     errored = [r for r in results if r.error]

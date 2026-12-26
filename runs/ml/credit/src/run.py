@@ -65,7 +65,9 @@ sys.path.insert(0, str(_TOOLKIT))
 # The sibling `credit_*` modules, appended so nothing here can shadow the root packages.
 sys.path.append(_HERE)
 
+from credit_learning import mlp_learning_check  # noqa: E402
 from ml.evaluation.splitting import RANDOM_STATE, make_splitter  # noqa: E402
+from ml.persistence import build_metadata, save_model  # noqa: E402
 from ml.workflows.base import DEFAULT_TIE_TOLERANCE  # noqa: E402
 from ml.workflows.classification import run_classification  # noqa: E402
 
@@ -82,7 +84,6 @@ from credit_frame import (  # noqa: E402
     provenance,
 )
 from credit_record import assemble_credit_record  # noqa: E402
-from credit_learning import mlp_learning_check  # noqa: E402
 from credit_summary import summarise  # noqa: E402
 from runs._shared.leakage import single_feature_auc_alarm  # noqa: E402
 from runs._shared.parity import persist, record_destination  # noqa: E402
@@ -91,6 +92,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)-8s %(message)s")
 logger = logging.getLogger("credit")
 
 SUMMARY_PATH = Path(__file__).resolve().parents[1] / "docs" / "summary.json"
+MODELS_ROOT = Path(__file__).resolve().parents[1] / "models"  # git-ignored
 
 MODELS = ["logistic", "random_forest", "catboost", "mlp"]
 DRY_RUN_MODELS = ["logistic"]
@@ -224,6 +226,22 @@ def main(argv: list[str] | None = None) -> Path | None:
     if args.dry_run:
         summary_path = Path(tempfile.mkdtemp(prefix="credit-dry-run-")) / "summary.json"
         frame_block = {"name": "synthetic"}
+    # The served model: the best pipeline, fitted on the full frame and NOT calibrated
+    # (calibration here only produces an out-of-fold assessment). The sidecar stores the
+    # training contract that the serving guard checks. After the standin return above,
+    # so a standin run never saves a model.
+    if result.best is not None:
+        model_dir = (
+            summary_path.parent / "model"
+            if args.dry_run
+            else MODELS_ROOT / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        )
+        model_file = save_model(
+            result.best.estimator,
+            model_dir / "model.joblib",
+            metadata=build_metadata(result, frame=df),
+        )
+        logger.info("model: %s", model_file)
     mlp_learning = None
     if any(m.name == "mlp" for m in result.models):
         mlp_learning = mlp_learning_check(

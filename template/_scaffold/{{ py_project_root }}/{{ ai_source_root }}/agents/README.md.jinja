@@ -37,18 +37,152 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
   different tools or trust levels; a single agent with verification is the baseline. `copier update` without
   `-d agent_topology=supervisor` renders `single` and removes `supervisor/` and its
   test; copier refuses a dirty project, so the removal appears as a git diff to
-  review.{% endif %}
+  review.{% endif %}{% if agent_surface == 'voice' %}
+  Surface is `voice` (`agent_surface=voice`): `voice/` is a **text-turn** surface. Typed
+  turns in, typed turns out; there is no audio in or out of the graph and no duplex session.
+  `voice/audio.py` holds speech-in and speech-out seams (Protocols, a pure
+  abstain / read-back / accept decision, a stub that refuses until configured; fakes live in
+  the tests, no provider ships and nothing here calls it). `voice/graph.py` runs one caller turn per invocation on an injected model
+  (none ships; tests script one). The model may say only four things (`say`, `tool_call`,
+  `confirm`, `end`), parsed strictly in `envelope.py`; a bad turn is a re-prompt, two in a
+  row abstain. `guard.py` checks every tool call (allow-list, forbidden keys at any depth,
+  argument validator, per-turn and session caps, repeat call) and returns refusals as values.
+  `confirm.py` writes only when the caller's yes names the version and hash last read back
+  and both still equal the draft; otherwise `stale`, no write. The read-back is rendered by
+  code and ends the invocation, so a yes can only confirm what an earlier turn read out. The
+  caller carries `guard`, `shown` and `draft` between invocations (no checkpointer); each is
+  validated on entry. The write is `noop_write`, inert: this confirm is the caller's own yes
+  and is not the approval gate, so an external or destructive write still needs a stored
+  approval the requester cannot grant. `spent_usd` defaults to 0.0 because nothing here
+  calls a paid model; wire a real meter before a live one (unknown spend refuses). Needs
+  `agent_topology=single` and no approval gate. `copier update` without
+  `-d agent_surface=voice` renders `chat` and removes `voice/` and its test.{% endif %}{% if include_approval_gate %}
+  The send step is behind an approval gate: a paused run waits for `POST /chat/resume`
+  from an approver who is on the `APPROVER_IDS` allow-list (comma-separated session ids;
+  empty refuses every decision) and is not the requester. The approver reads the stored
+  args with `GET /chat/approvals/{id}?thread_id=...` first. A draft is graded before
+  approval is requested by a code-side check (`DraftGrader`: non-empty, at most 2000
+  characters; it does not judge accuracy). A draft that fails, or that cannot be graded,
+  ends as `draft_rejected` with no approval row. Both the paused run and the approval record live in SQLite. The first decision is final. Approvals expire after
+  `approval_ttl_seconds` (900) with no cleanup job. With `AUTH_DISABLED` there is no
+  approver, so every approval is refused. A crash between consuming an approval and
+  sending reports `approval_denied`; it never sends twice. The gated action is a
+  stand-in that writes one keyed row; swap in a real client and keep the key. A failed
+  send is not retried: the row's `send_status` reads `failed`. `/chat/resume` has no rate
+  limiter; add one before exposing it.{% endif %}{% if include_long_term_memory %}
+  Long-term memory keeps a few stated facts per verified user in a LangGraph store
+  (`memory.py`, `nodes/memory.py`) and recalls them into the prompt. The default store is
+  in-memory: lost on restart and per worker process (with the approval gate on it is still
+  in-memory, so approvals survive a restart and memory does not). There is no memory under
+  `AUTH_DISABLED` or without a verified user id. One extra model call runs per qualifying
+  turn; it is skipped on short or non-first-person messages, a retry, a blocked turn,
+  `MEMORY_EXTRACT_ENABLED=false`, or past the per-user daily cap (an unreadable cap means no
+  call), with an 8 s timeout. The first-person check is an English-only heuristic. Topics
+  are a closed list and a fact must be grounded in the user's own words. Recalled text is
+  untrusted and filtered; it is not a state slice, but an answer that restates a recalled
+  fact is checkpointed like any answer, and `forget()` does not purge thread history. The
+  extractor runs inline, before any approval interrupt, adding up to about 14 s in the worst
+  case (three store timeouts plus the extractor). `language` and `interests` append up to
+  3 values; other topics overwrite only when the new fact passes a topic check and keep one
+  `previous` value. Each user holds at most 10 items. `forget()` exists; there is no route
+  for it yet. TTL works only with Postgres (the in-memory store disables memory when a TTL
+  is set). Degraded states (cap, timeouts, unreadable store) show as WARNING logs, not in
+  the response. The seq guard, locks and daily counter are per process. For Postgres,
+  `setup()` creates store tables in your database and removing the flag does not drop them;
+  the table names and a rollback were not read here, so check the installed
+  `PostgresStore` before relying on one.{% endif %}
+  **Tool boundary** (`model/tool_boundary.py`, every render; MCP tools only, nothing
+  else the agent calls). `get_mcp_tools()` returns only tools rebuilt behind it. This is an
+  in-process boundary, not an OS sandbox: no process, memory or network isolation. Settings
+  (env `TOOL_*`; each takes a comma-separated list or a JSON list):
+  - `TOOL_ALLOWLIST`: tool names offered to the model. Empty by default, so no MCP tool is
+    offered until you set it. Matching is exact and case-sensitive.
+  - `TOOL_READ_ALLOWLIST`: `name=<hash>` entries that attest a tool as read-only. Run
+    `python -m agents.{{ lg_agent_dir }}.model.mcp`, read each definition it prints, then paste the
+    hash. The hash covers name, description and input schema only, so a changed
+    description or schema goes stale and the tool reads as a write again (logged, with the
+    new definition). Server hints (`readOnlyHint`) can only demote a tool, never promote it.
+  - `TOOL_WRITE_ALLOWLIST`: which write tools may be proposed. Writes need
+    `include_approval_gate`; with it off every write tool is dropped and logged.
+  - `TOOL_TENANT_ARGS`: `tool=argname` or `tool=none` for every kept tool. A declared arg is
+    set from the session's `tenant_id` and a different model value is refused; a kept tool
+    with no entry fails the build of the tool list (nothing is offered). `/chat` passes no
+    `tenant_id` in its config, so the scope falls back to `requester_id` (the session user
+    id); check that this is the tenant you mean before relying on it.
+  - `TOOL_PATH_ARGS` and `TOOL_ROOT`: the path jail covers only the argument names you list
+    (any depth), resolves them against the root, refuses anything outside it and passes the
+    resolved absolute path on. A path under an unlisted name is not jailed.
+  - `TOOL_PAGINATION_ARGS`: `tool=token` lets one read tool take a pagination `token`.
+  - `TOOL_TIMEOUT_SECONDS`: per call, finite and above zero.
+
+  Credential and tenant-style argument names (`api_key`, `tenant_id`, `user_id` and similar,
+  in any spelling, at any depth) are refused from the model on every tool. A refused call
+  comes back to the model as a refusal and is recorded in `tool_refusals`.
+  {% if include_approval_gate %}A write tool is never run in the model's loop: the call is stored as a pending approval
+  and the turn pauses at `tool_approval`; an approver who is not the requester decides, and
+  the write runs once with a key derived from the stored row (a timeout reads as outcome
+  unknown and is not retried; a tool that errors reads "attempted, tool reported failure").
+  One write approval per turn; a second is refused. The write tool's schema must declare
+  `idempotency_key`, and the server has to honour it for the key to mean anything.{% else %}Writes are unavailable in this render
+  (`include_approval_gate` is off).{% endif %}
+  Limits: only fake tools have run; no live MCP server was tested.
+{% endif -%}
+{% if primary_chat_agent in ["lg_agent", "both"] -%}
+  **Token streaming (additive).** `POST /chat/stream` takes the same body as `POST /chat`
+  and answers with one SSE response (same session auth, no lookup id). Events (closed set,
+  `agents/streaming.py`): `token`, `retract{reason}`, `response` (the `/chat` body), `error{code}`,
+  `done`. **A client must honour `retract`:** label or discard the partial text; `response` is
+  authoritative. Reasons: `verifier` (a grader rejected the draft), `cascade` (the strong model
+  replaced it), `guard`, `stall`, `replace` (tool-turn narration), `error`. Replacement text is
+  only ever in `response`. Every token passes the output scrubber first; `retract` never
+  un-sends a leaked secret, so it is not the leak control. Exceptions reach the client as
+  `error{internal}` only, preceded by `retract{error}` if text was already sent.
+  Exhausted verifier retries now return a stated refusal on both `/chat` and the stream
+  (a `/chat` behaviour change); with the approval gate on, the draft streams before the grader
+  runs and is retracted on reject. The gate-off render passes no grader, so the verifier retract
+  is unreachable there until a caller supplies one. If the guard cannot be imported the stream
+  returns 503 `stream_guard_unavailable` before any model call.
 {% endif -%}
 {% if primary_chat_agent in ["adk_agent", "both"] -%}
 - `{{ adk_agent_dir }}/` — {% if primary_chat_agent == "both" %}the same assistant role built on Google ADK (comparison implementation){% else %}the user-facing chat agent (Google ADK){% endif %}:
   router + sub-agents (`direct_agent`, `rag_agent`), prompt files under
   `prompts/`, FastAPI HTTP edge under `api/`.
-{% endif -%}
+
+  **Token streaming (breaking change from the earlier `/chat`).** `POST /chat` now takes
+  `{session_id, message}` only and returns `{"status": "accepted", "request_id": ...}`; the
+  server mints `request_id`. Read the reply from `GET /chat/stream?session_id=&request_id=`
+  (SSE, one consumer per turn; unknown, foreign, claimed and malformed ids all return the same
+  404). `user_id` is no longer a client field: the principal comes from
+  {% if frontend_backend_topology == "split_service" %}`middleware.auth.get_current_user_id` (a bearer token; any other auth failure is 503 `stream_auth_unavailable`){% else %}the gateway key (`gateway:<hash>`), or `dev:local` when `AUTH_DISABLED` is set and no key is configured{% endif %}.
+  Events (closed set, defined in `agents/streaming.py`): `token`, `retract{reason}`, `response`,
+  `error{code}`, `done`. **A client must honour `retract`:** it means discard the tokens shown
+  for this turn; the `response` event (or an `error`) is authoritative. Error events carry a
+  code, never exception text.
+{% if include_security_guards %}  Streamed tokens are scrubbed incrementally with a holdback, and the final `message` and
+  `suggestions` pass the output guard. If the guard cannot be imported, `/chat` and
+  `/chat/stream` return 503 `stream_guard_unavailable` rather than stream unscrubbed text.
+{% else %}  **Caveat:** this render has no output guard (`include_security_guards` is off), so streamed
+  tokens are not scrubbed, exactly like the reply they replace. Turn the guards on before
+  exposing this to untrusted users.
+{% endif %}{% if frontend_backend_topology != "split_service" %}  **Caveat:** `AUTH_DISABLED` with no gateway key makes every caller the same principal
+  (`dev:local`); use it for local development only.
+{% endif %}{% endif -%}
 {% if include_rag_agent -%}
 - `rag_agent/` — the retrieval backend (LangGraph + embedding vector store).
   Serves `POST /api/v1/retrieval` — the contract the MCP `search_articles`
   tool calls via `RAG_AGENT_URL`. `make rag-up` / `make rag-chat`;
   `make rag-corpus-ingest` builds its vector store.
+{% endif -%}
+{% if include_deep_research -%}
+- `deep_research/` — a research loop over a search port: `plan -> search -> read -> (search again | cite) -> cite -> verify`.
+  Code runs the loop and the budget (`core/research/`); the model only writes claims, each with
+  a source id and an exact quote. A claim is kept only when its quote is found in the text shown
+  to the model. That proves the quote is present, not that the source is true and not that the
+  claim follows from it. Kept claims are shown as "Quoted from these sources" with source id,
+  quote and offset; nothing is called verified. The text filter is best-effort: a paraphrased
+  instruction passes it. Search is an offline corpus by default. Live search is an operator
+  opt-in (`RESEARCH_LIVE_SEARCH=true` plus a key, a search host and a per-call price above zero)
+  and is off in this render; it returns snippets and fetches no URL. No live call has been run.
 {% endif -%}
 {% if primary_chat_agent == "none" and not include_rag_agent -%}
 (No prebuilt agents were scaffolded — add your own subpackage here following

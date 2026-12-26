@@ -30,7 +30,7 @@ import pandas as pd
 
 from .bootstrap import interval_with_failures, user_counts
 from .propensity import PropensityTable
-from .support import ABSTAIN, MIN_COUNT, W_MAX, PropensitySource, check_support
+from .support import ABSTAIN, MIN_COUNT, W_MAX, PropensitySource, assert_fit_disjoint, check_support
 
 MAX_CLIP_SHARE: float = 0.01
 ESS_FLOOR_ABS: int = 100
@@ -124,8 +124,13 @@ def estimate_value(
     min_prop: float | None = None,
     context_cols: Sequence[str] = (),
     max_seconds: float = 600.0,
+    fit_frame: pd.DataFrame | None = None,
 ) -> ValueResult | NotApplicable:
     """Off-policy value of `policy_actions` over `frame`, or `NotApplicable(reason)`.
+
+    Disjointness of the rows that fit the propensity table from `frame` is the caller's
+    to guarantee. Pass the fitting rows as `fit_frame` to have it checked here (by index
+    label; `PropensityLeakError` on any shared row). Without it nothing is checked.
 
     With `train` (and a `PropensityTable`), every bootstrap replicate resamples users in
     `train` and `frame` together and refits the table, so the interval carries propensity-
@@ -137,6 +142,8 @@ def estimate_value(
         raise ValueError("method 'dr' needs a outcome_model")
     if train is not None and not isinstance(propensity, PropensityTable):
         raise ValueError("refitting per replicate (train=...) needs a PropensityTable")
+    if fit_frame is not None:
+        assert_fit_disjoint(fit_frame.index, frame.index)
     explicit_min_prop = min_prop is not None
     mp = 1.0 / w_max if min_prop is None else float(min_prop)
 

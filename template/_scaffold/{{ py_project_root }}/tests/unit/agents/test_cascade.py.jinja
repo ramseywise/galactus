@@ -1,0 +1,253 @@
+"""The model cascade seam: off by default, escalates the final answer once on a
+code-computed failed check, and never returns "" because escalation failed."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from agents.{{ lg_agent_dir }}.model.cascade import escalation_reason
+from agents.{{ lg_agent_dir }}.nodes import generate as generate_module
+from agents.{{ lg_agent_dir }}.nodes.generate import generate_node
+from agents.{{ lg_agent_dir }}.settings import settings
+from agents.{{ lg_agent_dir }}.stall_detector import StallDetectedError
+from guardrails.guards import GuardResult
+
+_STATE = {"message": "hi", "blocked": False, "context_snippets": []}
+
+
+def _response(text: str, stop_reason: str = "end_turn") -> SimpleNamespace:
+    content = [SimpleNamespace(type="text", text=text)] if text else []
+    return SimpleNamespace(
+        stop_reason=stop_reason,
+        usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+        content=content,
+    )
+
+
+def _tool_response() -> SimpleNamespace:
+    return SimpleNamespace(
+        stop_reason="tool_use",
+        usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+        content=[SimpleNamespace(type="tool_use", name="lookup", input={}, id="t1")],
+    )
+
+
+class _Script:
+    """A fake agenerate: returns scripted responses in order, records every call."""
+
+    def __init__(self, *steps: object) -> None:
+        self._steps = list(steps)
+        self.calls: list[dict] = []
+
+    async def __call__(self, system_prompt, messages, tools=None, model=None):
+        self.calls.append({"model": model})
+        step = self._steps.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+@pytest.fixture
+def wired(monkeypatch: pytest.MonkeyPatch):
+    async def _no_tools():
+        return []
+
+    monkeypatch.setattr(generate_module, "get_mcp_tools", _no_tools)
+
+    def install(script: _Script, *, strong: str = "", flagged: tuple[str, ...] = ()) -> None:
+        monkeypatch.setattr(settings, "lg_strong_model", strong)
+        monkeypatch.setattr(generate_module, "agenerate", script)
+
+        def _check(text: str) -> GuardResult:
+            if text in flagged:
+                return GuardResult(text="[blocked]", blocked=True, reasons=("output.flagged",))
+            return GuardResult(text=text)
+
+        monkeypatch.setattr(generate_module, "check_output", _check)
+
+    return install
+
+
+def test_escalation_reason_table() -> None:
+    ok = {"text": "fine", "stop_reason": "end_turn", "guard_clean": True}
+    assert escalation_reason(**ok) is None
+    assert escalation_reason(**{**ok, "guard_clean": False}) == "output_check"
+    assert escalation_reason(**{**ok, "text": "  "}) == "empty_text"
+    assert escalation_reason(**{**ok, "stop_reason": "max_tokens"}) == "max_tokens"
+    assert escalation_reason(**ok, stalled=True) == "stall"
+
+
+@pytest.mark.asyncio
+async def test_cascade_off_by_default_never_escalates(wired, caplog) -> None:
+    script = _Script(_response("bad"))
+    wired(script, strong="", flagged=("bad",))
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert len(script.calls) == 1
+    assert result == {"answer": "[blocked]"}
+    assert "cascade.escalated" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_whitespace_strong_model_means_off(wired) -> None:
+    script = _Script(_response("bad"))
+    wired(script, strong="   ", flagged=("bad",))
+
+    await generate_node(dict(_STATE))
+
+    assert len(script.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_flagged_answer_escalates_to_the_strong_model(wired, caplog) -> None:
+    script = _Script(_response("bad"), _response("good"))
+    wired(script, strong="strong-x", flagged=("bad",))
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "good"}
+    assert [c["model"] for c in script.calls] == [None, "strong-x"]
+    record = next(r for r in caplog.records if r.getMessage() == "cascade.escalated")
+    assert record.reason == "output_check"
+    assert record.to_model == "strong-x"
+    assert record.guard_reasons == ["output.flagged"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "reason"),
+    [(_response(""), "empty_text"), (_response("cut off", "max_tokens"), "max_tokens")],
+)
+async def test_empty_text_and_max_tokens_escalate(wired, caplog, first, reason) -> None:
+    script = _Script(first, _response("good"))
+    wired(script, strong="strong-x")
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "good"}
+    record = next(r for r in caplog.records if r.getMessage() == "cascade.escalated")
+    assert record.reason == reason
+
+
+@pytest.mark.asyncio
+async def test_clean_answer_with_strong_set_does_not_escalate(wired) -> None:
+    script = _Script(_response("fine"))
+    wired(script, strong="strong-x")
+
+    result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "fine"}
+    assert len(script.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_second_failure_does_not_loop(wired) -> None:
+    script = _Script(_response("bad"), _response("also bad"))
+    wired(script, strong="strong-x", flagged=("bad", "also bad"))
+
+    result = await generate_node(dict(_STATE))
+
+    assert len(script.calls) == 2, "escalation must happen at most once"
+    assert result == {"answer": "[blocked]"}
+
+
+@pytest.mark.asyncio
+async def test_cascade_strong_tool_use_falls_back(wired, caplog) -> None:
+    script = _Script(_response("bad"), _tool_response())
+    wired(script, strong="strong-x", flagged=("bad",))
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "[blocked]"}
+    assert (
+        next(r for r in caplog.records if r.getMessage() == "cascade.failed").reason == "tool_use"
+    )
+
+
+@pytest.mark.asyncio
+async def test_cascade_strong_raises_falls_back(wired, caplog) -> None:
+    script = _Script(_response("cheap but empty-ish"), RuntimeError("down"))
+    # The cheap answer is flagged so escalation is attempted, and the strong call raises.
+    wired(script, strong="strong-x", flagged=("cheap but empty-ish",))
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result["answer"] != ""
+    assert result == {"answer": "[blocked]"}
+    assert next(r for r in caplog.records if r.getMessage() == "cascade.failed").reason == "raised"
+
+
+@pytest.mark.asyncio
+async def test_cascade_strong_empty_falls_back_to_the_cheap_text(wired, caplog) -> None:
+    script = _Script(_response("cut off", "max_tokens"), _response(""))
+    wired(script, strong="strong-x")
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "cut off"}
+    assert next(r for r in caplog.records if r.getMessage() == "cascade.failed").reason == "empty"
+
+
+@pytest.mark.asyncio
+async def test_cascade_scrub_does_not_escalate(wired, monkeypatch, caplog) -> None:
+    """A scrub (reasons without blocked) delivers the scrubbed text; it is not a failure."""
+    script = _Script(_response("secret sk-123"))
+    wired(script, strong="strong-x")
+    monkeypatch.setattr(
+        generate_module,
+        "check_output",
+        lambda text: GuardResult(text="secret [redacted]", blocked=False, reasons=("output.cred",)),
+    )
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "secret [redacted]"}
+    assert len(script.calls) == 1
+    assert "cascade.escalated" not in caplog.text
+
+
+class _AlwaysStalls:
+    def record_output(self, _text: str) -> None:
+        raise StallDetectedError("output", "k", 3)
+
+    def record_tool_call(self, *_args: object) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_cascade_tool_turn_stall_not_escalated(wired, monkeypatch) -> None:
+    """A stall on a tool_use turn keeps today's handling: no strong-model call."""
+    script = _Script(_tool_response())
+    wired(script, strong="strong-x")
+    monkeypatch.setattr(generate_module, "StallDetector", _AlwaysStalls)
+
+    result = await generate_node(dict(_STATE))
+
+    assert result["answer"].startswith("Stall detected in LLM output")
+    assert len(script.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_cascade_final_turn_stall_escalates(wired, monkeypatch, caplog) -> None:
+    script = _Script(_response("same again"), _response("fresh"))
+    wired(script, strong="strong-x")
+    monkeypatch.setattr(generate_module, "StallDetector", _AlwaysStalls)
+
+    with caplog.at_level(logging.INFO):
+        result = await generate_node(dict(_STATE))
+
+    assert result == {"answer": "fresh"}
+    assert (
+        next(r for r in caplog.records if r.getMessage() == "cascade.escalated").reason == "stall"
+    )

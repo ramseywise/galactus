@@ -113,6 +113,12 @@ Refuse to file if any of these hold — say which, and stop:
 | A task has no deliverable, only "implement X" | Not a task, a wish                                                             |
 | The backlog was never reviewed with the user  | Filing unagreed scope is the failure this skill exists to prevent              |
 | The PRD's Q0-Q5 ladder has a level marked Required with no owner | File the owner-assignment issue first (see Step 4) — an unowned gate never runs |
+| A task carries more than one acceptance boundary | Split it (`.claude/specs/issue-shape.md` §2): edits needing different evidence, or a wrong example among prose edits, are separate issues |
+| A task claims a defect with no evidence state | Say `reproduced`, `read` or `inferred` (`issue-shape.md` §1); a `read` claim is filed as `needs-repro`, never as a confirmed bug |
+| A guard or gate task whose acceptance cannot fail | Its acceptance names the test that goes red when the guard is removed; a gate with no active check must fail, not pass |
+
+The issue's shape (evidence, dependencies, maturity labels, shared policies, template
+capability fields) is defined once in `.claude/specs/issue-shape.md`. Read it before Step 5.
 
 ## Step 2 — Reconcile against what already exists
 
@@ -216,6 +222,18 @@ gh issue create -R <owner>/<repo> \
 ## Key work
 - <bullet>
 
+## Evidence
+<reproduced | read | inferred>: <command + output, path:line + quoted span, or source + reasoning; "none — new capability" for plain feature work>
+
+## Depends on
+<#N with what it provides, or "none">
+
+## Shared policy
+<the reliability-contract section this follows (errors, deadlines, tool errors, spend, cancellation, eval failures, approval), or "none">
+
+## Template capability
+<copier flag (include_<x> / agent_topology / ...), default-on or opt-in, and the "not verified" note from add-capability/references/capabilities-catalog.md it inherits; or "none">
+
 ## Traces to
 Failure mode #<n>: <root cause → symptom>
 Delta row: <delta-ID from the design record, if one exists>
@@ -227,13 +245,33 @@ and who owns that check. "Q0 — Engineer" for most; name the owner explicitly f
 ## Risks / open questions
 - <bullet, or "None">
 
+## Not verified
+- <what this issue claims but nobody has checked, or "nothing">
+
 Size: <S|M|L|XL>
 EOF
 )"
 ```
 
-Label with `backlog` only. `ready` is the triage skill's to grant after the DoR gate —
-this skill never pre-grants it, or the DoR check becomes ceremonial.
+Label with `backlog`, plus every maturity label that applies (`issue-shape.md` §3):
+`needs-repro` for a `read` or `inferred` defect, `needs-decision` for an undecided choice
+(including turning a capability on by default), `needs-measurement` for a threshold or
+quality claim nobody has measured. Add them with `--label` beside `backlog`. `ready` is the
+triage skill's to grant after the DoR gate. This skill never pre-grants it, or the DoR check
+becomes ceremonial.
+
+**A capability's unverified limits become issues.** For each capability this project turned
+on, the catalog entry records what was never run live: the job queue was tested only with a
+stub SQS client, and the supervisor router's parse rate has never been measured on a live
+model. File each such limit the milestone relies on as a `needs-measurement` issue. A live run
+that costs money is a separate `needs-decision` issue carrying a cost ceiling for the owner to
+approve. A flag with `when: false` (e.g. `agent_topology`) is not saved in
+`.copier-answers.yml`; any issue that depends on it says so, because `copier update` without
+the flag removes its files.
+
+**Umbrella issues link, they don't duplicate.** When a milestone's tracking issue has a
+checklist, each box links the issue that does the work. A box is ticked only when that issue
+closes.
 
 ### The quality ladder is filed, not assumed
 

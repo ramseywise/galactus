@@ -48,10 +48,13 @@ runs/ml/*
 !runs/ai/marketing-comms/
 !runs/ai/knowledge-graph/
 !runs/ai/document-assistant/
+!runs/ai/deep-research/
 !runs/ml/credit/
 !runs/ml/fraud/
 !runs/ml/lending/
 !runs/ml/text-encoder/
+!runs/ml/experiment-readout/
+!runs/ml/columnar-transforms/
 # `runs/ml/customer segmentation/` has tracked files from before this list and is not on
 # it: new files there stay local until the history rewrite below is decided.
 # The fraud report embeds distributional detail from real records. It was covered by the
@@ -97,3 +100,6 @@ infra/.terraform/
 
 # Template render baseline (make render-baseline): machine-local, regenerated
 .render-baseline/
+
+# agent worktrees (isolation: worktree); copier renders from a copy without .git/info/exclude
+.claude/worktrees/

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import itertools
 import time
 
 import numpy as np
 import pytest
+
 from ml.evaluation.band import choose_band
 from ml.evaluation.threshold import choose_threshold
 
@@ -44,13 +46,13 @@ def test_band_moves_with_review_cost_and_closes_above_the_error_cost():
         dear.automate_threshold,
         dear.reject_threshold,
     )
-    cheap_share = [b for b in cheap.bands if b.name == "review"][0].share
-    dear_share = [b for b in dear.bands if b.name == "review"][0].share
+    cheap_share = next(b for b in cheap.bands if b.name == "review").share
+    dear_share = next(b for b in dear.bands if b.name == "review").share
     assert cheap_share > dear_share
     closed = choose_band(y, p, _folds(len(y)), cost_fp=1.0, cost_fn=4.0, review_cost=2.0)
     assert closed.automate_threshold == closed.reject_threshold
     assert closed.empty_by_cost
-    assert [b for b in closed.bands if b.name == "review"][0].n == 0
+    assert next(b for b in closed.bands if b.name == "review").n == 0
 
 
 def test_free_review_has_the_largest_review_share_and_no_higher_cost():
@@ -97,25 +99,28 @@ def test_bad_inputs_raise():
         choose_band(y, p, folds[:1], cost_fp=1.0, cost_fn=4.0, review_cost=0.5)
     idx = np.arange(len(y))
     with pytest.raises(ValueError):
-        choose_band(y, p, [(idx, idx[:600]), (idx, idx[400:])], cost_fp=1.0, cost_fn=4.0,
-                    review_cost=0.5)
+        choose_band(
+            y, p, [(idx, idx[:600]), (idx, idx[400:])], cost_fp=1.0, cost_fn=4.0, review_cost=0.5
+        )
 
 
 def test_sweep_has_a_point_per_cost_and_selection_cost_never_falls_with_review_cost():
     y, p = _calibrated(3000, 6)
     costs = (0.0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5)
-    band = choose_band(y, p, _folds(len(y)), cost_fp=1.0, cost_fn=4.0, review_cost=0.5,
-                       sweep_costs=costs)
+    band = choose_band(
+        y, p, _folds(len(y)), cost_fp=1.0, cost_fn=4.0, review_cost=0.5, sweep_costs=costs
+    )
     assert tuple(pt.review_cost for pt in band.sweep) == costs
     sel = [pt.selection_cost for pt in band.sweep]
-    assert all(b >= a - 1e-9 for a, b in zip(sel, sel[1:], strict=False))
+    assert all(b >= a - 1e-9 for a, b in itertools.pairwise(sel))
 
 
 def test_caveat_follows_the_cost_basis():
     y, p = _calibrated(2000, 7)
     stip = choose_band(y, p, _folds(len(y)), cost_fp=1.0, cost_fn=4.0, review_cost=0.5)
-    meas = choose_band(y, p, _folds(len(y)), cost_fp=1.0, cost_fn=4.0, review_cost=0.5,
-                       cost_basis="measured")
+    meas = choose_band(
+        y, p, _folds(len(y)), cost_fp=1.0, cost_fn=4.0, review_cost=0.5, cost_basis="measured"
+    )
     assert "tipulated" in stip.caveat and stip.reviewer_assumption in stip.caveat
     assert meas.caveat is None
     assert (stip.pair_selected_on, stip.costs_measured_on) == ("all rows", "held-out folds")
@@ -141,8 +146,9 @@ def test_band_never_worse_than_single_on_selection_rows():
 
 def test_constant_scores_report_ties():
     y = np.array([0, 1] * 500)
-    band = choose_band(y, np.full(1000, 0.3), _folds(1000), cost_fp=1.0, cost_fn=4.0,
-                       review_cost=0.5)
+    band = choose_band(
+        y, np.full(1000, 0.3), _folds(1000), cost_fp=1.0, cost_fn=4.0, review_cost=0.5
+    )
     assert band.n_candidates == 1
     assert sum(b.n for b in band.bands) == 1000
 

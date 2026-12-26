@@ -36,15 +36,19 @@ FIXTURES = Path(__file__).parent / "fixtures"
 UNREADABLE = reasons.RUN_OUTPUT_UNREADABLE
 MTIME = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
 NINE_RUNS = {
+    "ai/deep-research",
     "ai/document-assistant",
     "ai/knowledge-graph",
     "ai/marketing-comms",
     "ai/order-voice",
     "ml/best-time-to-call-challenge",
+    "ml/columnar-transforms",
     "ml/credit",
     "ml/customer segmentation",
+    "ml/experiment-readout",
     "ml/fraud",
     "ml/lending",
+    "ml/text-encoder",
 }
 MADE_UP = Wrapper(
     run="ai/made up",

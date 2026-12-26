@@ -16,6 +16,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
+import structlog
+
 __all__ = [
     "CONFIDENCE_BAR",
     "EXTRACTOR_VERSION",
@@ -29,6 +31,8 @@ CONFIDENCE_BAR: float = 0.9
 _OK = 0.99
 _BAD_FORMAT = 0.30
 _ABSENT = 0.0
+
+_log = structlog.get_logger(__name__)
 
 # field name -> the labels (EN, FR) that introduce it; duplicates are removed before counting.
 FIELD_LABELS: dict[str, tuple[str, ...]] = {
@@ -53,9 +57,11 @@ _FIELDS_BY_TYPE: dict[str, tuple[str, ...]] = {
     ),
     "receipt": ("merchant", "date", "currency", "paid_by", "total_minor", "line_items"),
 }
-_TOTAL_LINE = re.compile(r"^Total: (\d+)\.(\d{2}) EUR$")
-_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_PRICE = re.compile(r"^(\d+)\.(\d{2})$")
+# ASCII digits only: `\d` also matches other scripts' digits, and a date written in them would
+# be stored as good yet never compare inside an ASCII period (review CR-002).
+_TOTAL_LINE = re.compile(r"^Total: ([0-9]+)\.([0-9]{2}) EUR$")
+_ISO_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_PRICE = re.compile(r"^([0-9]+)\.([0-9]{2})$")
 _QUANTITY = re.compile(r"^[0-9]+$")
 
 
@@ -222,5 +228,8 @@ def extract_fields(doc_type: str, text: str) -> list[FieldValue]:
         if not isinstance(text, str):
             raise TypeError("text must be a str")
         return _extract(doc_type, text)
-    except Exception:  # noqa: BLE001 — a check that cannot run stores nothing
+    except Exception as exc:  # noqa: BLE001 — a check that cannot run stores nothing
+        # Logged by type only (never the text): an extractor fault must not look like a document
+        # with no labels (review SI-001).
+        _log.warning("ingest.extract.failed", doc_type=doc_type, error=type(exc).__name__)
         return [_low(name) for name in names]

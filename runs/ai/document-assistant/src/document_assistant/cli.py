@@ -22,7 +22,8 @@ from pydantic import ValidationError
 from document_assistant.config import load_config
 from document_assistant.gateway import FakeGateway, Gateway, RealGateway
 from document_assistant.query.graph import run_query
-from document_assistant.query.session import SessionRefused, open_scoped_stores
+from document_assistant.query.session import SessionRefused, open_scoped_stores, sheet_provider
+from document_assistant.query.state import QueryResult
 from document_assistant.records import CompanyScope, GatewayResponse
 
 __all__ = ["EXIT_ABSTAINED", "EXIT_ANSWERED", "EXIT_REFUSED", "EXIT_USAGE", "main"]
@@ -51,6 +52,22 @@ def _load_script(path: Path) -> FakeGateway:
 
 def _write(stream: object, text: str) -> None:
     stream.write(text + "\n")  # type: ignore[attr-defined]
+
+
+def _source_lines(result: QueryResult) -> list[str]:
+    """One `source:` line per source of the answer, whichever of the three shapes answered."""
+    lines = [
+        f"source: {s.clause_id} contract={s.contract_id} company={s.company}" for s in result.source
+    ]
+    lines += [
+        f"source: {s.doc_id} company={s.company} fields={','.join(s.field_names)}"
+        for s in result.fields_source
+    ]
+    lines += [
+        f"source: {s.doc_id} company={s.company} op={s.op} columns={','.join(s.columns)} rows={s.n}"
+        for s in result.computation_source
+    ]
+    return lines
 
 
 def main(
@@ -82,15 +99,15 @@ def main(
                 return EXIT_USAGE
         else:
             gateway = RealGateway(config)
-    result = run_query(args.question, config, gateway, stores, clock=clock)
+    # The workbooks open only if the question is a computation one (the provider is lazy).
+    sheets = sheet_provider(args.db, scope, stores)
+    result = run_query(args.question, config, gateway, stores, clock=clock, sheets=sheets)
     if result.outcome == "answered":
-        source = result.source[0]
         _write(sys.stdout, f"answer: {result.answer}")
-        _write(sys.stdout, f"quote: {result.quote}")
-        _write(
-            sys.stdout,
-            f"source: {source.clause_id} contract={source.contract_id} company={source.company}",
-        )
+        if result.quote is not None:
+            _write(sys.stdout, f"quote: {result.quote}")
+        for line in _source_lines(result):
+            _write(sys.stdout, line)
         return EXIT_ANSWERED
     if result.outcome == "abstained":
         _write(sys.stderr, f"abstained: {result.reason}")

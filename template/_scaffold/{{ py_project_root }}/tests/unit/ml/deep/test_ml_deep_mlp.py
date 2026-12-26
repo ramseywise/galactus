@@ -4,23 +4,22 @@ can have that a tree does not (early-stopping split, warm start, scaling outside
 from __future__ import annotations
 
 import inspect
+import types
 from typing import ClassVar
 
 import numpy as np
 import pandas as pd
 import pytest
+from ml.selection.registry import _optional_import
 from sklearn.base import clone
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
-
-from ml.selection.registry import _optional_import
 
 _reason = _optional_import("ml.deep.torch_mlp")
 if _reason is not None:
     pytest.skip(_reason, allow_module_level=True)
 
 import torch  # noqa: E402
-
 from ml.deep import torch_mlp  # noqa: E402
 from ml.deep.torch_mlp import TorchMLPClassifier, remove_checkpoints  # noqa: E402
 from ml.transform.columns import infer_column_types  # noqa: E402
@@ -50,6 +49,14 @@ def test_device_is_cpu_even_when_mps_and_cuda_report_available(data, monkeypatch
     x, y = data
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    # torch's own optimizer step then asks the (faked) accelerator for its current stream,
+    # which on a CUDA build with no GPU reaches for a real driver. Stub that one call so the
+    # test checks the estimator's device choice, not the host's hardware.
+    monkeypatch.setattr(
+        torch.accelerator,
+        "current_stream",
+        lambda *a, **k: types.SimpleNamespace(is_capturing=lambda: False),
+    )
     est = TorchMLPClassifier(**FAST).fit(x, y)
     assert {p.device.type for p in est.net_.parameters()} == {"cpu"}
 

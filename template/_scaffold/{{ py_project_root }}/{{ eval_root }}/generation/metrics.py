@@ -120,7 +120,13 @@ def compute_metrics(results: list[CaseResult]) -> dict[str, Any]:
         "grounding_rate": _rate(sum(r.grounded for r in results), total),
         "contract_valid_rate": _rate(sum(r.contract_valid for r in results), total),
         "errors": sum(1 for r in results if r.error),
-        "total_llm_calls": sum(r.llm_calls for r in results),
+        # None when any case is unattributed (a concurrent run): a partial sum would
+        # read as a real count, and 0 as "no calls were made".
+        "total_llm_calls": (
+            None
+            if any(r.llm_calls is None for r in results)
+            else sum(r.llm_calls for r in results if r.llm_calls is not None)
+        ),
     }
 
 

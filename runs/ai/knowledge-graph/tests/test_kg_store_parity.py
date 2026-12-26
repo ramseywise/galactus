@@ -11,8 +11,7 @@ import os
 from pathlib import Path
 
 import pytest
-from conftest import NEO4J_SKIP_REASON, TEST_BUILD_PREFIX
-from kg_store_helpers import promoted, put
+from kg_store_helpers import NEO4J_SKIP_REASON, TEST_BUILD_PREFIX, promoted, put
 
 from kg.models import ALL_TIERS
 from kg.store import SqliteStore

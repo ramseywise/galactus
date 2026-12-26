@@ -18,8 +18,12 @@ from observability.tracing import trace_span, record_cost
 
 with trace_span("agent.retrieve", node="retrieve"):
     docs = retriever.invoke(query)
-record_cost(settings.model, input_tokens=1_200, output_tokens=340)
+record_cost(settings.model, input_tokens=1_200, output_tokens=340, cache_read_tokens=800)
 ```
+
+`record_cost` adds `cost_usd` from the dated table in `pricing.py`; a model not in
+the table records no dollars ("no price"), never 0. The LangGraph gateway calls it
+once per response.
 
 **Layer 2 — OTel span instrumentation** (agent-observability.md, always-on for
 agent-shaped projects). Five typed span context managers covering the required

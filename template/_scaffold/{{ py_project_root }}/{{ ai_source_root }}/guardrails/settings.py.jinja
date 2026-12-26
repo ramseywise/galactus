@@ -8,7 +8,7 @@ class SecuritySettings(BaseSettings):
     class since the guards aren't agent-specific (every agent path runs the same
     three layers). Same convention as observability/settings.py.jinja."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # Master off-switch per layer. Guards fail OPEN when disabled and fail
     # CLOSED on internal error (see guards.py) -- the two are deliberately

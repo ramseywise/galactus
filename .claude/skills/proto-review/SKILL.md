@@ -468,8 +468,21 @@ When the review verdict is **approve**:
 
 After merge:
   gh issue close <N> --comment "Shipped via PR #<M>."
+  Umbrella: if an open issue's checklist links #<N>, tick that box (see below)
 ──────────────────────────────────────
 ```
+
+**Umbrella reconciliation** (`.claude/specs/issue-shape.md` §5). When the issue closes, find
+any open umbrella issue whose checklist links it:
+
+```bash
+gh issue list --state open --search "#<N> in:body" --json number,title
+```
+
+For each match, tick only the box that links `#<N>`, and keep the rest of the body unchanged:
+fetch the body, change that one line from `- [ ]` to `- [x]`, and write it back with
+`gh issue edit <U> --body-file`. Never tick a box whose linked issue is still open, and never
+close an umbrella that still has unticked boxes. Print each umbrella you changed.
 
 When the verdict is **request_changes**:
 

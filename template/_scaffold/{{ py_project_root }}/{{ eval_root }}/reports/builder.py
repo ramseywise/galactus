@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from evals.graders.metrics_registry import METRICS
-from evals.models import GraderResult, InteractionReport
+from evals.models import EvalInteraction, GraderResult, InteractionReport
+from evals.reports.usage import summarize_usage
 
 
 def load_graded(path: Path) -> list[dict[str, Any]]:
@@ -28,10 +29,16 @@ def build_report(
     results = [
         GraderResult.model_validate(grade) for row in rows for grade in row.get("grades", [])
     ]
+    interactions = [
+        EvalInteraction.model_validate(row["interaction"])
+        for row in rows
+        if isinstance(row.get("interaction"), dict)
+    ]
     return InteractionReport(
         generated_at=datetime.now(UTC).isoformat(),
         n_interactions=len(rows),
         judges_ran=judges_ran,
         redaction_applied=redaction_applied,
         summaries=[definition.summarize(results) for definition in METRICS.values()],
+        usage=summarize_usage(interactions),
     )
