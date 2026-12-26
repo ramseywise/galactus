@@ -61,6 +61,13 @@ def _state(run_dir):
         return checkpoint_state(saver, RUN_ID)
 
 
+def _pending_channels(run_dir):
+    """Channels with writes stored against the latest checkpoint and not yet folded into it."""
+    with open_checkpointer(run_dir) as saver:
+        tup = saver.get_tuple({"configurable": {"thread_id": RUN_ID}})
+        return {channel for _task, channel, _value in (tup.pending_writes or [])} if tup else set()
+
+
 def _cli(args, fake, capsys, script=None):
     """One in-process CLI call: (exit code, stdout JSON or None, stderr)."""
     capsys.readouterr()
@@ -661,10 +668,12 @@ def test_a_kill_inside_a_checkpoint_write_resumes_from_the_checkpoint_before_it(
     # The saver stores a node's writes and the checkpoint after it on separate threads, so
     # the kill lands either before the writes are stored (the node runs again) or after
     # (they are applied and it does not). Both are a whole recovery; a mix of them is not.
-    # Which one happened is visible here already: reading the state applies stored writes.
+    # Which one happened is visible here already, in the writes stored against the checkpoint
+    # before it (checkpoint_state reads the checkpoint alone and does not fold them in).
     # (This was asserted absent outright until 2026-12-24, which failed on CI whenever the
-    # kill landed after the writes.)
-    writes_stored = "requirements_path" in before
+    # kill landed after the writes; it then read `before`, which never holds them.)
+    assert "requirements_path" not in before  # the checkpoint after the node never committed
+    writes_stored = "requirements_path" in _pending_channels(run_dir)
 
     code, payload, err = _resume(run_dir, fake_copier, capsys)
     assert code == 10 and payload["gate"] == "requirements", err

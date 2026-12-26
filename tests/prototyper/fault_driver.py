@@ -85,9 +85,12 @@ def kill_in_checkpoint_after(node: str) -> dict:
 
     @contextmanager
     def dying_cursor(saver):
-        saver.setup()
-        yield saver.conn.cursor()  # the INSERT runs on this cursor
-        _die()  # and the commit never does
+        # Held as the real cursor holds it: without the lock, put_writes on the other thread
+        # can commit the shared connection between this INSERT and the kill.
+        with saver.lock:
+            saver.setup()
+            yield saver.conn.cursor()  # the INSERT runs on this cursor
+            _die()  # and the commit never does
 
     def put(self, config, checkpoint, *args, **kwargs):
         if key in checkpoint.get("channel_values", {}):
