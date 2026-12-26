@@ -1,0 +1,73 @@
+/**
+ * Every route createApp() serves is guarded, or listed in PUBLIC with a reason.
+ *
+ * Walks Express's router stack and fails on a bare route, on a model-calling route
+ * guarded as anything but "spend", and on a PUBLIC entry that names a route that no
+ * longer exists or is now guarded (app-boundaries.md sections 2.2-2.4).
+ *
+ * What this check cannot see: whether the auth is correct (routeGuard.test.ts tests
+ * that), middleware that answers requests itself, routers mounted with app.use(), and
+ * any second app or server this project adds — give it a line here.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { createApp } from "../app.js";
+import { specOf } from "../routeGuard.js";
+
+interface Layer {
+  route?: { path: string; methods: Record<string, boolean>; stack: { handle: unknown }[] };
+}
+
+const PUBLIC: Record<string, string> = {
+  "GET /health": "liveness probe: no model call, no stored data, no state change",
+};
+
+const SPEND = new Set<string>([
+{%- if ts_agent_framework == "vercel_ai_sdk" %}
+  "POST /agent/chat",
+{%- endif %}
+]);
+
+function routes(): Map<string, unknown[]> {
+  const app = createApp() as unknown as { _router: { stack: Layer[] } };
+  const found = new Map<string, unknown[]>();
+  for (const layer of app._router.stack) {
+    if (!layer.route) {
+      continue;
+    }
+    for (const method of Object.keys(layer.route.methods)) {
+      found.set(`${method.toUpperCase()} ${layer.route.path}`, layer.route.stack.map((s) => s.handle));
+    }
+  }
+  return found;
+}
+
+const guardOf = (handles: unknown[]) => handles.map(specOf).find((s) => s !== undefined);
+
+describe("route guards", () => {
+  it("no route is bare", () => {
+    const bare = [...routes()].filter(([key, h]) => !guardOf(h) && !(key in PUBLIC)).map(([key]) => key);
+    expect(bare, "wrap the handler in guarded() (api/routeGuard.ts) or list it in PUBLIC").toEqual([]);
+  });
+
+  it("no guarded route goes without sign-in", () => {
+    const open = [...routes()].filter(([, h]) => guardOf(h)?.auth === "none").map(([key]) => key);
+    expect(open).toEqual([]);
+  });
+
+  it("routes that call a model fail closed", () => {
+    const found = routes();
+    for (const key of SPEND) {
+      expect(guardOf(found.get(key) ?? [])?.kind, key).toBe("spend");
+    }
+  });
+
+  it("PUBLIC has no stale or redundant entries", () => {
+    const found = routes();
+    for (const key of Object.keys(PUBLIC)) {
+      expect(found.has(key), `${key} no longer exists`).toBe(true);
+      expect(guardOf(found.get(key) ?? []), `${key} is guarded now`).toBeUndefined();
+    }
+  });
+});

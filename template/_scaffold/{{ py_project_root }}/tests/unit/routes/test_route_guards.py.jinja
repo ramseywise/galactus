@@ -1,0 +1,182 @@
+"""Every route an app serves is guarded, or listed here as public with a reason.
+
+Walks ``app.routes`` on each app this project ships and fails when:
+
+- a route carries no ``route_guard(...)`` and is not in ``UNGUARDED``;
+- a guarded route has no sign-in and is not in ``NO_SIGN_IN``;
+- a route that calls a model is guarded as anything but ``spend`` (a read guard
+  fails open, which a spend route must never do: app-boundaries.md section 3.1);
+- an entry in either list names a route that no longer exists (stale) or one that is
+  now guarded or signed in (redundant). A list that only grows stops meaning anything.
+
+What this check cannot see (app-boundaries.md section 2.4):
+
+- Whether the auth dependency is correct. It sees that a session or API-key check is
+  declared, not that the check rejects the wrong caller; tests/unit/agents and
+  tests/unit/adk_stream test that.
+- Apps it does not import. A new FastAPI app needs a line in ``APPS`` below.
+- Routers built but never mounted (jobs/api.py's ``build_router``): they serve nothing
+  until an app includes them, and then they appear here.
+- Handlers reached some other way than ``app.routes`` (middleware that answers
+  requests itself, a mounted sub-application).
+- The MCP servers under mcp/: they are stdio processes, not HTTP routes.
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
+
+from agents import route_guard
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+from agents.{{ lg_agent_dir }}.main import app as lg_app
+{%- endif %}
+{%- if primary_chat_agent in ['adk_agent', 'both'] %}
+from agents.{{ adk_agent_dir }}.api.main import app as adk_app
+{%- endif %}
+{%- if include_rag_agent %}
+from agents.rag_agent.main import app as rag_app
+{%- endif %}
+
+_spec = route_guard.guard_spec
+
+APPS: dict[str, FastAPI] = {
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+    "{{ lg_agent_dir }}": lg_app,
+{%- endif %}
+{%- if primary_chat_agent in ['adk_agent', 'both'] %}
+    "{{ adk_agent_dir }}": adk_app,
+{%- endif %}
+{%- if include_rag_agent %}
+    "rag_agent": rag_app,
+{%- endif %}
+}
+
+_HEALTH = "liveness probe: no model call, no stored data, no state change"
+{%- if include_n8n_webhook %}
+_WEBHOOK = (
+    "inbound n8n webhook: authenticated by its HMAC signature (integrations/n8n_webhook.py, "
+    "503 when N8N_WEBHOOK_SECRET is unset), no model call"
+)
+{%- endif %}
+{%- if frontend_backend_topology != 'split_service' %}
+_NO_SESSION = (
+    "no sign-in is scaffolded in a single-service topology (middleware/ ships with "
+    "frontend_backend_topology=split_service); rate limited by client address. Add auth "
+    "before exposing this route beyond localhost"
+)
+{%- endif %}
+
+# (app, METHOD, path) -> why the route carries no route_guard at all.
+UNGUARDED: dict[tuple[str, str, str], str] = {
+    **{(name, "GET", "/health"): _HEALTH for name in APPS},
+{%- if include_n8n_webhook %}
+    **{(name, "POST", "/webhooks/n8n"): _WEBHOOK for name in APPS},
+{%- endif %}
+}
+
+# (app, METHOD, path) -> why a guarded route has no sign-in.
+NO_SIGN_IN: dict[tuple[str, str, str], str] = {
+    # Empty means every guarded route checks a session or a key.
+{%- if frontend_backend_topology != 'split_service' %}
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+    ("{{ lg_agent_dir }}", "POST", "/chat"): _NO_SESSION,
+    ("{{ lg_agent_dir }}", "POST", "/chat/stream"): _NO_SESSION,
+{%- endif %}
+{%- if include_rag_agent %}
+    ("rag_agent", "POST", "/chat"): _NO_SESSION,
+    ("rag_agent", "POST", "/api/v1/retrieval"): _NO_SESSION,
+{%- endif %}
+{%- endif %}
+}
+
+# Routes that call a model. Their guard must be kind="spend" (fails closed).
+SPEND: set[tuple[str, str, str]] = {
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+    ("{{ lg_agent_dir }}", "POST", "/chat"),
+    ("{{ lg_agent_dir }}", "POST", "/chat/stream"),
+{%- if include_approval_gate %}
+    ("{{ lg_agent_dir }}", "POST", "/chat/resume"),
+{%- endif %}
+{%- endif %}
+{%- if primary_chat_agent in ['adk_agent', 'both'] %}
+    ("{{ adk_agent_dir }}", "POST", "/chat"),
+{%- endif %}
+{%- if include_rag_agent %}
+    ("rag_agent", "POST", "/chat"),
+    ("rag_agent", "POST", "/api/v1/retrieval"),  # embeds the query: can be a paid call
+{%- endif %}
+}
+
+# FastAPI's generated docs. Starlette routes, not APIRoutes; they serve the schema only.
+# Set docs_url=None, redoc_url=None, openapi_url=None to drop them from a public deploy.
+_DOCS_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+
+
+def _routes() -> dict[tuple[str, str, str], APIRoute]:
+    found: dict[tuple[str, str, str], APIRoute] = {}
+    for name, app in APPS.items():
+        for route in app.routes:
+            if isinstance(route, APIRoute):
+                for method in route.methods - {"HEAD"}:
+                    found[(name, method, route.path)] = route
+    return found
+
+
+def test_no_route_is_bare() -> None:
+    bare = [key for key, route in _routes().items() if _spec(route) is None]
+    missing = sorted(key for key in bare if key not in UNGUARDED)
+    assert not missing, (
+        f"routes with no route_guard: {missing}. Add "
+        "dependencies=route_guard(scope, kind=..., auth=...) (agents/route_guard.py), or "
+        "list the route in UNGUARDED with the reason it needs no limit."
+    )
+
+
+def test_every_route_without_sign_in_is_listed() -> None:
+    no_auth = [
+        key
+        for key, route in _routes().items()
+        if (spec := _spec(route)) is not None and spec.auth == "none"
+    ]
+    missing = sorted(key for key in no_auth if key not in NO_SIGN_IN)
+    assert not missing, (
+        f"guarded routes with auth_name='none': {missing}. Pass the route's auth "
+        "dependency to route_guard, or list it in NO_SIGN_IN with the reason."
+    )
+
+
+def test_spend_routes_fail_closed() -> None:
+    routes = _routes()
+    wrong = sorted(
+        key
+        for key in SPEND
+        if key in routes and ((spec := _spec(routes[key])) is None or spec.kind != "spend")
+    )
+    assert not wrong, f"routes that call a model must be guarded kind='spend': {wrong}"
+
+
+def test_public_lists_have_no_stale_or_redundant_entries() -> None:
+    routes = _routes()
+    stale = sorted(key for key in [*UNGUARDED, *NO_SIGN_IN, *SPEND] if key not in routes)
+    assert not stale, f"entries naming routes that no longer exist: {stale}"
+    redundant = sorted(
+        [key for key in UNGUARDED if _spec(routes[key]) is not None]
+        + [key for key in NO_SIGN_IN if (spec := _spec(routes[key])) is None or spec.auth != "none"]
+    )
+    assert not redundant, f"entries the route no longer needs (guarded or signed in): {redundant}"
+
+
+def test_every_listed_reason_says_something() -> None:
+    for key, reason in {**UNGUARDED, **NO_SIGN_IN}.items():
+        assert len(reason.split()) >= 5, f"{key}: a reason is a sentence, not a label"
+
+
+def test_no_unchecked_route_types() -> None:
+    """A websocket or mounted app would bypass every check above."""
+    for name, app in APPS.items():
+        for route in app.routes:
+            if isinstance(route, APIRoute):
+                continue
+            path = getattr(route, "path", repr(route))
+            assert path in _DOCS_PATHS, f"{name}: {type(route).__name__} {path} is not checked"

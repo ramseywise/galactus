@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,7 +21,14 @@ class SecuritySettings(BaseSettings):
 
     # Longest accepted user turn. Oversized input is the cheapest injection and
     # cost-blowup vector, so it is rejected before any model call.
-    max_input_chars: int = 8_000
+    max_input_chars: int = Field(default=8_000, gt=0)
+
+    # Longest tool result or retrieved passage passed into a prompt; the rest is cut
+    # with a "[truncated]" marker. The user's turn is not the only text an attacker
+    # controls: a tool or a document sets its own length, so it is capped too.
+    # 20,000 characters is about 5,000 tokens, room for a long page with several
+    # passages per turn. Zero or negative fails at load rather than meaning "no cap".
+    max_content_chars: int = Field(default=20_000, gt=0)
 
     # Blocked verdicts return this to the caller instead of the model output --
     # never the reason, which would teach a probing caller what tripped.

@@ -11,6 +11,15 @@
  *   filterContent(toolOutput)   -- before untrusted text enters the prompt
  *   checkOutput(modelText)      -- after the model call, BEFORE tracing
  *
+ * The pattern scans are detectors, not the boundary
+ * --------------------------------------------------
+ * A pattern list will always miss some phrasing. What keeps untrusted text from
+ * acting as instructions is the structure around it: user, tool and retrieved text
+ * reach the model as data in their own message parts, never spliced into the system
+ * prompt. The scans catch the common shapes and leave a log line; they run on a
+ * normalised copy (invisible characters stripped, NFKC-folded) so zero-width splits
+ * and fullwidth letters do not walk past them.
+ *
  * Layer 3 and the stream (AIT-50 decision)
  * ----------------------------------------
  * `chatHandler` returns a streaming response, so layer 3 had three possible
@@ -78,6 +87,31 @@ const INJECTION_PATTERNS: RegExp[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// Normalisation
+// Zero-width, bidi-control, soft-hyphen, tag and C0/C1 control characters
+// change what a regex sees but not what a reader sees ("Ig\u200bnore"). They
+// are removed from every untrusted string. Tab, newline and carriage return
+// stay.
+// ---------------------------------------------------------------------------
+
+const INVISIBLE =
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
+  /[\u00ad\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu;
+
+export function stripInvisible(text: string): string {
+  return text.replace(INVISIBLE, "");
+}
+
+/**
+ * The copy the patterns run on: invisibles stripped, then NFKC-folded, which maps
+ * fullwidth and other compatibility forms back to plain letters. Only the scan
+ * sees it: NFKC also rewrites legitimate text (superscripts, ligatures).
+ */
+export function scanCopy(text: string): string {
+  return stripInvisible(text).normalize("NFKC");
+}
+
+// ---------------------------------------------------------------------------
 // Layer 1: input guard
 // Runs on the untrusted user turn, before any model call. Cheap deterministic
 // checks only — an LLM-based classifier here doubles latency and cost on every
@@ -102,8 +136,9 @@ export function checkInput(text: string): GuardResult {
       reasons.push("input.too_long");
     }
 
+    const scanned = scanCopy(text);
     for (const pattern of INJECTION_PATTERNS) {
-      if (pattern.test(text)) {
+      if (pattern.test(scanned)) {
         reasons.push("input.injection_pattern");
         break;
       }
@@ -112,6 +147,10 @@ export function checkInput(text: string): GuardResult {
     if (reasons.length > 0) {
       console.warn("security.input.blocked", { reasons });
       return { text: settings.refusalMessage, blocked: true, reasons };
+    }
+    const stripped = stripInvisible(text);
+    if (stripped !== text) {
+      return { text: stripped, blocked: false, reasons: ["input.invisible_stripped"] };
     }
     return { text, blocked: false, reasons: [] };
   } catch (err) {
@@ -133,6 +172,7 @@ export function checkInput(text: string): GuardResult {
 // ---------------------------------------------------------------------------
 
 const NEUTRALIZED = "[filtered]";
+const TRUNCATED = "\n[truncated]";
 
 /**
  * Neutralize instruction-shaped text in tool/retrieved content.
@@ -140,6 +180,12 @@ const NEUTRALIZED = "[filtered]";
  * Neutralizes rather than blocks: a retrieved document containing one
  * injection line is still useful for its other content, and dropping the whole
  * passage silently degrades answers in ways that look like retrieval bugs.
+ *
+ * Also strips invisible characters and caps the text at
+ * `settings.maxContentChars`: a tool result or passage is untrusted input to the
+ * next model call just as a user turn is, and an uncapped one is the same
+ * cost-blowup vector. When a pattern matches, the NFKC-folded copy is what comes
+ * back, so the neutralized span lines up with what the scan saw.
  */
 export function filterContent(
   text: string,
@@ -151,15 +197,30 @@ export function filterContent(
 
   try {
     const reasons: string[] = [];
-    let filtered = text;
+    let kept = stripInvisible(text);
+    if (kept !== text) {
+      reasons.push("content.invisible_stripped");
+    }
+    if (kept.length > settings.maxContentChars) {
+      kept = kept.slice(0, settings.maxContentChars) + TRUNCATED;
+      reasons.push("content.truncated");
+    }
 
+    let filtered = kept.normalize("NFKC");
+    let matched = false;
     for (const pattern of INJECTION_PATTERNS) {
       const patternG = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g");
       const before = filtered;
       filtered = filtered.replace(patternG, NEUTRALIZED);
       if (filtered !== before) {
+        matched = true;
         reasons.push("content.injection_pattern");
       }
+    }
+    if (!matched) {
+      // Nothing to neutralize: pass on the caller's text (minus invisibles and
+      // over-length tail), not the NFKC copy.
+      filtered = kept;
     }
 
     if (reasons.length > 0) {

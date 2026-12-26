@@ -23,4 +23,7 @@ def guardrail_node(state: State) -> dict:
         # verdict.text is the refusal message, never the reasons -- surfacing
         # rule ids teaches a probing caller what tripped.
         return {"blocked": True, "block_reason": verdict.text}
+    if verdict.text != state["message"]:
+        # Allowed with invisible characters stripped: the cleaned turn goes on, not the raw.
+        return {"blocked": False, "block_reason": "", "message": verdict.text}
     return {"blocked": False, "block_reason": ""}

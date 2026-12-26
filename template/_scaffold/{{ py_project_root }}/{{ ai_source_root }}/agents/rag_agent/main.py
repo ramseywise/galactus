@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from langchain_core.runnables import RunnableConfig
 
@@ -11,6 +13,7 @@ from agents.rag_agent.graph import build_graph
 from agents.rag_agent.nodes.retrieve import retrieve_node
 from agents.rag_agent.schema import ChatRequest, ChatResponse, RetrievalRequest, RetrievalResponse
 from agents.rag_agent.settings import settings
+from agents.route_guard import AuthName, route_guard
 
 _graph = None
 
@@ -49,14 +52,19 @@ try:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # Applied to the POST routes below. Without this the split-service backend
-    # accepts unauthenticated calls and middleware/auth.py ships as
+    # The auth the guarded routes below run first. Without it the split-service
+    # backend accepts unauthenticated calls and middleware/auth.py ships as
     # documentation nothing executes (AIT-51). With Supabase unconfigured it
     # answers 503, or serves DEV_USER_ID when AUTH_DISABLED=1 (local dev).
-    chat_auth: list = [Depends(get_current_user_id)]
+    chat_auth: Callable[..., Any] | None = get_current_user_id
+    chat_auth_name: AuthName = "session"
 except ImportError:
-    # frontend_backend_topology != split_service — middleware/ wasn't scaffolded
-    chat_auth = []
+    # frontend_backend_topology != split_service — middleware/ wasn't scaffolded, so
+    # there is no sign-in: the routes are still rate-limited, and the enumeration test
+    # lists them as served without sign-in. Put this app behind an authenticating
+    # gateway, or add middleware/, before exposing it.
+    chat_auth = None
+    chat_auth_name = "none"
 
 
 @app.get("/health")
@@ -64,7 +72,12 @@ async def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/chat", response_model=ChatResponse, dependencies=chat_auth)
+# Calls the model: "spend", so it refuses (503) when the limiter cannot run.
+@app.post(
+    "/chat",
+    response_model=ChatResponse,
+    dependencies=route_guard("rag.chat", kind="spend", auth=chat_auth, auth_name=chat_auth_name),
+)
 async def chat(request: ChatRequest) -> ChatResponse:
     assert _graph is not None
     config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
@@ -76,7 +89,15 @@ async def chat(request: ChatRequest) -> ChatResponse:
     )
 
 
-@app.post("/api/v1/retrieval", response_model=RetrievalResponse, dependencies=chat_auth)
+# No answer synthesis, but the query is embedded, which can be a paid call: guarded
+# as "spend" so it fails closed too.
+@app.post(
+    "/api/v1/retrieval",
+    response_model=RetrievalResponse,
+    dependencies=route_guard(
+        "rag.retrieval", kind="spend", auth=chat_auth, auth_name=chat_auth_name
+    ),
+)
 async def retrieval(request: RetrievalRequest) -> RetrievalResponse:
     """Retrieval only — no answer synthesis. This is the endpoint the project's
     MCP server (mcp/<slug>) search tool calls into — see

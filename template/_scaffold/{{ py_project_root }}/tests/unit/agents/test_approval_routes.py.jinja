@@ -129,12 +129,18 @@ def test_the_approver_reads_the_stored_args_before_deciding() -> None:
     assert missing.status_code == 422
 
 
+def _runs(dependant, call) -> bool:
+    """Whether ``call`` is anywhere in a route's dependency tree (the route guard nests it)."""
+    return any(d.call is call or _runs(d, call) for d in dependant.dependencies)
+
+
 def test_every_chat_route_carries_the_session_dependency() -> None:
-    # The route-enumeration check for this app: a /chat route without get_current_user_id
-    # in its dependencies fails here, so a forgotten guard is not silent.
+    # The route-enumeration check for this app: a /chat route that does not run
+    # get_current_user_id fails here, so a forgotten guard is not silent. The route guard
+    # (agents/route_guard.py) runs it before counting the request.
     guarded = {"/chat", "/chat/stream", "/chat/resume", "/chat/approvals/{approval_id}"}
     seen = {
-        route.path: any(d.dependency is get_current_user_id for d in route.dependencies)
+        route.path: _runs(route.dependant, get_current_user_id)
         for route in app.routes
         if getattr(route, "path", "").startswith("/chat")
     }

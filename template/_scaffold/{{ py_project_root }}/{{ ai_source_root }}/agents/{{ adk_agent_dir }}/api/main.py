@@ -23,6 +23,7 @@ from fastapi.responses import StreamingResponse  # noqa: E402
 from fastapi.security import APIKeyHeader  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
+from ...route_guard import route_guard  # noqa: E402
 from ...streaming import (  # noqa: E402
     SENTINEL,
     StreamGuardUnavailable,
@@ -63,6 +64,26 @@ def _require_api_key(key: str | None = Security(_api_key_header)) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
+def _cors_origins(raw: str | None) -> list[str]:
+    """CORS_ALLOWED_ORIGINS: a comma-separated list of exact origins.
+
+    Unset or empty allows no cross-origin browser calls: missing configuration never
+    widens access (app-boundaries.md section 5.2). "*" stops the app at load, because
+    with credentials allowed Starlette answers a wildcard by reflecting whatever Origin
+    the request carries, which lets any site call /chat as the signed-in user.
+    """
+    origins = [o.strip() for o in (raw or "").split(",") if o.strip()]
+    if "*" in origins:
+        raise ValueError(
+            "CORS_ALLOWED_ORIGINS must list exact origins; '*' is refused because "
+            "credentials are allowed"
+        )
+    return origins
+
+
+_CORS_ORIGINS = _cors_origins(os.getenv("CORS_ALLOWED_ORIGINS"))
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     startup_warnings()
@@ -73,7 +94,7 @@ app = FastAPI(title=f"{__package__.split('.')[1]} api", lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -111,7 +132,13 @@ async def health():
     return {"status": "ok"}
 
 
-@app.post("/chat", dependencies=[Depends(_require_api_key)])
+# Starts a model turn: "spend", so it refuses (503) when the limiter cannot run. The
+# stream only reads a turn already paid for: "read". Both check the key first, and a
+# refused key is never counted (agents/route_guard.py).
+@app.post(
+    "/chat",
+    dependencies=route_guard("chat", kind="spend", auth=_require_api_key, auth_name="api_key"),
+)
 async def post_chat(req: ChatRequest, principal: str = Depends(current_principal)):
     """Accept a user message and start an ADK turn as a background task.
 
@@ -130,7 +157,12 @@ async def post_chat(req: ChatRequest, principal: str = Depends(current_principal
     return {"status": "accepted", "request_id": request_id}
 
 
-@app.get("/chat/stream", dependencies=[Depends(_require_api_key)])
+@app.get(
+    "/chat/stream",
+    dependencies=route_guard(
+        "chat.stream", kind="read", auth=_require_api_key, auth_name="api_key"
+    ),
+)
 async def stream_chat(
     request: Request,
     session_id: str = Query(...),

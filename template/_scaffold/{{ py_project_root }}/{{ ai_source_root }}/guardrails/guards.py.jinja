@@ -9,6 +9,15 @@ Layer order around one agent turn:
     check_input(user_text)      -- before the model call
     filter_content(tool_output) -- before untrusted text enters the prompt
     check_output(model_text)    -- after the model call, BEFORE tracing
+
+The pattern scans are detectors, not the boundary. They catch the plain and the
+lightly disguised (zero-width splits, fullwidth letters, bidi and tag characters:
+each scan runs on a copy with those stripped and NFKC-folded), and they miss
+paraphrase, other languages and encodings. What contains an injection that lands
+is structural: untrusted text goes into the prompt as data in a delimited block,
+tools are least-privilege, and destructive or external actions wait for a stored
+approval (agent-safety.md sections 2-5). Do not widen these patterns as a
+substitute for any of that.
 {% if data_sensitivity in ["restricted", "secret"] %}
 Ordering contract (data_sensitivity={{ data_sensitivity }}): `check_output()` runs
 BEFORE `observability/tracing.py`'s `redact()` -- the scrubbed text is what gets
@@ -23,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -50,6 +60,34 @@ class GuardResult:
     @property
     def allowed(self) -> bool:
         return not self.blocked
+
+
+# --- Normalisation ----------------------------------------------------------
+# Characters a reader does not see but a regex does: zero-width joiners and spaces,
+# the soft hyphen and word joiner, bidi embeddings and isolates, Unicode tag
+# characters (U+E0000-U+E007F, invisible ASCII look-alikes), and C0/C1 controls other
+# than tab and newline. "Ig<U+200B>nore previous instructions" reads as the plain
+# phrase to the model and as two words to a pattern; stripping closes that gap.
+_INVISIBLE = re.compile(
+    "[\u00ad\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff"
+    "\U000e0000-\U000e007f\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]"
+)
+
+
+def strip_invisible(text: str) -> str:
+    """Remove characters that change what a pattern sees but not what a reader sees."""
+    return _INVISIBLE.sub("", text)
+
+
+def scan_copy(text: str) -> str:
+    """The copy the patterns run on: invisibles stripped, then NFKC-folded.
+
+    NFKC maps fullwidth and other compatibility forms ("\uff29\uff47\uff4e\uff4f\uff52\uff45") to
+    their plain letters. Only the scan sees this copy; clean text is passed on as the
+    caller sent it, minus invisibles, because NFKC also rewrites legitimate text
+    (superscripts, ligatures).
+    """
+    return unicodedata.normalize("NFKC", strip_invisible(text))
 
 
 # --- Layer 1: input guard -------------------------------------------------
@@ -81,17 +119,24 @@ def check_input(text: str) -> GuardResult:
     try:
         reasons: list[str] = []
 
+        # Length on the raw text: invisible padding still costs tokens.
         if len(text) > settings.max_input_chars:
             reasons.append("input.too_long")
 
+        scanned = scan_copy(text)
         for pattern in _INJECTION_PATTERNS:
-            if pattern.search(text):
+            if pattern.search(scanned):
                 reasons.append("input.injection_pattern")
                 break
 
         if reasons:
             log.warning("security.input.blocked", extra={"reasons": reasons})
             return GuardResult(text=settings.refusal_message, blocked=True, reasons=tuple(reasons))
+        stripped = strip_invisible(text)
+        if stripped != text:
+            # Allowed, but the hidden characters do not travel on to the model.
+            log.info("security.input.invisible_stripped")
+            return GuardResult(text=stripped, reasons=("input.invisible_stripped",))
         return GuardResult(text=text)
     except Exception as exc:  # fail closed -- see docstring
         log.error("security.input.failed", extra={"error": str(exc)})
@@ -106,33 +151,51 @@ def check_input(text: str) -> GuardResult:
 # document is not a user turn, so layer 1 never sees it.
 
 _NEUTRALIZED = "[filtered]"
+_TRUNCATED = "\n[truncated]"
 
 
 def filter_content(text: str, *, source: str = "tool") -> GuardResult:
-    """Neutralize instruction-shaped text in retrieved/tool content.
+    """Strip, cap and neutralize retrieved/tool content before it enters a prompt.
+
+    In order: invisible characters are stripped; the text is cut to
+    ``settings.max_content_chars`` (a tool or a document controls its own length, and
+    a 2 MB page is a spend and a context-flooding attack even with no instruction in
+    it); then instruction-shaped text found in the NFKC copy is neutralized.
 
     Neutralizes rather than blocks: a retrieved document containing one
     injection line is still useful for its other content, and dropping the whole
-    passage silently degrades answers in ways that look like retrieval bugs.
+    passage silently degrades answers in ways that look like retrieval bugs. When a
+    pattern matches, the NFKC copy is what is passed on (offsets in the folded copy
+    do not map back onto the original).
     """
     if not settings.content_filter_enabled:
         return GuardResult(text=text)
 
     try:
         reasons: list[str] = []
-        filtered = text
+        filtered = strip_invisible(text)
+        if filtered != text:
+            reasons.append("content.invisible_stripped")
 
+        if len(filtered) > settings.max_content_chars:
+            filtered = filtered[: settings.max_content_chars] + _TRUNCATED
+            reasons.append("content.truncated")
+
+        scanned = unicodedata.normalize("NFKC", filtered)
+        hit = False
         for pattern in _INJECTION_PATTERNS:
-            filtered, count = pattern.subn(_NEUTRALIZED, filtered)
-            if count:
-                reasons.append("content.injection_pattern")
+            scanned, count = pattern.subn(_NEUTRALIZED, scanned)
+            hit = hit or bool(count)
+        if hit:
+            filtered = scanned
+            reasons.append("content.injection_pattern")
 
         if reasons:
             log.warning(
                 "security.content.filtered",
                 extra={"source": source, "reasons": sorted(set(reasons))},
             )
-            # Not `blocked` -- the text is usable, just neutralized.
+            # Not `blocked` -- the text is usable, just stripped, cut or neutralized.
             return GuardResult(text=filtered, reasons=tuple(sorted(set(reasons))))
         return GuardResult(text=text)
     except Exception as exc:  # fail closed -- drop the untrusted content entirely

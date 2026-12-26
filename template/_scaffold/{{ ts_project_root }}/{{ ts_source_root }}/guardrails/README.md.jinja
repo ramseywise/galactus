@@ -8,7 +8,7 @@ SDK: these are regex and length checks, independent of `observability_provider`
   `checkOutput()`, plus `guardTurn()` showing the reference ordering, and
   `guardTextStream()` — layer 3 in its streaming form.
 - `settings.ts` — reads `process.env`. Per-layer off-switches, `maxInputChars`,
-  `refusalMessage`.
+  `maxContentChars`, `refusalMessage`.
 
 This is the TypeScript twin of `{{ py_project_root }}/{{ ai_source_root }}/guardrails/`.
 Same three layers, same fail-open/fail-closed contract; the seams differ only
@@ -24,6 +24,20 @@ because this runtime streams.
 
 `filterContent` is the indirect-injection seam: a poisoned tool result is not a
 user turn, so `checkInput` never sees it.
+
+## Normalise, then scan: the patterns are a detector
+
+Every layer first strips invisible and control characters (zero-width, soft hyphen,
+bidi overrides, Unicode tag characters, C0/C1 controls other than tab and newline),
+then matches its patterns against an NFKC-folded copy, so `ignore\u200b previous`
+or full-width letters still match. `filterContent` also caps each tool or
+retrieved text at `settings.maxContentChars` (`MAX_CONTENT_CHARS`, default 20000) and
+logs `content.truncated`.
+
+The scan is a detector, not the boundary. What keeps untrusted text from acting as
+instructions is the structural separation: tool and retrieved text enter the prompt
+as data, never as a system or user turn. A pattern list will always miss a phrasing;
+the separation does not depend on it.
 
 ## Where each layer is already wired
 
