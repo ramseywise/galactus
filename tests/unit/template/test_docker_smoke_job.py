@@ -84,3 +84,28 @@ def test_job_keeps_pinned_actions_and_read_only_checkout() -> None:
 
 def test_job_checks_the_lifespan_off_per_request_refusal() -> None:
     assert "--lifespan off" in _job()
+
+
+DOCKERFILE = LAUNCH_POINTS[-1]
+LG_AGENT = AI / "agents" / "{{ lg_agent_dir }}"
+
+
+def test_image_copies_every_top_level_tree_the_agent_imports() -> None:
+    # Found by running the job locally (2026-12-27): verification_loop imports `evals`,
+    # the image copied only src/ and core/, so the app died at import and no refusal ran.
+    imported = set()
+    for path in LG_AGENT.rglob("*"):
+        if path.is_file() and path.suffix in {".py", ".jinja"}:
+            imported |= set(re.findall(r"^(?:from|import) (evals|core)\b", path.read_text(), re.M))
+    copies = DOCKERFILE.read_text()
+    tree = {"evals": "{{ eval_root }}", "core": "core"}
+    for name in sorted(imported):
+        assert f"COPY {tree[name]}/ ./{tree[name]}/" in copies, f"image does not copy {name}/"
+
+
+def test_job_does_not_create_the_token_venv_twice() -> None:
+    # RUNNER_TEMP is shared by every step of a job, and `uv venv` refuses an existing
+    # directory, so the second step must reuse the first step's venv.
+    job = _job()
+    assert '\n          uv venv "$RUNNER_TEMP/jwt"' not in job
+    assert job.count('[ -x "$RUNNER_TEMP/jwt/bin/python" ] || uv venv "$RUNNER_TEMP/jwt"') == 2
