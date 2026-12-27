@@ -86,7 +86,10 @@ def test_core_tasks_unchanged():
         "/tests/unit/migrations",
     ):
         assert needle in core
-    assert "research" not in core
+    # include_url_fetch (#78) keeps core/outbound alone, so its branch removes core/research
+    # with the other ETL packages; deep research itself must not touch the task.
+    assert "deep_research" not in core
+    assert "research" not in core.split("if include_url_fetch else")[1]
     copy = next(x for x in TASKS if "/core && cp -R" in x)
     assert "research" not in copy and "include_core_etl" in copy
     assert not [e for e in COPIER["_exclude"] if "research" in str(e)]

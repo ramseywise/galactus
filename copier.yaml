@@ -560,6 +560,20 @@ has_chat_app:
   default: "{{ primary_chat_agent != 'none' or include_rag_agent }}"
   when: false
 
+# Idempotency (R1, #78): opt in with `-d include_idempotency=true` (or `copier update`).
+# An Idempotency-Key header claims the key in the spend ledger's sqlite file before a paid
+# call; a repeat replays the first response. Needs the spend module (has_chat_app) because
+# it shares its database and connection settings.
+include_idempotency:
+  type: bool
+  help: >-
+    Add the idempotency key claim (idempotency/) beside the spend cap? Opt in with
+    -d include_idempotency=true.
+  default: false
+  when: false
+  validator: >-
+    {% if include_idempotency and (not scaffold_full_project or not has_python or not has_chat_app) %}include_idempotency=true needs scaffold_full_project, a Python backend and a chat or RAG agent (has_chat_app: it shares the spend module's database); got scaffold_full_project={{ scaffold_full_project }}, has_python={{ has_python }}, has_chat_app={{ has_chat_app }}.{% endif %}
+
 # Job queue capability (E1a): off by default, not asked at genesis. Add later
 # with `copier update -d include_job_queue=true`. Needs a shape that ships the
 # AI source root (not ml_model, unless include_rag_agent is also on).
@@ -1235,6 +1249,22 @@ include_core_etl:
   default: "{{ scaffold_full_project and has_python and (not is_ml_shaped or has_corpus_pipeline) }}"
   when: false
 
+# Safe URL fetch (S3, #78): off by default, not asked. Opt in with
+# `-d include_url_fetch=true` (or `copier update`). core/outbound/ is the one fetch
+# path that refuses internal and link-local addresses and re-checks each redirect.
+# It ships with the rest of core/ when include_core_etl is on; with the flag on and
+# ETL off, only core/__init__.py and core/outbound/ (plus their tests) are kept.
+# Python only: the TypeScript scaffold has no outbound layer.
+include_url_fetch:
+  type: bool
+  help: >-
+    Ship the safe URL fetch (core/outbound) even without the ETL core? Opt in with
+    -d include_url_fetch=true.
+  default: false
+  when: false
+  validator: >-
+    {% if include_url_fetch and (not scaffold_full_project or not has_python) %}include_url_fetch=true needs scaffold_full_project and a Python backend (the TypeScript scaffold has no outbound layer); got scaffold_full_project={{ scaffold_full_project }}, has_python={{ has_python }}.{% endif %}
+
 # The agentic lifecycle docs (LIFECYCLE/DELIVERY/DEPLOYMENT/RELEASE + SANYI) are
 # written around gates that read eval evidence and a change contract over agent
 # behaviour — none of which an ml_model render produces. DESIGN.md and CLAUDE.md
@@ -1647,6 +1677,9 @@ _tasks:
   # below never carries them into a project without paid routes. It does not ride on
   # include_core_etl: a chat shape need not have core/.
   - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/spend ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/spend' }}"
+  # idempotency (#78, opt-in): the claim module and its tests are removed from staging
+  # unless include_idempotency is set. Staged paths only, before the cp -R of the AI source root.
+  - "{{ 'true' if (not scaffold_full_project) or include_idempotency else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/idempotency ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/idempotency' }}"
   # env-example test (#98): scans the Python source for environment reads, so it goes with
   # the same trigger as the spend cap (a project with a chat app). Staged path only.
   - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/test_env_example_documented.py' }}"
@@ -1751,10 +1784,18 @@ _tasks:
   # ml/transform + ml/feature_engineering against a tabular frame.
   - >-
     {{ 'true' if include_core_etl or (not scaffold_full_project) else 'rm -rf '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core '
+    ~ (
+    (_copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/pipelines '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/research '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/retrieval '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/sources '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/migrations ')
+    if include_url_fetch else
+    (_copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/outbound '
-    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_approval_bridge.py '
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/agents/test_approval_bridge.py ')
+    )
+    ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/core '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/sources '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/retrieval '
     ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/migrations' }}
@@ -1910,7 +1951,7 @@ _tasks:
   # exist. Folding a missing source into the chained && block aborts the whole
   # chain (and with it every promotion after it), which is why each optional root
   # gets its own task — same reasoning as the ml/ and nbks/ merges below.
-  - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/core && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/. ' ~ _copier_conf.dst_path ~ '/core/') if (scaffold_full_project and include_core_etl) else 'true' }}"
+  - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/core && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/core/. ' ~ _copier_conf.dst_path ~ '/core/') if (scaffold_full_project and (include_core_etl or include_url_fetch)) else 'true' }}"
   - "{{ ('mkdir -p ' ~ _copier_conf.dst_path ~ '/' ~ eval_root ~ ' && cp -R ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ eval_root ~ '/. ' ~ _copier_conf.dst_path ~ '/' ~ eval_root ~ '/') if (scaffold_full_project and include_eval_suite) else 'true' }}"
   # Separate merge (not part of the block above) — the corpus cleanup task above
   # removes the corpus notebook and the nbks task removes the directory when the

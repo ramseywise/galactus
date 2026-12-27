@@ -42,6 +42,21 @@ Same checks `/gate-check` records for G2, verified here as a pre-flight:
 | `deployment_target_resolved` | DESIGN.md's deployment decision is `Resolved` (not Open, not Deferred). |
 | `runbook_monitoring_documented` | `DEPLOYMENT.md` exists and its Rollout, Rollback, and Monitoring sections are filled — not placeholder comments. |
 
+### 1b. Report the practice rows
+
+`DEPLOYMENT.md` has a `## Practice checklist rows` table: only rows that apply to this
+project render (R1 idempotency, S3 safe fetch, M1/R3 spend cap, A3 route guard, D4/T2
+env example, H4 surface parity). It is a six-row slice; the full checklist is not in
+this repo. Report each rendered row as:
+
+- `met`: every evidence path exists AND its test passes. Run the test and quote the result.
+- `partial`: the path exists but the test is absent or failing, or the test cannot run
+  (no `node_modules`, no `uv`), or the row says so itself (M1/R3 on an ADK project).
+  A test that could not run is never `met`.
+- `missing`: an evidence path is absent.
+
+These rows are a report, not a G2 boolean: the four G2 checks above do not change.
+
 ### 2. Audit the launch mechanics — DEPLOYMENT.md specifics
 
 Beyond the G2 booleans, confirm the rollout is actually executable:
