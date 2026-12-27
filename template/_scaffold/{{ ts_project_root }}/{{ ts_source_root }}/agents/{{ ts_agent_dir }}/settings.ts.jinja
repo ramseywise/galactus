@@ -11,6 +11,16 @@
  * deployment shape actually exists (see Phase 3 of the scaffold plan).
  */
 
+/** A timeout must be a positive finite number; anything else fails at load. */
+function positiveMs(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const value = raw === undefined || raw === "" ? fallback : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} must be a positive number of milliseconds, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
 export const settings = {
   anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? "",
   agentModel: process.env.TS_AGENT_MODEL ?? "claude-haiku-5-5",
@@ -20,4 +30,11 @@ export const settings = {
   maxSteps: Number(process.env.TS_AGENT_MAX_STEPS ?? 5),
   /** Outer retry cap for the verification loop — independent of maxSteps. */
   maxRetries: Number(process.env.TS_AGENT_MAX_RETRIES ?? 3),
+  /**
+   * Deadline for one whole agent run (every step and tool call), in ms, not for
+   * a single model call. The default allows up to maxSteps model calls plus tool
+   * time. The verification loop runs the agent once per attempt, so its worst
+   * case is maxRetries x this value.
+   */
+  modelTimeoutMs: positiveMs("TS_AGENT_MODEL_TIMEOUT_MS", 300_000),
 };

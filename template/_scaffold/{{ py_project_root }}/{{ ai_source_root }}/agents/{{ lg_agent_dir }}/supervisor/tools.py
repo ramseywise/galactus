@@ -88,7 +88,9 @@ async def run_tool(
         if not isinstance(text, str):
             raise ToolRefused("bad_arguments:count_chars")
         return len(text)
-    # search_knowledge
+    # A grant without a branch above must fail loudly, not fall into the retriever.
+    if name != "search_knowledge":
+        raise ToolRefused(f"tool_no_implementation:{name}")
     query = args.get("query")
     if not isinstance(query, str):
         raise ToolRefused("bad_arguments:search_knowledge")

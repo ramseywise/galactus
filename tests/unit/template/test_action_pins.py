@@ -1,8 +1,9 @@
 """Third-party actions are pinned to a full commit (#74.5, #77.8).
 
 A tag can be moved by whoever controls the action's repo; a 40-character commit cannot.
-`actions/*`, galactus's own reusable workflow (pinned to a tag, see
-test_ci_workflow_pin.py) and local `./` paths are exempt.
+`actions/*` and local `./` paths are exempt. Galactus's own reusable workflow is not:
+it is pinned to a commit like any other, but its comment names the pin rather than a
+version, because no `v1` tag exists (see test_ci_workflow_pin.py).
 """
 
 from __future__ import annotations
@@ -17,7 +18,8 @@ WORKFLOWS = [
 ]
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
 _PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
-_EXEMPT = ("actions/", "ramseywise/galactus/", "./")
+_EXEMPT = ("actions/", "./")
+_OWN = "ramseywise/galactus/"
 
 
 def _third_party_uses() -> list[tuple[str, int, str, str]]:
@@ -38,6 +40,7 @@ def test_third_party_actions_pin_a_full_commit_with_version_comment() -> None:
     bad = [
         f"{name}:{n} {ref}"
         for name, n, ref, rest in _third_party_uses()
-        if not _PINNED.fullmatch(ref) or not re.search(r"#\s*v\d", rest)
+        if not _PINNED.fullmatch(ref)
+        or not re.search(r"#\s*\S" if ref.startswith(_OWN) else r"#\s*v\d", rest)
     ]
     assert bad == [], f"pin to a 40-hex commit with a trailing '# vN' comment: {bad}"

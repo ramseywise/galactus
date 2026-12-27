@@ -235,6 +235,48 @@ run
 eq "$RC" 2 "exit"; has "$ERR" "TYPESCRIPT ERRORS (tsc exit 2)" "label"
 end_case
 
+# A TS project nested under runs/ has its own node_modules and tsconfig. The hook used to look
+# for tsc at the repo root only, so a break inside such a project was never seen (#61).
+begin "nested TS project: tsc runs in the project and its failure blocks"
+new_repo runs/p/src/a.ts
+printf '{}\n' > "$REPO/runs/p/tsconfig.json"
+mkdir -p "$REPO/runs/p/node_modules/.bin"; : > "$REPO/runs/p/node_modules/.bin/tsc"
+printf 'export const x = 2\n' > "$REPO/runs/p/src/a.ts"
+NPX_RC=2; NPX_OUT="a.ts(1,1): error TS2322"
+run
+eq "$RC" 2 "exit"; has "$ERR" "TYPESCRIPT ERRORS in runs/p (tsc exit 2)" "label"; has "$CALLS" "npx tsc --noEmit" "tsc ran"
+end_case
+
+begin "nested TS project, tsc not installed there: NOT VERIFIED, named (never a silent pass)"
+new_repo runs/p/src/a.ts
+printf '{}\n' > "$REPO/runs/p/tsconfig.json"
+printf 'export const x = 2\n' > "$REPO/runs/p/src/a.ts"
+PAYLOAD='{"stop_hook_active": false}'
+run
+eq "$RC" 2 "exit"; has "$ERR" "NOT VERIFIED" "label"; has "$ERR" "runs/p: tsc not installed" "project named"
+eq "$CALLS" "" "no runner called"
+end_case
+
+# A .ts file with no tsconfig.json above it and no tsc at the root (template sources, whose
+# tsconfig is a .jinja) is not a project: it must not block as "tsc not installed" at ".".
+begin "TS file with no tsconfig ancestor and no root tsc: skipped, not NOT VERIFIED"
+new_repo template/web/a.ts
+printf 'export const x = 2\n' > "$REPO/template/web/a.ts"
+PAYLOAD='{"stop_hook_active": false}'
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "tsc not installed" "no misleading block"
+eq "$CALLS" "" "no runner called"
+end_case
+
+begin "nested TS project, tsc not installed, retry: let through"
+new_repo runs/p/src/a.ts
+printf '{}\n' > "$REPO/runs/p/tsconfig.json"
+printf 'export const x = 2\n' > "$REPO/runs/p/src/a.ts"
+PAYLOAD='{"stop_hook_active": true}'
+run
+eq "$RC" 0 "exit"
+end_case
+
 # A slow suite is neither a pass nor a failure.
 begin "suite cut off by the budget: blocks once as NOT VERIFIED, names it"
 new_repo review/a.py review/tests/test_a.py

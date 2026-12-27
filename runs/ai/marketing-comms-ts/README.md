@@ -7,7 +7,13 @@ by any test or eval.
 ```bash
 npm ci
 npm run typecheck && npm run lint && npm run format:check && npm test
+npm run eval -- --dry-run   # scripted model, no key, no API call
 ```
+
+`evals/run.ts` runs 13 cases (the 12 of the Python run plus one TS-only) against a scripted
+model and prints first-pass, repaired, fallback and abstained rates. It measures the loop, not
+model quality; without `--dry-run` it refuses (live eval needs an explicit decision).
+Where the pipeline's Python assumptions got in the way: [docs/FRICTION.md](docs/FRICTION.md).
 
 ## Run the server (scripted, no key)
 

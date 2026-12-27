@@ -7,6 +7,7 @@ grading): requires ANTHROPIC_API_KEY; without it â€” or on any API/parse error â
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 
@@ -38,9 +39,17 @@ class LLMJudge:
 
     metric: str = "llm_judge"
     system_prompt: str = "You are an evaluator. Return only a JSON object."
+    # None = model default, not sent: the gateway call passes no temperature.
+    temperature: float | None = None
 
     def __init__(self, model: str | None = None) -> None:
         self.model = model or judge_model()
+
+    @property
+    def version(self) -> str:
+        """Short hash of the system prompt and model id: the prompt is what changes
+        a judge's behaviour, so a prompt edit changes the version."""
+        return hashlib.sha256(f"{self.model}\n{self.system_prompt}".encode()).hexdigest()[:12]
 
     def format_user_message(self, interaction: EvalInteraction) -> str:
         return f"User query: {interaction.query}\n\nAssistant response:\n{interaction.response}"
@@ -58,6 +67,7 @@ class LLMJudge:
             )
             text = next(block.text for block in response.content if block.type == "text")
             verdict = JudgeVerdict.from_response_text(text)
+            served = getattr(response, "model", None)
         except Exception:
             log.warning("llm-judge-failed metric=%s", self.metric, exc_info=True)
             return None
@@ -69,4 +79,8 @@ class LLMJudge:
             score=verdict.score,
             reasoning=verdict.reasoning,
             dimensions=verdict.dimensions,
+            judge_model=self.model,
+            judge_model_served=served if isinstance(served, str) else None,
+            judge_version=self.version,
+            judge_temperature=self.temperature,
         )

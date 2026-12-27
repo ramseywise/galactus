@@ -71,7 +71,8 @@ export interface VerificationResult {
 
 /**
  * Collect the full text response from a `streamText` result stream.
- * Consumes the stream and returns the concatenated text.
+ * Consumes the stream and returns the concatenated text. Throws the deadline's
+ * TimeoutError if the run was aborted, even when the stream ended without error.
  */
 async function collectStream(
   // runAgent is async since AI SDK v7, so ReturnType<typeof runAgent> is a
@@ -81,6 +82,14 @@ async function collectStream(
   let text = "";
   for await (const chunk of stream.textStream) {
     text += chunk;
+  }
+  // A deadline abort can end the stream without throwing. Never hand back the
+  // truncated text as if the run had finished.
+  const deadline = stream.deadlineSignal;
+  if (deadline?.aborted) {
+    throw deadline.reason instanceof Error
+      ? deadline.reason
+      : new DOMException("agent run aborted", "TimeoutError");
   }
   return text;
 }

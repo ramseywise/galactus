@@ -11,7 +11,7 @@ it.
 It is designed to build every component the design chooses (API, frontend, data, jobs,
 agent, infrastructure) in Python, TypeScript or both. What has been demonstrated is
 narrower: the runs listed below, and a template that renders Python, TypeScript and mixed
-projects in CI. No TypeScript system has been built with it end to end.
+projects in CI. One TypeScript system has been built with it, `runs/ai/marketing-comms-ts`: offline, a mirror of the contract-bounded generator, with a scripted model and a dry-run eval only, so it shows the pipeline on a TypeScript target and says nothing about live model quality. Where the Python-shaped pipeline got in the way is in its [friction log](runs/ai/marketing-comms-ts/docs/FRICTION.md).
 
 - **Design and decisions:** [docs/DESIGN.md](docs/DESIGN.md)
 - **Architecture page:** [docs/architecture.html](docs/architecture.html) (open it in a browser)
@@ -173,7 +173,7 @@ Each run is working code with its own tests and documentation.
 | Run | What it is | Docs |
 |---|---|---|
 | `runs/ai/marketing-comms` | The reference run: length-constrained marketing copy grounded in uploaded PDFs | [README](runs/ai/marketing-comms/README.md), [design](runs/ai/marketing-comms/docs/DESIGN.md) |
-| `runs/ai/marketing-comms-ts` | The TypeScript reference run: the same contract-bounded copy generator on Hono and zod, with a scripted model; eval harness not built yet | [README](runs/ai/marketing-comms-ts/README.md), [design](runs/ai/marketing-comms-ts/docs/DESIGN.md) |
+| `runs/ai/marketing-comms-ts` | The TypeScript reference run: the same contract-bounded copy generator on Hono and zod, with a scripted model and a dry-run eval harness (no live eval); [friction log](runs/ai/marketing-comms-ts/docs/FRICTION.md) | [README](runs/ai/marketing-comms-ts/README.md), [design](runs/ai/marketing-comms-ts/docs/DESIGN.md) |
 | `runs/ai/order-voice` | Voice ordering: retrieval and ranking over a catalogue, with an eval harness | kept local, not in this repository |
 | `runs/ai/deep-research` | Offline demo of the template's deep research loop: quoted claims checked against fetched text, a code-enforced budget, scripted model, no live search | [README](runs/ai/deep-research/README.md) |
 | `runs/ai/document-assistant` | Questions and simple computations over accounting documents; designed, not built | [design](runs/ai/document-assistant/docs/DESIGN.md), [page](runs/ai/document-assistant/docs/architecture.html) |
