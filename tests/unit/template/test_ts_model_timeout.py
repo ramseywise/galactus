@@ -26,7 +26,7 @@ def test_settings_define_a_validated_timeout() -> None:
 def test_agent_passes_a_deadline_to_streamtext() -> None:
     src = _read("agent.ts.jinja")
     assert "settings.modelTimeoutMs" in src
-    assert 'setTimeout(' in src and '"TimeoutError"' in src
+    assert "setTimeout(" in src and '"TimeoutError"' in src
     assert "abortSignal: deadline.signal" in src
     # the raw caller signal must no longer be passed straight through
     assert "abortSignal: options.abortSignal" not in src

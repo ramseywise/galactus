@@ -6,9 +6,9 @@ it. A refusal must leave the stub uncalled, and a call must leave exactly one le
 """
 
 from __future__ import annotations
-{%- if primary_chat_agent in ['lg_agent', 'both'] or include_rag_agent %}
-
+{%- if primary_chat_agent in ['lg_agent', 'both'] or include_rag_agent %}{{ "\n" }}{%- if primary_chat_agent in ['lg_agent', 'both'] %}
 import asyncio
+{%- endif %}
 {%- if include_rag_agent %}
 import json
 {%- endif %}

@@ -106,9 +106,30 @@ def test_the_uncovered_list_is_not_stale() -> None:
         assert sites[rel][1], f"{rel} is listed but every call in it is now capped: remove it"
 
 
+def _imports_adk() -> bool:
+    """True when the render carries an agent whose model runs through google-adk."""
+    for path in SOURCE_ROOT.rglob("*.py"):
+        if path.relative_to(SOURCE_ROOT).as_posix().startswith("spend/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "from google.adk" in text or "import google.adk" in text:
+            return True
+    return False
+
+
 def test_a_scan_finds_sites_so_an_empty_walk_cannot_pass() -> None:
     covered = [fns for _rel, (fns, _u) in _sites().items() if fns]
-    assert covered, "no capped call site found: the scan is not looking at the source tree"
+    if not covered:
+        # An ADK-only app makes its model calls inside the ADK Runner, not through an SDK
+        # call this scan can see. That is a stated gap (spend/README.md), not an empty walk.
+        assert _imports_adk(), "no capped call site found: the scan is not looking at the source"
+
+
+def test_the_adk_gap_is_stated_where_the_cap_is_documented() -> None:
+    if not _imports_adk():
+        return
+    readme = (Path(spend.__file__).resolve().parent / "README.md").read_text(encoding="utf-8")
+    assert "ADK" in readme, "an ADK agent is not capped; spend/README.md must say so"
 
 
 def test_break_it_an_unwrapped_create_is_seen() -> None:

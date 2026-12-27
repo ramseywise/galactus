@@ -60,7 +60,12 @@ def evals(monkeypatch):
         monkeypatch.setitem(sys.modules, name, mod)
         spec.loader.exec_module(mod)
         loaded[name] = mod
-    return SimpleNamespace(**{k.rsplit(".", 1)[0].replace(".", "_") + "_" + k.rsplit(".", 1)[1]: v for k, v in loaded.items()})
+    return SimpleNamespace(
+        **{
+            k.rsplit(".", 1)[0].replace(".", "_") + "_" + k.rsplit(".", 1)[1]: v
+            for k, v in loaded.items()
+        }
+    )
 
 
 def _interaction(models):
@@ -124,5 +129,11 @@ def test_heuristic_grade_leaves_judge_fields_none(evals):
 
 
 def test_old_records_still_load(evals):
-    old = {"interaction_id": "i", "metric": "m", "grader": "judge", "is_correct": True, "score": 1.0}
+    old = {
+        "interaction_id": "i",
+        "metric": "m",
+        "grader": "judge",
+        "is_correct": True,
+        "score": 1.0,
+    }
     assert evals.evals_models.GraderResult(**old).judge_model is None

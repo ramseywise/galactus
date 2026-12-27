@@ -84,4 +84,3 @@ def test_job_keeps_pinned_actions_and_read_only_checkout() -> None:
 
 def test_job_checks_the_lifespan_off_per_request_refusal() -> None:
     assert "--lifespan off" in _job()
-
