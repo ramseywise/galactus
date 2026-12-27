@@ -234,9 +234,12 @@ A `contracts` finding is the one exception: its `merge_impact` is fixed by its
 `violation_code` through `_MERGE_IMPACT` in `review/validate.py` and is not adjustable
 here. Arguing a `BY-2` down to a nit is exactly what that table exists to prevent.
 
-The merged list is **session state, not a durable record.** Nothing is written to disk —
-the review artifact in Stage 7 is the output. Do not append findings to a JSONL log or
-any other store; this subsystem has no persistence layer by design.
+The merged list is **session state.** Per-round summaries are written to
+`.claude/notes/review-history/` only (git-ignored), never findings JSONL in the repo. After
+the merge, pipe each finding's `id`, `file`, `quoted_span`, `merge_impact` as a JSON list to
+`uv run python -m review.cli carry --slug <slug> --round <N>`: it saves
+`round-N.jsonl` and returns `new`, `still_open` and `span_gone` against round N-1. `span_gone`
+is not `addressed`: a rewritten or moved defect also loses its span.
 
 ## Stage 5: DoD Assessment
 

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from review.models import MergeImpact, Reporter, ReviewFinding
+from review.models import MergeImpact, PriorFinding, Reporter, ReviewFinding
 
 # Lifted verbatim from `guacamayo/review/sanyi.py`. Authoritative source for the
 # 11 codes is `.claude/skills/review-shared/dimensions/review-contracts-violations.md`.
@@ -252,3 +252,25 @@ def _check_spec_citation(finding: ReviewFinding) -> tuple[bool, str]:
             ),
         )
     return True, ""
+
+
+def classify_prior(prior: list[PriorFinding], repo_root: str) -> dict[str, list[str]]:
+    """Split last round's findings by whether their quoted span is still in the file.
+
+    `span_gone` is not `addressed`: a rewritten or moved defect also loses its span.
+    The span is searched in the whole file (whitespace-normalized) because a prior
+    finding carries no line anchor. An unreadable or empty-span finding is `span_gone`.
+    """
+    result: dict[str, list[str]] = {"span_gone": [], "still_open": []}
+    for p in prior:
+        path = Path(p.file)
+        if not path.is_absolute():
+            path = Path(repo_root) / path
+        try:
+            text = _normalize(path.read_text(errors="replace"))
+        except OSError:
+            text = ""
+        span = _normalize(p.quoted_span)
+        present = bool(span) and span in text
+        result["still_open" if present else "span_gone"].append(p.id)
+    return result

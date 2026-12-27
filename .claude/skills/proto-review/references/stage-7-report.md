@@ -18,6 +18,8 @@ Produce the unified report:
 [Genuine positives, not filler]
 
 ## 5. Blocking Findings
+[First line: `k new, m still open, n span gone`, the counts from `review.cli carry`
+(round 1: all new). `span gone` is not "addressed".]
 [merge_impact: blocker findings with canonical IDs. Print each finding's `protects`
 verbatim beside it, and list the `would_downgrade` / `downgraded` ids from the verdict.]
 

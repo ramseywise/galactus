@@ -192,6 +192,15 @@ class Location(BaseModel):
     symbols: list[str] = Field(default_factory=list)
 
 
+class PriorFinding(BaseModel):
+    """The four fields of a finding that survive into the next review round."""
+
+    id: str
+    file: str
+    quoted_span: str
+    merge_impact: str
+
+
 class Claim(BaseModel):
     title: str
     observation: str

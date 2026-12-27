@@ -13,6 +13,7 @@ worth making. Parity with guacamayo would be `uv add click` — never
     transition-metrics  (no input)        the D10 loop-back count from the ledger
     verdict           < review.json       the merge decision
     round-policy      < entry (opt.)      pass | iterate | escalate; exit 2 on bad input
+    carry             < findings (JSON)   new | still_open | span_gone vs last round; exit 2 on bad input
     diff-hash         (no input)          sha256 of the tree a review looked at
     scope             < paths (lines)     full | lightweight, and the rule that decided
 
@@ -47,7 +48,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from review.diffhash import diff_hash
-from review.models import Capability, ReporterDispatchEntry, ReviewFinding
+from review.models import Capability, PriorFinding, ReporterDispatchEntry, ReviewFinding
 from review.phases import (
     Outcome,
     active_capabilities,
@@ -60,7 +61,13 @@ from review.rounds import round_decision
 from review.scope import review_scope
 from review.signals import active_dimensions, detect_injection, detect_signals, detect_track
 from review.transitions import DEFAULT_LEDGER, read_ledger
-from review.validate import PROTECTS_MODE, anchor_state, apply_protects_rule, validate_finding
+from review.validate import (
+    PROTECTS_MODE,
+    anchor_state,
+    apply_protects_rule,
+    classify_prior,
+    validate_finding,
+)
 from review.verdict import compute_verdict
 
 
@@ -424,6 +431,47 @@ def _round_error(message: str) -> int:
     return 2
 
 
+def _cmd_carry(args: argparse.Namespace) -> int:
+    """Classify last round's findings and save this round's.
+
+    stdin: JSON list of this round's findings (id, file, quoted_span, merge_impact).
+    Prior round is `round-<N-1>.jsonl` under `.claude/notes/review-history/<slug>/`
+    (git-ignored). Output: `new`, `still_open`, `span_gone`. Round 1 has no prior,
+    so every finding is `new`. Exit 2 means bad input.
+    """
+    if not _SLUG.match(args.slug) or ".." in args.slug:
+        return _round_error(f"bad slug {args.slug!r}")
+    if args.round < 1:
+        return _round_error("--round must be >= 1")
+    try:
+        current = [PriorFinding.model_validate(d) for d in json.loads(sys.stdin.read() or "[]")]
+    except (json.JSONDecodeError, ValidationError, TypeError) as e:
+        return _round_error(f"stdin is not a list of findings: {e}")
+    folder = Path(args.repo_root) / HISTORY_DIR / args.slug
+    prior: list[PriorFinding] = []
+    prior_path = folder / f"round-{args.round - 1}.jsonl"
+    if args.round > 1 and prior_path.exists():
+        try:
+            prior = [
+                PriorFinding.model_validate_json(line)
+                for line in prior_path.read_text().splitlines()
+                if line.strip()
+            ]
+        except (OSError, ValidationError) as e:
+            return _round_error(f"prior round file unreadable: {e}")
+    classes = classify_prior(prior, args.repo_root)
+    seen = {p.id for p in prior}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"round-{args.round}.jsonl").write_text(
+        "".join(f.model_dump_json() + "\n" for f in current)
+    )
+    out = {"new": [f.id for f in current if f.id not in seen], **classes}
+    out["prior"] = "found" if prior else "none"
+    json.dump(out, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
 def _cmd_diff_hash(args: argparse.Namespace) -> int:
     """Print the sha256 of the working-tree diff (tracked diff + untracked contents)."""
     try:
@@ -499,6 +547,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rounds.add_argument("--slug", required=True, help="Work-item slug naming the history file.")
     p_rounds.set_defaults(func=_cmd_round_policy)
+
+    p_carry = sub.add_parser(
+        "carry",
+        help="Classify last round's findings (still_open / span_gone / new); findings on stdin.",
+    )
+    p_carry.add_argument("--slug", required=True, help="Work-item slug naming the history folder.")
+    p_carry.add_argument("--round", type=int, required=True, help="This round's number (>= 1).")
+    p_carry.set_defaults(func=_cmd_carry)
 
     p_hash = sub.add_parser("diff-hash", help="Print the hash of the diff a review looked at.")
     p_hash.set_defaults(func=_cmd_diff_hash)

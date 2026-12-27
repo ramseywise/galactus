@@ -2,9 +2,8 @@
 re-attached, and under 500 lines is the documented recommendation.
 
 Bytes (20,000, about 4 bytes a token) are a proxy for the token budget. The allowlist is the
-burn-down of skills not yet split (plan 2026-12-26-scaffold-template-audit.md, Step 6). The
-plan's seven are split; the three left are not in the plan and wait on a human decision.
-Delete the allowlist when it is empty.
+burn-down of skills not yet split (plan 2026-12-26-scaffold-template-audit.md, Step 6). It is
+empty: every skill is split. Add a name here only as a dated, deliberate exception.
 """
 
 from __future__ import annotations
@@ -16,17 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MAX_BYTES = 20_000
 MAX_LINES = 500
-ALLOWLIST: set[str] = {
-    # Not in the plan's list of seven (found 2026-12-27 by this test): over a limit today,
-    # HELD for a human decision whether Step 6 extends to them.
-    "design-system",  # template-only real file, not a symlink
-    "langgraph-persistence",  # 568 lines, under the byte cap
-    "langgraph-human-in-the-loop",  # 532 lines, under the byte cap
-    # Split reverted 2026-12-27: src/prototyper/router.py and checks.py load this file's
-    # stage sections by heading at runtime, so moving them to references/ hands the
-    # prototyper a one-line pointer. Split it together with a router that follows pointers.
-    "proto-design",
-}
+ALLOWLIST: set[str] = set()
 
 
 def skill_files() -> list[Path]:
