@@ -119,6 +119,23 @@ the code no longer follows. Plans and specs also end with a `Not verified` list 
 doc claims but nobody has run or checked, one line each); an empty list says "nothing", not
 "not looked at".
 
+## Implementing an issue
+
+"Implement #N" means `/proto-build #N --to done` (owned by guacamayo, available in every repo). It checks
+the issue is ready, moves it to In Progress, builds, reviews, checks each of the issue's done
+items against the diff, stages the changes and moves the issue to In Review, without asking
+in between. It stops only for a blocker finding, an issue that does not say what to build, or
+something that cannot be undone.
+The human seats in the routing table above still hold; `--to done` is the go.
+
+- **Status moves** set the label and the project board together, in one command. Never edit
+  a workflow label by hand:
+  `uv run --project ~/workspace/guacamayo telemetry --issue-status galactus#<N> <backlog|refinement|blocked|ready|in-progress|in-review>`
+- **The commit message ends with `Closes #N`** when every done item is met, or `Part of #N`
+  when something is left (the rest is commented on the issue, which stays open). `make ship`
+  copies that line into the pull request, and the `pr-issue-link` check fails a pull request
+  with neither. Never `gh issue close`: the merge closes the issue and the board moves it to Done.
+
 ## Rules
 
 - **`uv add`, never `pip install`.** Enforced by `pip_guard.sh`.
