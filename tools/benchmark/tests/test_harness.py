@@ -652,3 +652,49 @@ def test_control_main_exit_codes_and_one_line_per_task(world, capsys, monkeypatc
 def test_control_main_needs_a_task_or_all(world):
     with pytest.raises(SystemExit):
         harness.main(["control"])
+
+
+def test_hidden_problem_is_none_when_every_check_passes(world):
+    (world.hidden / "t").mkdir()
+    assert harness.hidden_problem("t") is None
+    assert harness.read_hidden() is not None
+
+
+@pytest.mark.parametrize(
+    ("breakage", "expected"),
+    [
+        ("unset", "is unset or empty"),
+        ("missing-dir", "does not name an existing directory"),
+        ("under-git", "sits under a git checkout"),
+        ("no-salt", "salt is missing"),
+        ("short-salt", "salt is under 16 bytes"),
+        ("no-suite", "<hidden>/t/ (the task's suite) does not exist"),
+    ],
+)
+def test_hidden_problem_names_the_failing_check(world, monkeypatch, breakage, expected):
+    # Each breakage is one of the causes `HIDDEN_TESTS_NOT_READABLE` folds together; the
+    # control CLI prints this so the owner knows which one to fix.
+    (world.hidden / "t").mkdir()
+    if breakage == "unset":
+        monkeypatch.delenv(HIDDEN_ENV)
+    elif breakage == "missing-dir":
+        monkeypatch.setenv(HIDDEN_ENV, str(world.root / "nope"))
+    elif breakage == "under-git":
+        (world.root / ".git").mkdir()
+    elif breakage == "no-salt":
+        (world.hidden / "salt").unlink()
+    elif breakage == "short-salt":
+        (world.hidden / "salt").write_bytes(b"short")
+    if breakage != "no-suite":
+        assert harness.read_hidden() is None
+    problem = harness.hidden_problem("t" if breakage != "no-suite" else "missing-task")
+    expected = expected.replace("<hidden>/t/", "<hidden>/missing-task/")
+    assert problem is not None and expected in problem
+
+
+def test_control_main_prints_the_hidden_cause(world, capsys):
+    (world.hidden / "salt").unlink()
+    assert harness.main(["control", "t"]) == 1
+    out = capsys.readouterr().out.strip()
+    assert out == f"t: FAILED {reasons.HIDDEN_TESTS_NOT_READABLE} (<hidden>/salt is missing)"
+    assert "0123456789abcdef" not in out

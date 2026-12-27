@@ -555,6 +555,43 @@ def empty_build_control(suite: str, timeout_s: float = 600) -> ControlResult:
     return ControlResult(True, acc.n, 0, acc.canary, None)
 
 
+def hidden_problem(suite: str | None = None) -> str | None:
+    """Which hidden-directory check fails, in words, or None when none does.
+
+    `HIDDEN_TESTS_NOT_READABLE` covers several causes; this names the first one so the owner
+    can fix it. It reads only existence, sizes and `.git` markers: no file content, no test
+    name and no salt value is returned.
+    """
+    value = os.environ.get(HIDDEN_ENV)
+    if not value:
+        return f"{HIDDEN_ENV} is unset or empty"
+    hidden = Path(value)
+    if not hidden.is_dir():
+        return f"{HIDDEN_ENV} does not name an existing directory"
+    resolved = hidden.resolve()
+    try:
+        resolved.relative_to(_CHECKOUT)
+        return f"{HIDDEN_ENV} is inside this checkout"
+    except ValueError:
+        pass
+    marker = next((p for p in (resolved, *resolved.parents) if (p / ".git").exists()), None)
+    if marker is not None:
+        return f"{HIDDEN_ENV} sits under a git checkout ({marker} holds .git)"
+    salt = resolved / SALT_NAME
+    if not salt.is_file():
+        return f"<hidden>/{SALT_NAME} is missing"
+    try:
+        if salt.stat().st_size < MIN_SALT_BYTES:
+            return f"<hidden>/{SALT_NAME} is under {MIN_SALT_BYTES} bytes"
+    except OSError:
+        return f"<hidden>/{SALT_NAME} cannot be read"
+    if suite and not (resolved / suite).is_dir():
+        return f"<hidden>/{suite}/ (the task's suite) does not exist"
+    if _inside(Path(tempfile.gettempdir()), _CHECKOUT):
+        return "the system temp directory is inside this checkout"
+    return None
+
+
 def _task_names() -> list[str]:
     tasks = Path(__file__).resolve().parent / "tasks"
     return sorted(
@@ -577,7 +614,10 @@ def main(argv: list[str] | None = None) -> int:
         if result.ok:
             print(f"{name}: ok n={result.n}")
         else:
-            print(f"{name}: FAILED {result.reason}")
+            line = f"{name}: FAILED {result.reason}"
+            if result.reason == reasons.HIDDEN_TESTS_NOT_READABLE:
+                line += f" ({hidden_problem(name) or 'copy of the suite failed'})"
+            print(line)
             code = 1
     return code
 
