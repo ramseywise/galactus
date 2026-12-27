@@ -26,6 +26,7 @@ from langgraph.types import Command
 {%- endif %}
 
 from observability.spans import invoke_agent_span
+from spend import SpendRefused
 
 from ..route_guard import AuthName, route_guard
 from ..streaming import SENTINEL, StreamGuardUnavailable, TurnSink, encode, get_guard
@@ -464,6 +465,16 @@ async def chat_resume(
                 result = await _graph.ainvoke(None, config)
     return _chat_response(result)
 {%- endif %}
+
+
+@app.exception_handler(SpendRefused)
+async def spend_refused_handler(request: Request, exc: SpendRefused) -> JSONResponse:
+    """A paid call was refused before it left (spend/ledger.py): 503 with the reason
+    (`spend_cap_reached`, `spend_unavailable`) or 409 `duplicate_request`. No provider
+    call was made. On /chat/stream the refusal arrives after the response has started, so
+    it reaches the client as the stream's generic `error` event."""
+    log.warning("spend.refused", extra={"code": exc.code, "path": request.url.path})
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.code})
 
 
 @app.exception_handler(Exception)

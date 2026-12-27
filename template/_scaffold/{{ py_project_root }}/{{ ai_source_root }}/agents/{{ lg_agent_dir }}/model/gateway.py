@@ -13,6 +13,7 @@ import anthropic
 from context_budget.context_budget import cache_stats
 from observability.spans import latency_split
 from observability.tracing import record_cost
+from spend import apaid_call, paid_call
 
 from ..settings import settings
 from .render_flags import LONG_TERM_MEMORY, SUPERVISOR
@@ -150,12 +151,20 @@ def generate(system_prompt: str, user_message: str) -> str:
         # Bypasses agenerate(), so the fake would not cover it: refuse, never reach the API.
         raise RuntimeError(fake_model_config_error() or "LG_FAKE_MODEL=1: generate() is not faked")
     client = get_client()
-    response = client.messages.create(
-        model=settings.lg_model,
-        max_tokens=settings.llm_max_tokens,
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}],
-    )
+    messages = [{"role": "user", "content": user_message}]
+    # Reserve under the spend cap before the call, settle after it (spend/call.py). A
+    # refusal (SpendRefused) raises here and the provider is never called.
+    with paid_call(
+        settings.lg_model, system_prompt, messages, None, settings.llm_max_tokens
+    ) as call:
+        call.mark_sent()
+        response = client.messages.create(
+            model=settings.lg_model,
+            max_tokens=settings.llm_max_tokens,
+            system=system_prompt,
+            messages=messages,
+        )
+        call.record(settings.lg_model, response.usage)
     usage = response.usage
     stats = cache_stats(usage)
     log.info(
@@ -263,14 +272,22 @@ async def agenerate(
     }
     first: float | None = None
     start = _now()
-    async with client.messages.stream(**request) as stream:
-        sink = delta_sink.get()
-        async for delta in stream.text_stream:
-            if first is None:
-                first = _now()
-            if sink is not None:
-                sink(delta)
-        response = await stream.get_final_message()
+    # Reserve under the spend cap before the call, settle after it (spend/call.py). A
+    # refusal (SpendRefused) raises here and the provider is never called; a call that
+    # fails or is cancelled after the request left settles at its estimate, not at zero.
+    async with apaid_call(
+        request["model"], system_prompt, messages, tools, request["max_tokens"]
+    ) as call:
+        call.mark_sent()
+        async with client.messages.stream(**request) as stream:
+            sink = delta_sink.get()
+            async for delta in stream.text_stream:
+                if first is None:
+                    first = _now()
+                if sink is not None:
+                    sink(delta)
+            response = await stream.get_final_message()
+        call.record(request["model"], response.usage)
     end = _now()
     usage = response.usage
     ttft_ms, tokens_per_second = latency_split(start, first, end, usage.output_tokens)

@@ -38,7 +38,7 @@ def indexed_db(tmp_path: Path) -> str:
     build_index(jsonl_path, db_path)
     return db_path
 {% else %}
-{%- if frontend_backend_topology == 'split_service' or has_route_guard %}
+{%- if frontend_backend_topology == 'split_service' or has_route_guard or has_chat_app %}
 import pytest
 
 {% endif -%}
@@ -69,6 +69,19 @@ def _auth_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auth_settings, "auth_disabled", True)
     monkeypatch.setattr(auth_settings, "auth_local_dev", True)
 {% endif %}
+{%- if has_chat_app %}
+
+@pytest.fixture(autouse=True)
+def _spend_cap_env(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every test a cap and a private ledger file, so no test spends or shares state.
+
+    The spend cap has no default (a missing cap refuses every paid call), so a test that
+    drives a gateway needs one set. A test of the refusal deletes the variable itself.
+    """
+    monkeypatch.setenv("SPEND_CAP_USD", "1000")
+    monkeypatch.setenv("SPEND_DB_PATH", str(tmp_path / "spend.sqlite"))
+    monkeypatch.setenv("SPEND_ESTIMATE_USD", "0.01")
+{% endif -%}
 {%- if has_route_guard %}
 
 @pytest.fixture(autouse=True)
