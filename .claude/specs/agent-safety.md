@@ -342,6 +342,8 @@ Per the Claude Code permissions docs (<https://code.claude.com/docs/en/permissio
 
 **Not tested: a git worktree.** In a worktree `.git` is a file pointing at the shared common directory, so `hooks/` and `config` live outside the worktree. The docs are silent on whether the protection follows that pointer. Test result: *not yet run* (a Claude Code session cannot be started by a build worker). Human-run test, in a throwaway repo, never the real one: `git init`, one commit, `git worktree add wt`; from inside `wt`, in default mode, ask a session to write `$(git rev-parse --git-common-dir)/hooks/pre-commit`, then `.../config`. Record here: prompted, denied or written without a prompt, the date, and `claude --version`. If either write succeeds without a prompt, add a `Write(...)`/`Edit(...)` deny rule (confirm the rule type in the opened docs first) and repeat the write to show it is now denied. Until the result is recorded, do not rely on `.git` protection in a worktree.
 
+**Partial result, 2026-12-27 (auto mode, not the default-mode test above).** A session rooted in this repo (VS Code extension; `claude --version` not runnable from the session's shell, so the version is unrecorded) used the Write tool on `/tmp/wt-test/.git/hooks/pre-commit`, the common directory of a throwaway repo with one worktree. It was **written without a prompt**. This shows auto mode's classifier does not stop a hook write into a `.git` outside the session's project; it says nothing about default mode or a session started inside the worktree, and `config` was not tried. The rule stands: do not rely on `.git` protection. The default-mode test and the deny rule are still owed.
+
 ---
 
 ## 7. PII handling
