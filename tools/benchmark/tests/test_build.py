@@ -587,6 +587,24 @@ def test_finish_admits_the_session_count_the_operator_states(env):
     assert env.record("b1")["window"]["sessions"] == 2
 
 
+def test_finish_treats_matched_records_without_a_session_id_as_unmeasured(env):
+    env.clock.at(10, 0)
+    assert env.start(build_id="b1")[0] == 0
+    path = env.spend(10, 5, 300_000)
+    lines = [json.loads(x) for x in path.read_text().splitlines()]
+    for rec in lines:
+        rec.pop("sessionId", None)
+    path.write_text("".join(json.dumps(r) + "\n" for r in lines), encoding="utf-8")
+    env.clock.at(10, 30)
+    assert env.end("b1")[0] == 0
+    code, out = env.finish("b1", "--not-accepted")
+    assert code == 0, out
+    record = env.record("b1")
+    assert record["not_applicable"]["cost_micro_usd"] == reasons.NO_MATCHING_RECORDS
+    settle = env.settles("b1")[-1]
+    assert settle["basis"] == "unmeasured" and settle["micro_usd"] == CAP
+
+
 # ---- schema /5: the harness source at start and finish -----------------------------------------
 
 

@@ -29,7 +29,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -83,6 +83,23 @@ PRICING_LIMITS_LINE = (
     "pricing limits: every figure is a lower bound on these axes, none of which is modeled: a "
     "long-prompt price tier above the 100K base rate, the cache-write time-to-live split (one "
     "write rate is used), batch or priority pricing, and per-use tool fees"
+)
+
+COST_COMPUTED_LINE = (
+    "every cost in this output is computed from token counts at the price table's rates; it is "
+    "not money paid"
+)
+BILLING_TEXT = (
+    "ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set in this shell: the approved billing for "
+    "build sessions is a subscription login, and a key in the launch shell would bill per "
+    "token. Unset it and launch again (only its presence was checked)"
+)
+
+UNREADABLE_WINDOW_TEXT = (
+    "build {id}: the window holds {found} session(s) and {unread} source(s) could not be read, "
+    "and an unreadable file can hide a second session, so the one-session check cannot pass: "
+    "nothing written, marker kept; fix the file's readability and re-run `finish`, otherwise "
+    "`build abort {id} --reason <text>`"
 )
 
 KEPT_LEDGER = "ledger.damaged-"
@@ -701,9 +718,16 @@ def check_preconditions(
             problems.append(PRICE_DATE_TEXT)
     if harness.read_hidden() is None:
         problems.append(HIDDEN_TEXT)
+    if billing_key_present():
+        problems.append(BILLING_TEXT)
     if not projects_dir or not _readable_dir(Path(projects_dir)):
         problems.append(PROJECTS_DIR_TEXT)
     return problems, ledger
+
+
+def billing_key_present() -> bool:
+    """Presence only: the value is never read into a message, a record or a log."""
+    return any(os.environ.get(name) for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))
 
 
 def _readable_dir(path: Path) -> bool:
@@ -810,6 +834,7 @@ def cmd_approve(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) 
         if cap < largest:
             print("note: the cap is below the estimate's largest session; not refused")
         print(REVIEW_LINE)
+        print(COST_COMPUTED_LINE)
         _typed_back(stdin, "ceiling", ceiling)
         _typed_back(stdin, "cap", cap)
         approved_at = _iso(_now())
@@ -982,6 +1007,7 @@ def cmd_start(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) ->
         _write_json_atomic(state / MARKER, marker_obj)
     print(f"started {build_id}: reserved {fmt_usd(cap)} (the per-build cap)")
     print(REVIEW_LINE)
+    print(COST_COMPUTED_LINE)
     return 0
 
 
@@ -1049,6 +1075,7 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
             _remove_marker(state)
             print(f"resumed {args.id}: record kept as written")
             print(PRICING_LIMITS_LINE)
+            print(COST_COMPUTED_LINE)
             return 0
         if settled:
             raise Refusal(
@@ -1068,6 +1095,29 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
             res = read_window(projects_dir, since, until, marker["cwd"])
         except ValueError:
             raise Refusal(PROJECTS_DIR_TEXT) from None
+        if (
+            res.sessions == 0
+            and res.first_timestamp is not None
+            and not isinstance(res.tokens_by_model, str)
+        ):
+            # Matched records that carry no `sessionId` cannot be counted, so the one-session
+            # refusal below cannot run: the window is unmeasured, the same path as zero sessions.
+            res = replace(
+                res,
+                human_turns=reasons.NO_MATCHING_RECORDS,
+                calls=reasons.NO_MATCHING_RECORDS,
+                input_tokens=reasons.NO_MATCHING_RECORDS,
+                output_tokens=reasons.NO_MATCHING_RECORDS,
+                cache_creation_tokens=reasons.NO_MATCHING_RECORDS,
+                cache_read_tokens=reasons.NO_MATCHING_RECORDS,
+                tokens_by_model=reasons.NO_MATCHING_RECORDS,
+            )
+        if res.sessions and res.files_unreadable:
+            raise Refusal(
+                UNREADABLE_WINDOW_TEXT.format(
+                    id=args.id, found=res.sessions, unread=res.files_unreadable
+                )
+            )
         if res.sessions and res.sessions != args.sessions:
             # A window is matched by time and directory, so a second session in the build's
             # directory would add its turns, tokens and cost to this build's record.
@@ -1139,6 +1189,7 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
     print(f"wrote record {args.id}.json; cost {cost}")
     _say_settle(line, reserve["micro_usd"])
     print(PRICING_LIMITS_LINE)
+    print(COST_COMPUTED_LINE)
     if failure is not None:
         print(f"the scorer raised {failure}: the record says acceptance was not run")
         return 1

@@ -21,6 +21,7 @@ from tools.benchmark import reasons
 from tools.benchmark.build import (
     ABORTS,
     APPROVAL,
+    COST_COMPUTED_LINE,
     LEDGER,
     PRICING_LIMITS_LINE,
     REVIEW_LINE,
@@ -48,6 +49,7 @@ STATE_UNRESOLVABLE = "STATE_UNRESOLVABLE"  # footer label only, not a record rea
 
 N1_LINE = "n = 1 per cell: direction, not a rate"
 NOT_ACCEPTED = "not accepted"
+UNMEASURED = "unmeasured"
 NO_CAUGHT_MARK = "reviewer may have read nothing"
 RECOVER_HINT = "stop and ask Ramsey, who runs `build recover` at a terminal"
 REPAIR_HINT = "Ramsey runs `build repair` at a terminal; it drops only an unterminated final line"
@@ -80,12 +82,24 @@ def _cost_cell(record: dict[str, Any]) -> str:
 SOURCE_NOT_RECORDED = "(source not recorded)"
 
 
+def is_unmeasured(record: dict[str, Any]) -> bool:
+    """True when the record's cost is a reason (zero sessions, unreadable window, unpriced model).
+
+    Such a record never reads or counts as accepted: its window did not measure the build, so
+    an acceptance stored beside it cannot be tied to what was measured.
+    """
+    return "cost_micro_usd" in record.get("not_applicable", {})
+
+
 def _acceptance_cell(record: dict[str, Any]) -> str:
     """Counted by the one helper `is_accepted`; a reason or `not accepted`, never bare.
 
     A scored harness acceptance from before schema /5 carries `(source not recorded)`: nothing says
     which harness source scored it, so it must not read as provenance-checked.
     """
+    if is_unmeasured(record):
+        reason = record["not_applicable"]["cost_micro_usd"]
+        return f"{UNMEASURED} ({reason})"
     cell = _acceptance_cell_bare(record)
     acceptance = record.get("acceptance")
     scored = isinstance(acceptance, dict) and "reason" not in acceptance
@@ -196,7 +210,12 @@ def render_records(records: list[dict[str, Any]]) -> list[str]:
     out.append(HEADER)
     for (task, arm), rows in sorted(groups.items()):
         counted = sum(1 for r in rows if r.get("accepted_by") not in ("operator-flag", "untrusted"))
-        out.append(f"-- task {task}, arm {arm}, n = {counted}")
+        accepted = sum(1 for r in rows if is_accepted(r) and not is_unmeasured(r))
+        unmeasured = sum(1 for r in rows if is_unmeasured(r))
+        out.append(
+            f"-- task {task}, arm {arm}, n = {counted}, accepted = {accepted}, "
+            f"{UNMEASURED} = {unmeasured}"
+        )
         for record in sorted(rows, key=lambda r: str(r["build_id"])):
             suffix = (
                 " [operator-flag: excluded]" if record.get("accepted_by") == "operator-flag" else ""
@@ -273,6 +292,7 @@ def render_footer(records: list[dict[str, Any]], state: Path | None, state_note:
         f"isolation: {ISOLATION}",
         REVIEW_LINE,
         PRICING_LIMITS_LINE,
+        COST_COMPUTED_LINE,
     ]
     if state is None:
         out.append(f"aborts: {STATE_UNRESOLVABLE}")

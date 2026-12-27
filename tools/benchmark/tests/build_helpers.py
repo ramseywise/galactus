@@ -254,6 +254,8 @@ def make_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, approved: bool 
     (hidden / harness.SALT_NAME).write_bytes(b"s" * 32)
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     monkeypatch.setenv(build.STATE_ENV, str(state))
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(harness.HIDDEN_ENV, str(hidden))
     clock = Clock()
     monkeypatch.setattr(build, "_now", clock)
