@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 {%- endif %}{{ "\n" }}{%- if primary_chat_agent in ['lg_agent', 'both'] %}
 from agents.{{ lg_agent_dir }}.main import app
 from agents.{{ lg_agent_dir }}.model import gateway as lg_gateway
+from agents.{{ lg_agent_dir }}.model import render_flags
 {%- endif %}
 {%- if include_rag_agent %}
 from agents.rag_agent.main import spend_refused_handler as rag_handler
@@ -29,6 +30,16 @@ from agents.rag_agent.model import gateway as rag_gateway
 from spend import SpendCapReached, SpendUnavailable
 
 Rows = Callable[[], list[tuple[str, float]]]
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+
+# The /chat route test needs a graph that reaches the model with no corpus, store or gate:
+# the same condition as tests/unit/agents/test_fake_model.py. Elsewhere the gateway tests
+# below still prove the refusal; only the route-level check is skipped.
+PATHS_RENDERED = render_flags.LONG_TERM_MEMORY or render_flags.SUPERVISOR
+HAS_CORPUS = {{ has_corpus_pipeline }}
+APPROVAL_GATE = {{ include_approval_gate }}
+CAN_RUN_CHAT = not (PATHS_RENDERED or HAS_CORPUS or APPROVAL_GATE)
+{%- endif %}
 
 
 def _response(text: str = "an answer") -> SimpleNamespace:
@@ -164,6 +175,9 @@ async def test_lg_agenerate_cancelled_after_send_settles_at_the_estimate(
     assert usd > 0.001
 
 
+@pytest.mark.skipif(
+    not CAN_RUN_CHAT, reason="this render needs a corpus, memory, supervisor or gate"
+)
 def test_lg_chat_route_answers_503_spend_unavailable_with_no_provider_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -177,6 +191,9 @@ def test_lg_chat_route_answers_503_spend_unavailable_with_no_provider_call(
     assert client.calls == 0
 
 
+@pytest.mark.skipif(
+    not CAN_RUN_CHAT, reason="this render needs a corpus, memory, supervisor or gate"
+)
 def test_lg_chat_route_answers_503_spend_cap_reached(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SPEND_CAP_USD", "0.0000001")
     client = StreamClient()

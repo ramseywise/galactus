@@ -8,9 +8,9 @@ spend this much?* Counting is code; the model never sees a figure.
 
 ```python
 with paid_call(model, system, messages, tools, max_tokens) as call:
-    call.mark_sent()                      # the request leaves after this line
+    call.mark_sent()  # the request leaves after this line
     response = client.messages.create(...)
-    call.record(model, response.usage)    # settle at the priced cost
+    call.record(model, response.usage)  # settle at the priced cost
 ```
 
 `apaid_call` is the async twin. Before `mark_sent()`, an exception releases the
