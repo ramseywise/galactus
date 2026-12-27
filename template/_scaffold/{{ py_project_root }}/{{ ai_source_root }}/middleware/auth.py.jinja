@@ -92,6 +92,9 @@ def require_auth_config() -> None:
         raise RuntimeError(err)
 
 
+JWKS_CACHE_S = 300  # longest a revoked signing key is still accepted
+
+
 def _get_jwks_client() -> PyJWKClient | None:
     global _jwks_client
     if _jwks_client is not None:
@@ -100,7 +103,10 @@ def _get_jwks_client() -> PyJWKClient | None:
         return None
     try:
         jwks_url = f"{settings.supabase_url}/auth/v1/.well-known/jwks.json"
-        _jwks_client = PyJWKClient(jwks_url, cache_keys=True, timeout=5)
+        # No per-kid LRU (cache_keys): it never expires, so a revoked kid would stay valid
+        # until restart. Every lookup goes through the key-set cache instead, which is
+        # refetched after JWKS_CACHE_S, so a revoked kid is refused within that window.
+        _jwks_client = PyJWKClient(jwks_url, cache_keys=False, lifespan=JWKS_CACHE_S, timeout=5)
         return _jwks_client
     except Exception as e:
         logger.warning(f"JWKS client init failed: {e}")

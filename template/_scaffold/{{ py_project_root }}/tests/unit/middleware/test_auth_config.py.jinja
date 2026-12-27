@@ -133,8 +133,12 @@ def test_empty_secret_with_nothing_else_refuses(configure, client) -> None:
     assert response.json()["detail"] == auth.AUTH_SECRET_REFUSAL
 
 
-@pytest.mark.parametrize("settings", [{"supabase_url": "https://x.example"}, {"supabase_jwt_jwks": True}])
-def test_empty_secret_starts_when_the_hs256_branch_is_unreachable(configure, client, settings) -> None:
+@pytest.mark.parametrize(
+    "settings", [{"supabase_url": "https://x.example"}, {"supabase_jwt_jwks": True}]
+)
+def test_empty_secret_starts_when_the_hs256_branch_is_unreachable(
+    configure, client, settings
+) -> None:
     configure(**settings)
     auth.require_auth_config()  # does not raise
     # No HS256 token is ever accepted: with an empty secret every token goes to JWKS.
@@ -221,7 +225,9 @@ def test_key_service_faults_are_503_never_500(configure, client, monkeypatch, fa
 
 
 @pytest.mark.parametrize("kid", ["unknown", None])
-def test_unknown_or_missing_kid_on_a_healthy_set_is_401(configure, client, monkeypatch, kid) -> None:
+def test_unknown_or_missing_kid_on_a_healthy_set_is_401(
+    configure, client, monkeypatch, kid
+) -> None:
     configure(supabase_url=JWKS_URL)
     key, jwk = _rsa_jwk()
     _serve(monkeypatch, json.dumps({"keys": [jwk]}).encode())
@@ -242,7 +248,12 @@ def test_rs256_header_with_ec_key_is_401(configure, client, monkeypatch) -> None
 def test_rs256_header_with_oct_key_is_401(configure, client, monkeypatch) -> None:
     configure(supabase_url=JWKS_URL)
     rsa_key, _ = _rsa_jwk()
-    oct_jwk = {"kty": "oct", "kid": "o1", "k": "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA", "alg": "HS256"}
+    oct_jwk = {
+        "kty": "oct",
+        "kid": "o1",
+        "k": "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA",
+        "alg": "HS256",
+    }
     _serve(monkeypatch, json.dumps({"keys": [oct_jwk]}).encode())
     response = client.get("/who", headers=_bearer(_rs256(rsa_key, "o1")))
     assert response.status_code == 401
@@ -259,7 +270,7 @@ def test_refresh_fault_after_healthy_set_is_401(configure, client, monkeypatch) 
         # cooldown 0: the default 30 s cooldown suppresses the refetch and the test would
         # pass without exercising it.
         client_ = auth.PyJWKClient(
-            f"{JWKS_URL}/auth/v1/.well-known/jwks.json", cache_keys=True, timeout=5, cooldown_duration=0
+            f"{JWKS_URL}/auth/v1/.well-known/jwks.json", timeout=5, cooldown_duration=0
         )
         monkeypatch.setattr(auth, "_jwks_client", client_)
         _serve(monkeypatch, healthy)
@@ -267,6 +278,24 @@ def test_refresh_fault_after_healthy_set_is_401(configure, client, monkeypatch) 
         assert http.get("/who", headers=_bearer(_rs256(key, "k1"))).status_code == 200
         _serve(monkeypatch, refresh_body)
         assert http.get("/who", headers=_bearer(_rs256(key, "other"))).status_code == expected
+
+
+def test_revoked_kid_is_refused_once_the_key_set_cache_expires(configure, monkeypatch) -> None:
+    """FA-003: a kid removed from the key set stops verifying within JWKS_CACHE_S, not at restart."""
+    configure(supabase_url=JWKS_URL)
+    monkeypatch.setattr(auth, "_jwks_client", None)
+    key, jwk = _rsa_jwk("k1")
+    _, other = _rsa_jwk("k2")
+    _serve(monkeypatch, json.dumps({"keys": [jwk]}).encode())
+    http = TestClient(_app())
+    token = _rs256(key, "k1")
+    assert http.get("/who", headers=_bearer(token)).status_code == 200
+    _serve(monkeypatch, json.dumps({"keys": [other]}).encode())  # k1 revoked upstream
+    # Inside the window the cached set still holds k1: the bounded delay, pinned.
+    assert http.get("/who", headers=_bearer(token)).status_code == 200
+    cached = auth._jwks_client.jwk_set_cache.jwk_set_with_timestamp
+    cached.timestamp -= auth.JWKS_CACHE_S + 1
+    assert http.get("/who", headers=_bearer(token)).status_code == 401
 
 
 def test_jwks_client_is_built_with_a_short_timeout(configure, monkeypatch) -> None:
@@ -336,9 +365,7 @@ def test_placeholder_with_auth_disabled_refuses(configure) -> None:
 
 def test_env_example_copied_with_local_dev_flags_still_refuses(configure) -> None:
     """The placeholder secret line is itself a SUPABASE_* setting, so the waiver is off."""
-    configure(
-        auth_disabled=True, auth_local_dev=True, supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET
-    )
+    configure(auth_disabled=True, auth_local_dev=True, supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET)
     assert auth.auth_config_error(auth_settings, {}) == auth.AUTH_DISABLED_REFUSAL
 
 
@@ -368,7 +395,9 @@ def test_auth_disabled_with_a_real_secret_and_no_marker_never_serves_dev_user(
         },
     ],
 )
-def test_marker_does_not_waive_when_any_supabase_setting_exists(configure, client, settings) -> None:
+def test_marker_does_not_waive_when_any_supabase_setting_exists(
+    configure, client, settings
+) -> None:
     configure(**settings)
     assert auth.auth_config_error(auth_settings, {}) == auth.AUTH_DISABLED_REFUSAL
     assert client.get("/who").status_code == 503
@@ -396,7 +425,9 @@ def test_real_secret_verifies_a_token(configure, client) -> None:
     auth.require_auth_config()
     response = client.get("/who", headers=_bearer(_hs256(REAL_SECRET, sub="u-42")))
     assert response.status_code == 200 and response.json() == {"user_id": "u-42"}
-    assert client.get("/who", headers=_bearer(_hs256("another-secret-" + "y" * 32))).status_code == 401
+    assert (
+        client.get("/who", headers=_bearer(_hs256("another-secret-" + "y" * 32))).status_code == 401
+    )
     assert client.get("/who").status_code == 401
 
 
@@ -511,6 +542,8 @@ def test_env_example_copied_unedited_refuses_to_start(tmp_path: Path, monkeypatc
     monkeypatch.setattr(auth, "settings", copied)
     with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"):
         auth.require_auth_config()
+
+
 {%- if primary_chat_agent in ['lg_agent', 'both'] %}
 
 
@@ -542,4 +575,6 @@ def test_the_app_chat_route_is_503_on_the_placeholder_without_the_lifespan(
     assert response.status_code == 503
     assert response.json()["detail"] == auth.AUTH_SECRET_REFUSAL
     assert spy.calls == []
+
+
 {%- endif %}
