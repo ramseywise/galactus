@@ -171,6 +171,35 @@ after a breach.
 
 ---
 
+## Practice checklist rows
+
+Six rows of the practice checklist, each tied to the capability that satisfies it and
+the evidence `/deploy-check` looks at. This is a six-row slice; the full checklist is
+not in this repo. `/gate-check` G1 picks the rows that apply (`practice_rows_selected`);
+`/deploy-check` reports each as met, partial or missing. Paths are relative to the
+Python project root. The G2 booleans above stay four; these rows are a report.
+
+| Row | Capability | Applies when | Evidence |
+|---|---|---|---|
+{%- if include_idempotency %}
+| R1 | idempotency key claimed before a paid call | `include_idempotency` | `{{ ai_source_root }}/idempotency/claims.py`, `tests/unit/idempotency/` |
+{%- endif %}
+{%- if include_url_fetch %}
+| S3 | safe URL fetch (refuses internal and link-local addresses, re-checks each redirect) | `include_url_fetch` | `core/outbound/fetch.py`, `tests/unit/outbound/` |
+{%- endif %}
+{%- if has_chat_app %}
+{%- if primary_chat_agent in ['adk_agent', 'both'] %}
+| M1/R3 | spend cap that refuses when it cannot check: partial, the ADK model path is not wired (follow-up) | chat or RAG agent | `{{ ai_source_root }}/spend/ledger.py`, `tests/unit/spend/` |
+{%- else %}
+| M1/R3 | spend cap that refuses when it cannot check | chat or RAG agent | `{{ ai_source_root }}/spend/ledger.py`, `tests/unit/spend/` |
+{%- endif %}
+| A3 | route guard: every route is enumerated, a bare route fails a test | chat or RAG agent | `{{ ai_source_root }}/agents/route_guard.py`, `tests/unit/routes/` |
+| D4/T2 | `.env.example` matches the variables the code reads | chat or RAG agent | `tests/unit/test_env_example_documented.py` |
+{#- H4 (surface parity) has no row until a parity test ships: see the plan's step 7. #}
+{%- endif %}
+
+---
+
 ## A/B evaluation (ml ↔ evals bridge)
 
 Canary and ramp decisions are **statistical**, not eyeballed. The bridge

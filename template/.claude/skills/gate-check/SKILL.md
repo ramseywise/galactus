@@ -35,6 +35,7 @@ contract; offer to create it from the template). Note the current `phase`.
 | `base_scaffold_ci_green` | The project renders/builds: latest CI run green (`gh run list`), or locally `make test` + `make lint-check` pass. |
 | `milestones_and_m1_tasks_reviewed` | Milestone doc(s) exist (`.claude/docs/milestones/` or DESIGN.md roadmap section) AND a TASKS.md/first-sprint plan exists AND a `/plan-review` artifact or review note covers them. |
 | `rfc_approved` | RFC.md exists and contains a human-set `Status: APPROVED` line. **Never write that line yourself** — mirror it only. |
+| `practice_rows_selected` | Read `DEPLOYMENT.md`'s `## Practice checklist rows` table and list the rows that render (R1, S3, M1/R3, A3, D4/T2, H4 are the only ones; it is a six-row slice). Report them in the status summary so `/deploy-check` knows what to report at G2. Never add a row that the table does not render; a missing table is reported, not invented. Informational: it does not change a LIFECYCLE.md boolean. |
 
 ### 2. Audit G2 (delivery exit) — when phase is delivery or later
 

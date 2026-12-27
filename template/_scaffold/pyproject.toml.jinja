@@ -79,6 +79,10 @@ dependencies = [
     "pydantic>=2.9.0",
     "pydantic-settings>=2.7.0",
     "httpx>=0.27.0",
+{%- if include_core_etl or include_url_fetch %}
+    # core/outbound/fetch.py imports httpcore directly (it pins the resolved address).
+    "httpcore>=1.0.0",
+{%- endif %}
     "anthropic>=0.40.0",
     "python-dotenv>=1.0.0",
 {%- if is_agent_shaped %}
