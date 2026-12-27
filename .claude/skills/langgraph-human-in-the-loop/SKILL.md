@@ -251,6 +251,8 @@ const getAgeNode = (state: typeof State.State) => {
 
 When running multiple interrupts (parallel interrupts, resume maps): read references/multiple-interrupts.md first.
 
+---
+
 ## Side Effects Before Interrupt Must Be Idempotent
 
 When the graph resumes, the node restarts from the **beginning** — ALL code before `interrupt()` re-runs. In subgraphs, BOTH the parent node and the subgraph node re-execute.

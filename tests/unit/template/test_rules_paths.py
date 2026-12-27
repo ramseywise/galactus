@@ -2,9 +2,9 @@
 short, and points only at files that exist where the rule is rendered.
 
 Static cases read the source trees; the slow case renders the template once and checks the
-pointers in the rendered project. The `refs/python.md` line in the template CLAUDE.md stays
-until a human has recorded that `paths:` loads on the installed Claude Code version (plan
-2026-12-26-scaffold-template-audit.md, Step 4); that case is asserted as present for now.
+pointers in the rendered project. The `refs/python.md` line in the template CLAUDE.md was
+dropped once `paths:` loading was recorded on the installed Claude Code version (plan
+2026-12-26-scaffold-template-audit.md, Step 4); a case asserts it stays gone.
 """
 
 from __future__ import annotations
@@ -68,9 +68,11 @@ def test_teeth_missing_paths_key_and_dangling_pointer_are_caught(tmp_path: Path)
     assert not (tmp_path / ".claude/specs/nope.md").exists()
 
 
-def test_template_claude_md_still_lists_python_ref_until_load_check_passes() -> None:
-    """Flip this (and drop the line) in the same commit that records the manual `paths:` check."""
-    assert "refs/python.md" in (ROOT / "template" / "CLAUDE.md.jinja").read_text()
+def test_template_claude_md_drops_python_ref_after_load_check() -> None:
+    """The manual `paths:` check passed (2026-12-27, Claude Code 2.1.352), so the rule replaces the ref."""
+    text = (ROOT / "template" / "CLAUDE.md.jinja").read_text()
+    assert "refs/python.md" not in text
+    assert ".claude/rules/" in text
 
 
 @pytest.fixture(scope="module")
