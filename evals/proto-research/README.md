@@ -59,6 +59,17 @@ in a stop line is refused unless `--resume-after-stop`. On rerun a case with no 
 called; one whose sidecar matches its output is skipped; an unreadable or foreign sidecar, or an
 output edited after its sidecar, refuses the run before any call.
 
+**Resume lock.** The ledger's `start` line carries a settings fingerprint (model, the four
+rates, `max_output_tokens`, `max_turns`, `max_retries`, `context_limit_tokens`, and a hash of
+`eval_prompts.py`); each `reserve` line carries the case's prompt hash and the arm's tool
+fingerprint (tool names and descriptions). A rerun against an existing ledger, a dry run
+included, refuses before any call when one differs: `settings changed since the run started:
+<key names>`, `prompt changed for <case>`, or `ledger has no settings fingerprint` for a
+ledger written before the lock. It deliberately ignores the cap and `as_of`: raising a cap to
+continue after a `cap` stop is what `--resume-after-stop` is for. A settings change needs a
+new output root, and a new root starts with zero counted spend, so set its cap to the
+remaining budget, not the original cap.
+
 **Sidecar.** Records arm, run id, output hash, retries, query lines, the log rows in the call's
 window, the window, tokens and cost. After a paid call the order is: ledger settle line, then
 `.md` and transcript, then sidecar. If the cost, the log read or the window end fails, a

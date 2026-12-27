@@ -5,6 +5,7 @@
 
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
+warn_needs jq
 
 path=$(claude_path)
 [ -z "$path" ] && exit 0

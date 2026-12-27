@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import itertools
 import json
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -21,8 +22,11 @@ from tools.benchmark.record import (
     SCHEMA_KINDED,
     SCHEMA_PRICED,
     SCHEMA_SCORED,
+    SCHEMA_SOURCED,
     SCORE_TRUST_HONEST,
     SCORE_TRUST_NONE,
+    checkout_source,
+    combine_sources,
     main,
     scan_free_text,
     validate_record,
@@ -66,6 +70,9 @@ OLD_SCHEMA_RECORD = {
         "tool_results_unresolved": 0,
     },
 }
+
+
+CLEAN_SOURCE = {"commit": "a" * 40, "dirty": False, "dirty_paths": []}
 
 
 def make_repo(base: Path, name: str = "app") -> Path:
@@ -150,7 +157,7 @@ def api(
         accepted,
         out,
         acceptance=acceptance,
-        **{"task": "t1", "arm": "pipeline", **kw},
+        **{"task": "t1", "arm": "pipeline", "harness_source": dict(CLEAN_SOURCE), **kw},
     )
 
 
@@ -557,8 +564,8 @@ def test_schema_old_value_new_key_refused() -> None:
 
 def test_writer_emits_the_new_schema_value(world) -> None:
     record = scored_record(world, seeded_defects=seeded())
-    assert record["schema"] == SCHEMA_PRICED != SCHEMA_SCORED != SCHEMA
-    assert record["schema"] != SCHEMA_KINDED and "kind" not in record
+    assert record["schema"] == SCHEMA_SOURCED != SCHEMA_PRICED != SCHEMA_SCORED != SCHEMA
+    assert record["schema"] != SCHEMA_KINDED and record["kind"] == "build"
     validate_record(record)
     assert record["acceptance"]["canary"] == "clean"
 
@@ -714,6 +721,7 @@ def test_accepted_true_is_rejected_without_a_passing_clean_acceptance(world, acc
             True,
             out,
             acceptance=acceptance,
+            harness_source=dict(CLEAN_SOURCE),
             task="t1",
             arm="pipeline",
         )
@@ -928,7 +936,7 @@ def write3(repo, projects, out, **kw) -> dict:
 def test_priced_record_has_an_integer_cost_and_validates(tmp_path, fixture_prices) -> None:
     repo, projects, out = priced_world(tmp_path, [("m-plain", NO_CACHE)])
     record = write3(repo, projects, out)
-    assert record["schema"] == SCHEMA_PRICED
+    assert record["schema"] == SCHEMA_SOURCED
     assert record["metrics"]["cost_micro_usd"] == 10 * 2 + 20 * 10
     assert type(record["metrics"]["cost_micro_usd"]) is int
     assert record["unpriced_models"] == []
@@ -994,7 +1002,16 @@ def test_empty_token_map_gives_a_reason_never_zero(tmp_path, fixture_prices) -> 
 
     result = read_window(projects, SINCE_DT, UNTIL_DT, str(repo))
     result.tokens_by_model = {}
-    record = build_record("b1", result, SINCE_DT, UNTIL_DT, False, task="t1", arm="pipeline")
+    record = build_record(
+        "b1",
+        result,
+        SINCE_DT,
+        UNTIL_DT,
+        False,
+        task="t1",
+        arm="pipeline",
+        harness_source=dict(CLEAN_SOURCE),
+    )
     assert record["not_applicable"]["cost_micro_usd"] == reasons.NO_ASSISTANT_RECORD_IN_WINDOW
     assert "cost_micro_usd" not in record["metrics"]
     validate_record(record)
@@ -1166,7 +1183,7 @@ def test_cli_writes_a_v3_operator_flag_record(world) -> None:
     _, repo, projects, out = world
     assert main(argv(projects, repo, out, arm="unaided-request", task="login-form")) == 0
     record = load(out)
-    assert record["schema"] == SCHEMA_PRICED
+    assert record["schema"] == SCHEMA_SOURCED
     assert record["accepted_by"] == "operator-flag" and record["accepted"] is False
     assert record["arm"] == "unaided-request" and record["task"] == "login-form"
     assert "acceptance" not in record
@@ -1204,3 +1221,188 @@ def test_seeded_defects_not_run_is_accepted_and_a_non_scoring_reason_is_refused(
     bad["seeded_defects"] = {"reason": bad_reason}
     with pytest.raises(ValueError):
         validate_record(bad)
+
+
+# ---- schema /5: harness_source and the dirty rule -----------------------------------------------
+
+DIRTY_SOURCE = {"commit": "b" * 40, "dirty": True, "dirty_paths": ["tools/benchmark/harness.py"]}
+
+
+def v5_fixture() -> dict:
+    return fixture_record("record_v5_build.json")
+
+
+def test_clean_v5_fixture_validates() -> None:
+    validate_record(v5_fixture())
+
+
+def test_v5_without_harness_source_is_refused() -> None:
+    record = v5_fixture()
+    del record["harness_source"]
+    with pytest.raises(ValueError):
+        validate_record(record)
+
+
+def test_dirty_scored_write_is_untrusted_and_not_accepted(world) -> None:
+    record = scored_record(world, harness_source=dict(DIRTY_SOURCE))
+    assert record["accepted"] is False
+    assert record["accepted_by"] == "untrusted" and record["score_trust"] == "untrusted-source"
+    assert record["harness_source"] == DIRTY_SOURCE
+    validate_record(record)
+
+
+@pytest.mark.parametrize("field", ["accepted_by", "score_trust", "accepted"])
+def test_hand_edited_dirty_record_claiming_trust_is_refused(world, field) -> None:
+    record = scored_record(world, harness_source=dict(DIRTY_SOURCE))
+    record[field] = {"accepted_by": "harness", "score_trust": "honest-builder", "accepted": True}[
+        field
+    ]
+    with pytest.raises(ValueError):
+        validate_record(record)
+
+
+def test_untrusted_values_need_a_dirty_scored_v5() -> None:
+    record = v5_fixture()
+    record.update(accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
+    with pytest.raises(ValueError):  # clean source
+        validate_record(record)
+
+
+def test_v3_cannot_carry_harness_source_or_untrusted() -> None:
+    record = fixture_record("record_v3.json")
+    with pytest.raises(ValueError):
+        validate_record(record | {"harness_source": dict(DIRTY_SOURCE)})
+    record.update(accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
+    with pytest.raises(ValueError):
+        validate_record(record)
+    for name in ("record_v1.json", "record_v2.json", "record_v3.json", "record_v4_build.json"):
+        validate_record(fixture_record(name))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"commit": "a" * 40, "dirty": True, "dirty_paths": []},
+        {"commit": "a" * 40, "dirty": False, "dirty_paths": ["x.py"]},
+        {"commit": "XYZ", "dirty": False, "dirty_paths": []},
+        {"commit": "a" * 40, "dirty": True, "dirty_paths": ["../x"]},
+        {"commit": "a" * 40, "dirty": True, "dirty_paths": ["/abs/x"]},
+        {"commit": "a" * 40, "dirty": True, "dirty_paths": ["/Users/someone/x"]},
+        {"commit": "a" * 40, "dirty": False},
+    ],
+)
+def test_bad_harness_source_is_refused(source) -> None:
+    record = v5_fixture()
+    record["harness_source"] = source
+    with pytest.raises(ValueError):
+        validate_record(record)
+
+
+def test_sentinel_dirty_paths_validate() -> None:
+    for sentinel in ("<git unreadable>", "HEAD"):
+        record = v5_fixture()
+        record["harness_source"] = {"commit": "unknown", "dirty": True, "dirty_paths": [sentinel]}
+        record.update(accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
+        validate_record(record)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def source_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "srcrepo"
+    for rel in (
+        "tools/benchmark/harness.py",
+        "tools/benchmark/tasks/t1/spec.md",
+        "tools/benchmark/tests/test_x.py",
+        "tools/benchmark/records/r.json",
+        "pyproject.toml",
+    ):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("x\n", encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A", "-f")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    return repo
+
+
+def test_checkout_source_clean(source_repo) -> None:
+    got = checkout_source(source_repo)
+    assert got["dirty"] is False and got["dirty_paths"] == []
+    assert re.fullmatch(r"[0-9a-f]{40}", got["commit"])
+
+
+def test_checkout_source_modified_and_untracked_in_scope(source_repo) -> None:
+    (source_repo / "tools/benchmark/harness.py").write_text("y\n", encoding="utf-8")
+    (source_repo / "tools/benchmark/tasks/t1/new.py").write_text("z\n", encoding="utf-8")
+    got = checkout_source(source_repo)
+    assert got["dirty"] is True
+    assert got["dirty_paths"] == [
+        "tools/benchmark/harness.py",
+        "tools/benchmark/tasks/t1/new.py",
+    ]
+
+
+def test_checkout_source_out_of_scope_stays_clean(source_repo) -> None:
+    (source_repo / "tools/benchmark/tests/test_x.py").write_text("y\n", encoding="utf-8")
+    (source_repo / "tools/benchmark/records/r.json").write_text("y\n", encoding="utf-8")
+    (source_repo / "README.md").write_text("y\n", encoding="utf-8")
+    assert checkout_source(source_repo)["dirty"] is False
+
+
+def test_checkout_source_does_not_depend_on_cwd(source_repo, monkeypatch) -> None:
+    (source_repo / "tools/benchmark/harness.py").write_text("y\n", encoding="utf-8")
+    (source_repo / "tools/benchmark/tests/test_x.py").write_text("y\n", encoding="utf-8")
+    monkeypatch.chdir(source_repo / "tools" / "benchmark")
+    got = checkout_source(source_repo)
+    assert got["dirty_paths"] == ["tools/benchmark/harness.py"]  # tests/ not matched by glob
+
+
+def test_checkout_source_without_git_is_unknown_and_dirty(tmp_path) -> None:
+    got = checkout_source(tmp_path / "nope")
+    assert got == {"commit": "unknown", "dirty": True, "dirty_paths": ["<git unreadable>"]}
+    record = v5_fixture()
+    record["harness_source"] = got
+    record.update(accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
+    validate_record(record)
+
+
+def test_default_harness_source_reads_the_checkout(world, monkeypatch) -> None:
+    from tools.benchmark import record as record_module
+
+    seen = {}
+
+    def fake(*a, **k):
+        seen["called"] = True
+        return dict(DIRTY_SOURCE)
+
+    monkeypatch.setattr(record_module, "checkout_source", fake)
+    _, repo, projects, out = world
+    write_record(
+        "b9",
+        projects,
+        str(repo),
+        SINCE_DT,
+        UNTIL_DT,
+        True,
+        out,
+        acceptance=scored(),
+        task="t1",
+        arm="pipeline",
+    )
+    assert seen and load(out, "b9")["harness_source"] == DIRTY_SOURCE
+
+
+def test_combine_sources() -> None:
+    clean_a = {"commit": "a" * 40, "dirty": False, "dirty_paths": []}
+    clean_b = {"commit": "b" * 40, "dirty": False, "dirty_paths": []}
+    dirty = {"commit": "a" * 40, "dirty": True, "dirty_paths": ["pyproject.toml"]}
+    assert combine_sources(clean_a, clean_a)["dirty"] is False
+    assert combine_sources(clean_a, clean_b) == {
+        "commit": "a" * 40,
+        "dirty": True,
+        "dirty_paths": ["HEAD"],
+    }
+    assert combine_sources(clean_a, dirty)["dirty_paths"] == ["pyproject.toml"]

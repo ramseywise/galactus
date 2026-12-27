@@ -401,12 +401,19 @@ def test_one_cap_across_arms_and_a_stop_blocks_the_rerun(tmp_path: Path) -> None
     assert resumed.spent_usd <= 2.0
 
 
+def start_settings(tmp_path: Path, arm: str = "grounded") -> dict:
+    """The global fingerprint a start line carries for the default prices file."""
+    fingerprint = er.settings_fingerprint(er.load_prices(prices_file(tmp_path)), arm)
+    fingerprint.pop("tools")
+    return fingerprint
+
+
 @pytest.mark.parametrize("reason", ["reservation_exceeded", "cap_exceeded", "cap"])
 def test_a_ledger_ending_in_a_stop_refuses_unless_resumed(tmp_path: Path, reason: str) -> None:
     root = tmp_path / "root"
     root.mkdir()
     rows = [
-        {"kind": "start", "run_id": "r1", "ts": "t"},
+        {"kind": "start", "run_id": "r1", "ts": "t", "settings": start_settings(tmp_path)},
         {"kind": "stop", "run_id": "r1", "arm": "grounded", "stop": reason, "ts": "t"},
     ]
     (root / "ledger.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -934,3 +941,79 @@ def test_the_dry_run_over_the_real_cases_makes_zero_calls_for_every_arm(tmp_path
         )
         assert len(summary.to_run) == len(real_cases) and not math.isnan(summary.planned_usd)
     assert not (tmp_path / "R").exists()
+
+
+# --- resume lock: settings fingerprint and prompt hash ---------------------
+
+
+def first_run(tmp_path: Path, root: Path, arm: str = "grounded") -> None:
+    go(tmp_path, root=root, arm=arm)
+    start = ledger_lines(root)[0]
+    assert "settings" in start and "tools" not in start["settings"]
+    assert all("prompt_sha256" in r for r in ledger_lines(root) if r["kind"] == "reserve")
+
+
+def assert_refused_without_a_call(tmp_path: Path, root: Path, match: str, **kw) -> None:
+    before = (root / "ledger.jsonl").read_bytes()
+    for approve in (False, True):  # the dry run refuses too
+        with pytest.raises(er.RunnerRefused, match=match):
+            go(tmp_path, root=root, approve=approve, call=boom, **kw)
+    assert (root / "ledger.jsonl").read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("changes", "key"),
+    [
+        ({"model": "other-model"}, "model"),
+        ({"input_per_mtok": 99}, "input_per_mtok"),
+        ({"max_output_tokens": 123}, "max_output_tokens"),
+        ({"max_turns": 7}, "max_turns"),
+    ],
+)
+def test_a_changed_setting_refuses_a_resume(tmp_path: Path, changes: dict, key: str) -> None:
+    root = tmp_path / "root"
+    first_run(tmp_path, root)
+    prices = prices_file(tmp_path, **changes)
+    assert_refused_without_a_call(
+        tmp_path, root, f"settings changed since the run started: .*{key}", prices=prices
+    )
+
+
+def test_a_changed_case_prompt_refuses_a_resume(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    first_run(tmp_path, root)
+    changed = cases()
+    changed[1] = Case("case-2", "rag", "a different prompt", "min", "small")
+    assert_refused_without_a_call(tmp_path, root, "prompt changed for case-2", case_list=changed)
+
+
+def test_a_changed_judge_prompt_source_refuses_a_resume(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "root"
+    first_run(tmp_path, root)
+    edited = tmp_path / "eval_prompts.py"
+    edited.write_text("# a different judge prompt\n")
+    monkeypatch.setattr(er, "_PROMPTS_SOURCE", edited)
+    assert_refused_without_a_call(tmp_path, root, "settings changed .*prompts_sha256")
+
+
+def test_a_changed_tool_description_refuses_a_resume(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "root"
+    first_run(tmp_path, root)
+    monkeypatch.setitem(er.TOOL_DESCRIPTIONS, "search_wiki", "now does something else")
+    assert_refused_without_a_call(tmp_path, root, "settings changed since the run started: tools")
+
+
+def test_a_higher_cap_resumes_and_as_of_is_ignored(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    first_run(tmp_path, root)
+    prices = prices_file(tmp_path, as_of="2030-01-01")
+    again = go(tmp_path, root=root, approve=False, cap=500, prices=prices)
+    assert again.run_id == ledger_lines(root)[0]["run_id"]
+
+
+def test_a_legacy_start_line_without_settings_refuses(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "ledger.jsonl").write_text(json.dumps({"kind": "start", "run_id": "r1"}) + "\n")
+    with pytest.raises(er.RunnerRefused, match="ledger has no settings fingerprint"):
+        go(tmp_path, root=root, approve=False, call=boom)

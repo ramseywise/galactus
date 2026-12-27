@@ -3,6 +3,7 @@
 set -euo pipefail
 
 source "$(dirname "$0")/lib.sh"
+warn_needs jq
 
 # Advisory only (always exit 0): heavy Bash usage in one session without task
 # tracking. Fires exactly once, at Bash call #100, keyed by session id.

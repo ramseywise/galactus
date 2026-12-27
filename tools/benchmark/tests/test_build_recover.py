@@ -290,12 +290,15 @@ def test_ids_come_from_every_source(env):
     (env.records / "rec2-r2.json").write_text(
         json.dumps({"schema": build.SCHEMA_PRICED, "metrics": {}}), encoding="utf-8"
     )
+    (env.records / "rec3-r2.json").write_text(
+        json.dumps({"schema": "benchmark-record/5", "metrics": {}}), encoding="utf-8"
+    )
     (env.records / "old.json").write_text('{"schema": "other"}', encoding="utf-8")
     (env.state / build.ABORTS).write_text('{"id": "AB1"}\n', encoding="utf-8")
     path(env).write_bytes(b"#\n")
     code, out = recover(env)
     assert code == 0, out
-    assert recovered(env)["ids"] == ["ab1", "open1", "rec1", "rec2"]
+    assert recovered(env)["ids"] == ["ab1", "open1", "rec1", "rec2", "rec3"]
     assert "build abort open1" in out
 
 

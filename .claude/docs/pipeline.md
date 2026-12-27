@@ -57,11 +57,33 @@ phases. `Status:` is a state machine, not a label — a hook rejects values outs
 `RESEARCH → RESEARCHED → PLANNED → REFINED → READY → IN_PROGRESS → EXECUTED → COMPLETE`
 (plus `SUPERSEDED`). One work item per plan doc.
 
+Legal edges (10, + SUPERSEDED from any state):
+
+- RESEARCH → RESEARCHED
+- RESEARCHED → PLANNED
+- RESEARCH → PLANNED (small plans skip the research phase)
+- PLANNED → REFINED
+- PLANNED → READY (refine skipping `REFINED`)
+- REFINED → READY
+- READY → IN_PROGRESS
+- IN_PROGRESS → EXECUTED
+- EXECUTED → PLANNED (review loop-back, bounded at 2)
+- EXECUTED → COMPLETE
+- any → SUPERSEDED
+
+Conflict — resolved (CLAUDE.md order, step 3): pipeline.md listed only the linear chain; plan_status_validate.sh LEGAL_EDGES (hook-enforced) also allows RESEARCH→PLANNED, PLANNED→READY, EXECUTED→PLANNED. The hook wins; the prose now matches.
+
 Hook rules a writer trips over:
 
 - A **new** plan doc must not carry `From:` — there is no prior state to come from.
 - Every later `Status:` change should declare `From: <prior>`; the PreToolUse hook checks
   it against the state on disk, the PostToolUse hook against the legal-edge table.
+- `From:` must be in the **same Edit** as the `Status:` change; a move with no `From:` in
+  that write is rejected, naming the `From:` line to add.
+- `COMPLETE` also needs every step marked (`### Step N ✓ DONE — <date>` or
+  `Step N SKIPPED: <reason>`; `HELD` is not a mark) and a `Review-ref:` (`self`, an
+  existing path, or a run id). Plans dated before 2026-12-26 are exempt from the step rule.
+- `EXECUTED → PLANNED` needs a fresh `Reason:` line added by that same edit.
 - `RESEARCHED` requires `### Course grounding` under `## Research`.
 - `EXECUTED` requires `Review:`; `COMPLETE` requires `Review: passed` and `Completed:`;
   `SUPERSEDED` requires `Superseded-by:`.

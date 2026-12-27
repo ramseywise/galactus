@@ -153,7 +153,8 @@ needs them, are verifiable system states ("a service key returns real rows from
 ### Loop-back exhaustion
 
 This skill is the destination of the `EXECUTED → PLANNED` loop-back: review found blockers
-and the work returns here to be re-planned. **That loop is bounded at 2.** A re-plan is a
+and the work returns here to be re-planned. Each arrival writes a fresh `Reason:` (the
+transition hook rejects the move without a `Reason:` line the edit adds). **That loop is bounded at 2.** A re-plan is a
 session, not a re-dispatch, so the bound is not the 1 used for cheap retries.
 
 On the third arrival — the bound exhausted — do not re-plan again. The work is mis-scoped
@@ -174,7 +175,7 @@ is what a hand-edited `Status:` would have destroyed. Count arrivals from the do
 
 When the plan is execute-ready (review verdict passes):
 
-1. **Set `Status: PLANNED`** on the plan doc.
+1. **Set `Status: PLANNED`** on the plan doc, and write `From: <prior>` in the same Edit as `Status:` (the hook rejects a status move with no `From:`). When the prior status is `EXECUTED` (the review loop-back), also add a fresh `Reason:` line saying what the review found; a `Reason:` already in the doc from an earlier loop-back does not count.
 
 2. **Compact** — `/compact "phase: plan → execute"` (already called in review mode above; if not yet called, call now).
 

@@ -273,7 +273,7 @@
                 "title": "Review engine",
                 "lines": [
                   "review/, stdlib CLI",
-                  "7 subcommands",
+                  "11 subcommands",
                   "pure verdict"
                 ],
                 "state": "built",
@@ -1381,7 +1381,7 @@
                 [
                   "CLI",
                   "`review/cli.py`",
-                  "Seven subcommands on `argparse`; exit codes carry routing outcomes",
+                  "Eleven subcommands on `argparse`; exit codes carry routing outcomes",
                   "@built"
                 ],
                 [

@@ -1,0 +1,12 @@
+known miss: the testing reporter is not expected to flag this one (no detector; needs a human read).
+
+diff --git a/tests/test_area.py b/tests/test_area.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_area.py
+@@ -0,0 +1,5 @@
++from geo.area import rect_area
++
++
++def test_rect_area():
++    assert rect_area(3, 4) == 3 * 4  # re-implements rect_area's body

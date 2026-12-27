@@ -43,7 +43,8 @@ the session's — so that repo's own sessions and /wake find them (pointers, not
    result: stop and report it rather than treating "no phases" as "nothing to do."
 2. Read the active doc fully; set its `Status:` line to `IN_PROGRESS` before starting (one
    token, no suffix — extra detail goes in `Outstanding:` on the next line). Write `From:`
-   alongside it, naming the state you are advancing *from* — `From: READY` on the normal
+   alongside it, in the same Edit as `Status:` (the hook rejects a status move with no
+   `From:`), naming the state you are advancing *from* — `From: READY` on the normal
    path. Take the value from the doc's own `Status:` line **before** you overwrite it; do
    not assume `READY`. If the operator waved the skill through from `PLANNED` or `REFINED`
    (step 1), that unadvanced state is what `From:` must name, and the hook will reject the
@@ -87,7 +88,7 @@ For each step in the plan:
    - Tests: <file> — N tests
    - Deviations: none | <description>
    ```
-6. **Mark done**: `Step N ✓ DONE — <date>` in the active doc
+6. **Mark done**: `### Step N ✓ DONE — <date>` under the plan's `## Execution log` (create the heading if absent); a step not done is `Step N SKIPPED: <reason>`. The transition hook rejects `COMPLETE` while a step the plan lists is neither `✓ DONE` nor `SKIPPED: <reason>`.
 7. **Report**: step completion summary. If context is heavy or mid-plan, suggest `/compact "step N: <title>"` — the PreCompact hook writes a checkpoint and compacts so the next step starts clean. Wait for user confirmation.
 
 ## Hard stops — do not proceed if:

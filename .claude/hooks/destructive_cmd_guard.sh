@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
+guard_needs_jq
 cmd=$(claude_command)
 # Match the stripped text so prose that merely names a destructive command in a heredoc
 # body does not trip the guard; log the command as written.

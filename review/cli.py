@@ -1,4 +1,4 @@
-"""Command-line surface for the review core. Seven subcommands, stdlib only.
+"""Command-line surface for the review core. Stdlib only.
 
 `argparse`, not `click`: `click` is not in galactus's dependency tree, and
 adding a dependency for seven subcommands in one small file is not a trade
@@ -12,6 +12,10 @@ worth making. Parity with guacamayo would be `uv add click` — never
     resolve-capability  <name> (argv)     does this capability's advisor load?
     transition-metrics  (no input)        the D10 loop-back count from the ledger
     verdict           < review.json       the merge decision
+    round-policy      < entry (opt.)      pass | iterate | escalate; exit 2 on bad input
+    carry             < findings (JSON)   new | still_open | span_gone vs last round; exit 2 on bad input
+    diff-hash         (no input)          sha256 of the tree a review looked at
+    scope             < paths (lines)     full | lightweight, and the rule that decided
 
 Two subcommands carry a routing outcome in the exit code rather than a payload
 verdict. `derive-phases` exits 1 when the doc could not be routed, which is
@@ -36,12 +40,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import subprocess
 import sys
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from review.models import Capability, ReporterDispatchEntry, ReviewFinding
+from review.diffhash import diff_hash
+from review.models import Capability, PriorFinding, ReporterDispatchEntry, ReviewFinding
 from review.phases import (
     Outcome,
     active_capabilities,
@@ -50,9 +57,17 @@ from review.phases import (
     read_doc_signals,
     resolve_capability_agent,
 )
+from review.rounds import round_decision
+from review.scope import review_scope
 from review.signals import active_dimensions, detect_injection, detect_signals, detect_track
 from review.transitions import DEFAULT_LEDGER, read_ledger
-from review.validate import anchor_state, validate_finding
+from review.validate import (
+    PROTECTS_MODE,
+    anchor_state,
+    apply_protects_rule,
+    classify_prior,
+    validate_finding,
+)
 from review.verdict import compute_verdict
 
 
@@ -330,11 +345,15 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
     except (TypeError, ValueError) as e:
         return _payload_error("schema", str(e))
 
+    findings, flagged = apply_protects_rule(findings)
     decision = compute_verdict(findings, dispatch, injection_hits, validation_failures)
     unanchored = [f.id for f in findings if anchor_state(f) == "unanchored"]
     json.dump(
         {
             "merge_decision": decision.value,
+            # Blockers with no `protects`. `report` mode: listed, verdict unchanged.
+            # `enforce` mode: the same ids, already downgraded before the ladder ran.
+            ("downgraded" if PROTECTS_MODE == "enforce" else "would_downgrade"): flagged,
             # Counted apart, never folded into the decision: the ladder reads
             # severity, and this says how many findings rest on an unmatched quote.
             "evidence": {
@@ -347,6 +366,119 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
         indent=2,
     )
     sys.stdout.write("\n")
+    return 0
+
+
+def _cmd_scope(args: argparse.Namespace) -> int:
+    """Decide Full or Lightweight review scope. Changed paths arrive one per line on stdin.
+
+    Empty stdin is a result, not an error: `review_scope` returns `full` / `no-paths`.
+    """
+    paths = [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
+    types = [t.strip() for t in (args.commit_types or "").split(",") if t.strip()]
+    scope, rule = review_scope(paths, args.branch or "", types, bool(args.plan_doc))
+    json.dump({"scope": scope, "rule": rule}, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+HISTORY_DIR = ".claude/notes/review-history"
+_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _cmd_round_policy(args: argparse.Namespace) -> int:
+    """Decide pass / iterate / escalate from the round history for `--slug`.
+
+    History lives at `.claude/notes/review-history/<slug>.json` (git-ignored, machine
+    local). An optional round entry on stdin is appended first. A missing file is
+    reported as `"history": "none"`, because a reset count reads like a first round.
+    Exit 2 means bad input or a corrupt file; callers treat it as `escalate`.
+    """
+    if not _SLUG.match(args.slug) or ".." in args.slug:
+        return _round_error(f"bad slug {args.slug!r}")
+    path = Path(args.repo_root) / HISTORY_DIR / f"{args.slug}.json"
+    history: list = []
+    state = "none"
+    if path.exists():
+        try:
+            history = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            return _round_error(f"history file unreadable: {e}")
+        if not isinstance(history, list):
+            return _round_error("history file must hold a JSON list")
+        state = "found"
+    raw = sys.stdin.read().strip()
+    if raw:
+        try:
+            history.append(json.loads(raw))
+        except json.JSONDecodeError as e:
+            return _round_error(f"stdin entry is not valid JSON: {e}")
+    try:
+        decision = round_decision(history)
+    except ValueError as e:
+        return _round_error(str(e))
+    if raw:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(history, indent=2) + "\n")
+    json.dump({**decision, "history": state}, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def _round_error(message: str) -> int:
+    json.dump({"error": "invalid_input", "message": message}, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 2
+
+
+def _cmd_carry(args: argparse.Namespace) -> int:
+    """Classify last round's findings and save this round's.
+
+    stdin: JSON list of this round's findings (id, file, quoted_span, merge_impact).
+    Prior round is `round-<N-1>.jsonl` under `.claude/notes/review-history/<slug>/`
+    (git-ignored). Output: `new`, `still_open`, `span_gone`. Round 1 has no prior,
+    so every finding is `new`. Exit 2 means bad input.
+    """
+    if not _SLUG.match(args.slug) or ".." in args.slug:
+        return _round_error(f"bad slug {args.slug!r}")
+    if args.round < 1:
+        return _round_error("--round must be >= 1")
+    try:
+        current = [PriorFinding.model_validate(d) for d in json.loads(sys.stdin.read() or "[]")]
+    except (json.JSONDecodeError, ValidationError, TypeError) as e:
+        return _round_error(f"stdin is not a list of findings: {e}")
+    folder = Path(args.repo_root) / HISTORY_DIR / args.slug
+    prior: list[PriorFinding] = []
+    prior_path = folder / f"round-{args.round - 1}.jsonl"
+    if args.round > 1 and prior_path.exists():
+        try:
+            prior = [
+                PriorFinding.model_validate_json(line)
+                for line in prior_path.read_text().splitlines()
+                if line.strip()
+            ]
+        except (OSError, ValidationError) as e:
+            return _round_error(f"prior round file unreadable: {e}")
+    classes = classify_prior(prior, args.repo_root)
+    seen = {p.id for p in prior}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"round-{args.round}.jsonl").write_text(
+        "".join(f.model_dump_json() + "\n" for f in current)
+    )
+    out = {"new": [f.id for f in current if f.id not in seen], **classes}
+    out["prior"] = "found" if prior else "none"
+    json.dump(out, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def _cmd_diff_hash(args: argparse.Namespace) -> int:
+    """Print the sha256 of the working-tree diff (tracked diff + untracked contents)."""
+    try:
+        print(diff_hash(args.repo_root))
+    except (OSError, subprocess.CalledProcessError) as e:
+        sys.stderr.write(f"diff-hash failed: {e}\n")
+        return 1
     return 0
 
 
@@ -400,6 +532,32 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Path to the transition ledger (default: {DEFAULT_LEDGER}).",
     )
     p_metrics.set_defaults(func=_cmd_transition_metrics)
+
+    p_scope = sub.add_parser(
+        "scope", help="Decide review scope: changed paths on stdin, one per line."
+    )
+    p_scope.add_argument("--branch", default="", help="Current branch name.")
+    p_scope.add_argument("--plan-doc", default="", help="Path of the matching plan doc, if any.")
+    p_scope.add_argument("--commit-types", default="", help="Comma-separated commit types.")
+    p_scope.set_defaults(func=_cmd_scope)
+
+    p_rounds = sub.add_parser(
+        "round-policy",
+        help="pass / iterate / escalate from the round history; optional round entry on stdin.",
+    )
+    p_rounds.add_argument("--slug", required=True, help="Work-item slug naming the history file.")
+    p_rounds.set_defaults(func=_cmd_round_policy)
+
+    p_carry = sub.add_parser(
+        "carry",
+        help="Classify last round's findings (still_open / span_gone / new); findings on stdin.",
+    )
+    p_carry.add_argument("--slug", required=True, help="Work-item slug naming the history folder.")
+    p_carry.add_argument("--round", type=int, required=True, help="This round's number (>= 1).")
+    p_carry.set_defaults(func=_cmd_carry)
+
+    p_hash = sub.add_parser("diff-hash", help="Print the hash of the diff a review looked at.")
+    p_hash.set_defaults(func=_cmd_diff_hash)
 
     p_verdict = sub.add_parser("verdict", help="Compute the merge decision.")
     p_verdict.set_defaults(func=_cmd_verdict)

@@ -194,51 +194,7 @@ to fix.
 
 ### Give every finding a disposition
 
-Verify the load-bearing findings against the plan and the code first. Then settle each one,
-using the `decision_impact` the advisor gave it (`decide-shared/references/claim-schema.md`):
-
-| Impact | Blocks READY? | Disposition |
-|---|---|---|
-| `fatal` | **Yes, until closed** | `fixed` (the plan's text changed) or `refuted` (with `file:line` evidence) |
-| `costly` | No | `fixed`, `refuted`, `test` (a named test, written into the step that must pass it), or `accepted` (a limit, with its reason) |
-| `recoverable`, `cosmetic` | No | any of the above; default `accepted` |
-
-- **Fatal means executing the plan as written would** cause a loss that cannot be undone, spend
-  without a bound, produce a wrong result the plan's own verification would report as right,
-  or reach a step that cannot be carried out. Change the advisor's impact only with a written
-  reason, in either direction. Low confidence is not such a reason: a `speculative` + `fatal`
-  finding stays fatal until something refutes it.
-- **A fatal finding is never `test` or `accepted`.** Accepting one is Ramsey's call (Stage 5).
-- **`test` is a commitment.** The test's name goes in a step's verification line, so execute
-  writes it and `/proto-review` checks it. A test named only in the findings table is an open
-  finding.
-- Prefer `test` to more plan prose. If a ten-line test would settle it, the plan is the wrong
-  place to argue it.
-
-Record them in the plan doc under `### Gate findings`: `| ID | Impact | Finding | Disposition |
-Where |`.
-
-This dispatch is a **CROSS** call: an adversarial capability aimed at the artifact, with
-context deliberately withheld. Its outcome is what the `Epistemic:` axis records.
-
-**Which capabilities are live here is derived, not recalled.** Ask the router rather than
-working from this list — the list is documentation and can drift; the derivation reads the
-doc's own state:
-
-```bash
-python3 -c "import json,sys;print(json.dumps({'doc':open(sys.argv[1]).read()}))" \
-  <plan-doc-path> | uv run python -m review.cli derive-phases
-```
-
-`capabilities.active` names what is callable at this point in the pipeline; `refine` is
-the scheduled call site for `assumption_audit` and `fog`. Every capability not active
-comes back in `capabilities.skipped` **with a reason** — the two halves are mandatory-
-complete, so a capability cannot silently vanish from the table. Exit 1 means the doc did
-not route at all: that is a derivation failure, not "no capabilities apply," and it must
-not be recorded as a clean skip.
-
-The risk conditions above still gate whether you *dispatch*. Derivation says what is
-callable; the conditions say whether calling is warranted.
+When running Stage 3 (giving every finding a disposition): read references/finding-dispositions.md first.
 
 ### Write the epistemic state
 
@@ -317,7 +273,8 @@ Write `Status:` with a single Edit to the existing line. It must remain exactly 
 canonical token — `plan_status_validate.sh` rejects suffixes, so
 `READY (pending review)` blocks the write.
 
-Write `From:` alongside it, naming the state you are advancing *from* — `From: PLANNED`
+Write `From:` alongside it, in the same Edit as `Status:` (the hook rejects a status move
+with no `From:` in the same write), naming the state you are advancing *from* — `From: PLANNED`
 for `PLANNED → REFINED`, `From: REFINED` for `REFINED → READY`. The hook validates the
 pair against the legal-edge table and rejects a skipped state.
 
@@ -369,75 +326,5 @@ recommended option.
 
 ## Output
 
-```markdown
-## Refinement — <slug>
+When running the Output step or reviewing this skill's failure modes: read references/output-and-failure-modes.md first.
 
-**Verdict**: READY | REFINED | NEEDS-SPLIT | NOT-READY
-**Status**: PLANNED → <new state, or "unchanged">
-**Path**: Light | Full — <one-line reason, incl. any escape back to Full>
-
-### Trio
-PM / Designer / EM cards. Disagreements stated, not averaged.
-One compressed card of ≤3 sentences on the Light path.
-
-### Definition of Ready
-The seven checks, each pass/fail/n-a with one line of evidence.
-
-### Failure pass
-`fog-advisor` findings with their dispositions, or "skipped — <reason>", or "dispatch failed".
-
-### Revisions
-The `### Gate log` rows from this run, including every recommended option taken. "None" if the
-plan passed first time.
-
-### What is missing
-Only on REFINED / NEEDS-SPLIT / NOT-READY. Each item concrete enough to act on
-without re-reading the plan. "None" on READY — do not manufacture items.
-```
-
-Then the exit block:
-
-```
-──────────────────────────────────────
-Refinement complete. Verdict: <verdict>
-Next: /proto-execute <slug>   (READY only)
-
-Spawn prompt (execute — fresh session):
-┌─────────────────────────────────────
-│ cd <repo-path>
-│ Read <plan-doc-path>
-│ /proto-execute <slug>
-└─────────────────────────────────────
-──────────────────────────────────────
-```
-
-A run that ends anywhere else has used up Stage 5 or needs an answer. Close with the
-questions, not with a prompt to go and revise:
-
-```
-──────────────────────────────────────
-Refinement complete. Verdict: <verdict> after <N> revisions
-Open: <each item still open, one line>
-Needs you: <each question, with the recommended answer>
-──────────────────────────────────────
-```
-
-Omit the execute spawn prompt on any verdict other than READY. Offering the next step after a
-failed gate is how gates get skipped.
-
-## Failure modes of this skill
-
-- **Rubber-stamping.** A gate that has never returned NOT-READY is not a gate. If every
-  check passes on first read, re-read checks 3 and 7 specifically — they are the ones a
-  plausible-looking plan fakes.
-- **Averaging the trio.** Three lenses producing one bland verdict loses the disagreement,
-  which was the most valuable output.
-- **Gating a plan you could not read.** An unreadable target is an error. Reporting
-  NOT-READY implies you assessed something.
-- **Dispatching the advisor on everything.** Stage 3 is conditional for a reason.
-- **Chasing an empty pass.** A second full pass is not more rigorous; it grades new prose
-  written to answer the first one. Close the list you have.
-- **Downgrading a fatal to get through.** The loop ends by closing fatals or asking about them,
-  never by relabelling them.
-- **Advancing `Status:` to be helpful.** The state machine is the record of what actually
-  passed. Writing READY on a failed gate corrupts the one field downstream skills trust.

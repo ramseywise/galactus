@@ -4,6 +4,7 @@ import pytest
 
 from prototyper import sections
 from prototyper.sections import (
+    PointerUnresolved,
     ReadNotAllowed,
     SectionAmbiguous,
     SectionNotFound,
@@ -137,3 +138,41 @@ def test_module_has_no_write_surface():
     src = Path(sections.__file__).read_text()
     assert "write_text" not in src and 'open(target, "w' not in src
     assert 'mode="w' not in src
+
+
+def _split_skill(root, pointer_target="references/moved.md", write_ref=True):
+    (root / F).write_text(
+        "## Stage\nintro\n### Sub a\n"
+        f"When running Sub a: read {pointer_target} first.\n### Sub b\nsub b body\n## Next\nn\n"
+    )
+    if write_ref:
+        ref = root / ".claude" / "skills" / "s" / "references"
+        ref.mkdir()
+        (ref / "moved.md").write_text("### Sub a\nmoved text\n#### Deep\nmoved deep\n")
+
+
+def test_pointer_is_resolved_into_the_section(root):
+    _split_skill(root)
+    s = load_section(F, "Stage", root=root)
+    assert "moved text" in s.text and "moved deep" in s.text and "sub b body" in s.text
+    assert s.text.count("### Sub a") == 1  # repeated heading not duplicated
+    assert "intro" in s.text and "\nn\n" not in s.text
+
+
+def test_pointer_text_follows_exclude(root):
+    _split_skill(root)
+    s = load_section(F, "Stage", exclude=("Sub a",), root=root)
+    assert "moved text" not in s.text and "sub b body" in s.text
+
+
+def test_missing_pointer_target_fails_loudly(root):
+    """Break-it: a pointer to a missing file must raise, not return the bare pointer."""
+    _split_skill(root, write_ref=False)
+    with pytest.raises(PointerUnresolved):
+        load_section(F, "Stage", root=root)
+
+
+def test_pointer_cannot_escape_the_readable_roots(root):
+    _split_skill(root, pointer_target="references/../../../../secret.md", write_ref=False)
+    with pytest.raises((ReadNotAllowed, PointerUnresolved)):
+        load_section(F, "Stage", root=root)
