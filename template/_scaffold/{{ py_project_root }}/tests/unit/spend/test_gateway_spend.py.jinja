@@ -18,8 +18,7 @@ from types import SimpleNamespace
 import pytest
 {%- if primary_chat_agent in ['lg_agent', 'both'] %}
 from fastapi.testclient import TestClient
-{%- endif %}
-{{ "\n" }}{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+{%- endif %}{{ "\n" }}{%- if primary_chat_agent in ['lg_agent', 'both'] %}
 from agents.{{ lg_agent_dir }}.main import app
 from agents.{{ lg_agent_dir }}.model import gateway as lg_gateway
 {%- endif %}
