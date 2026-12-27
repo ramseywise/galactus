@@ -550,6 +550,16 @@ include_rag_agent:
   # the A3-derived project_type == 'rag' expression is the fallback.
   when: false
 
+# Derived (#78): does this render ship a chat app, i.e. routes that call a model? One
+# source of truth for the capabilities that are on by default for such a project: the
+# spend cap (spend/), the route guard's enumeration test and the env-example test. It is
+# the condition the route-guard test removal already used. Not a user-facing answer, so
+# there is no `public endpoint` question: a chat or rag agent is the public endpoint.
+has_chat_app:
+  type: bool
+  default: "{{ primary_chat_agent != 'none' or include_rag_agent }}"
+  when: false
+
 # Job queue capability (E1a): off by default, not asked at genesis. Add later
 # with `copier update -d include_job_queue=true`. Needs a shape that ships the
 # AI source root (not ml_model, unless include_rag_agent is also on).
@@ -1631,7 +1641,15 @@ _tasks:
   - "{{ 'true' if (not scaffold_full_project) or not is_ml_shaped or include_rag_agent else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/streaming ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/routes' }}"
   # The route enumeration test walks the chat apps; with none rendered it would pass on an
   # empty list, which reads like every route is guarded.
-  - "{{ 'true' if (not scaffold_full_project) or primary_chat_agent != 'none' or include_rag_agent else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/routes/test_route_guards.py' }}"
+  - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/routes/test_route_guards.py' }}"
+  # spend cap (#78): the ledger and its tests are removed from staging unless the project
+  # has a chat app (has_chat_app). Staged paths only, so the cp -R of the AI source root
+  # below never carries them into a project without paid routes. It does not ride on
+  # include_core_etl: a chat shape need not have core/.
+  - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/spend ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/spend' }}"
+  # env-example test (#98): scans the Python source for environment reads, so it goes with
+  # the same trigger as the spend cap (a project with a chat app). Staged path only.
+  - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/test_env_example_documented.py' }}"
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
@@ -1832,7 +1850,7 @@ _tasks:
   # file) — remove it from staging before that mv when split_service isn't
   # chosen, so a Python-only or single-topology project never gets an unused
   # Supabase-JWT dependency it has no frontend to pair with.
-  - "{{ 'true' if (not scaffold_full_project) or frontend_backend_topology == 'split_service' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/middleware' }}"
+  - "{{ 'true' if (not scaffold_full_project) or frontend_backend_topology == 'split_service' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/middleware ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/middleware' }}"
   # railway.toml (Python backend deploy config) is split_service-only, same
   # reasoning as ml/promptfoo.config.yaml below — can't sit in the big
   # unconditional mv list since it may not exist in staging at all.
@@ -1854,6 +1872,7 @@ _tasks:
     {{ ('mv ' ~ (_copier_conf.dst_path ~ '/_scaffold/pyproject.toml ' if has_python else '')
     ~ _copier_conf.dst_path ~ '/_scaffold/Makefile '
     ~ _copier_conf.dst_path ~ '/_scaffold/.gitignore '
+    ~ _copier_conf.dst_path ~ '/_scaffold/.dockerignore '
     ~ _copier_conf.dst_path ~ '/_scaffold/.pre-commit-config.yaml '
     ~ _copier_conf.dst_path ~ '/_scaffold/renovate.json '
     ~ _copier_conf.dst_path ~ '/_scaffold/.env.example '

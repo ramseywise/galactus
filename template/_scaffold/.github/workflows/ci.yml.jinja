@@ -37,6 +37,113 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check_model_clients.py
+{%- if scaffold_full_project and primary_chat_agent in ['lg_agent', 'both'] and not has_corpus_pipeline %}
+
+  # Builds the image and runs it, on a runtime fake model: no API key, no spend. Checks the
+  # image carries no env file, that it refuses to start on an unsafe configuration (the
+  # refusal text is grepped, so a timeout or another crash cannot pass), that it boots,
+  # answers /health, and answers one chat call{% if frontend_backend_topology == 'split_service' %} with a signed token{% endif %}. The
+  # expected refusal text is read from the rendered source constant, one definition.
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      IMG: smoke-image:ci
+      DOCKERFILE: infrastructure/containers/{{ lg_agent_dir }}/Dockerfile
+      FAKE_TEXT: fake model reply (CI smoke)
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Build the image
+        run: docker build -f "$DOCKERFILE" -t "$IMG" .
+      - name: No env file in the image
+        run: |
+          set +e
+          out=$(docker run --rm --entrypoint sh "$IMG" -c "find / -xdev \( -path /proc -o -path /sys \) -prune -o -name '.env*' -print 2>/dev/null; echo FIND_DONE")
+          rc=$?
+          set -e
+          [ "$rc" -eq 0 ] || { echo "find step failed (rc $rc)"; exit 1; }
+          [ "$out" = "FIND_DONE" ] || { echo "env files in the image:"; echo "$out"; exit 1; }
+      - name: Refuses to start on an unsafe configuration
+        run: |
+          expect_refusal() {
+            # $1: file holding the expected text; the rest: docker run arguments
+            local expected=$1; shift
+            test -s "$expected" || { echo "$expected is missing or empty"; return 1; }
+            set +e
+            timeout 120 docker run --rm -e ANTHROPIC_API_KEY=ci-not-real "$@" "$IMG" >out.txt 2>&1
+            local rc=$?
+            set -e
+            if [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]; then
+              echo "container exited $rc (0 = ran, 124 = timeout)"; cat out.txt; return 1
+            fi
+            grep -F -f "$expected" out.txt >/dev/null || { echo "refusal text not found"; cat out.txt; return 1; }
+          }
+          constant() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$2"; }
+          constant FAKE_MODEL_REFUSAL {{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py > fake.txt
+{%- if frontend_backend_topology == 'split_service' %}
+          constant AUTH_SECRET_REFUSAL {{ py_project_root }}/{{ ai_source_root }}/middleware/auth.py > auth.txt
+          # The example secret, with a URL set.
+          expect_refusal auth.txt -e SUPABASE_URL=https://example.invalid -e SUPABASE_JWT_SECRET=replace-me-example-secret
+          # An empty secret with no URL and no JWKS flag.
+          expect_refusal auth.txt -e SUPABASE_JWT_SECRET=
+          # The example secret is refused even when the JWKS flag is set.
+          expect_refusal auth.txt -e SUPABASE_JWT_JWKS=1 -e SUPABASE_JWT_SECRET=replace-me-example-secret
+          expect_refusal fake.txt -e LG_FAKE_MODEL=1 -e SUPABASE_JWT_SECRET="$(openssl rand -hex 32)"
+{%- else %}
+          expect_refusal fake.txt -e LG_FAKE_MODEL=1
+{%- endif %}
+      - name: Boot on the fake model, check /health and one chat call
+        run: |
+          URL=http://127.0.0.1:8010
+          ENVARGS=(-e ANTHROPIC_API_KEY=ci-not-real -e LG_FAKE_MODEL=1 -e CI_SMOKE=1)
+{%- if frontend_backend_topology == 'split_service' %}
+          export SUPABASE_JWT_SECRET="$(openssl rand -hex 32)"
+          ENVARGS+=(-e SUPABASE_URL=http://ci-smoke.invalid -e SUPABASE_JWT_SECRET="$SUPABASE_JWT_SECRET")
+          uv venv "$RUNNER_TEMP/jwt"
+          uv pip install --python "$RUNNER_TEMP/jwt/bin/python" pyjwt==2.15.1
+          mint() {
+            SECRET="$1" "$RUNNER_TEMP/jwt/bin/python" -I -c 'import jwt, os, time; print(jwt.encode({"sub": "ci-user", "aud": "authenticated", "exp": int(time.time()) + 300}, os.environ["SECRET"], algorithm="HS256"))'
+          }
+{%- endif %}
+          wait_health() {
+            for _ in $(seq 30); do curl -fsS "$URL/health" >/dev/null && return 0; sleep 2; done
+            docker logs "$1"; return 1
+          }
+          CID=$(docker run -d -p 127.0.0.1:8010:8010 "${ENVARGS[@]}" "$IMG")
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          wait_health "$CID"
+{%- if frontend_backend_topology == 'split_service' %}
+          TOKEN=$(mint "$SUPABASE_JWT_SECRET")
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL/chat" -H 'Content-Type: application/json' -d '{"message": "hello there", "thread_id": "ci-1"}')
+          [ "$code" = 401 ] || { echo "unauthenticated chat answered $code, want 401"; exit 1; }
+          AUTH=(-H "Authorization: Bearer $TOKEN")
+{%- else %}
+          AUTH=()
+{%- endif %}
+          curl -fsS -D headers.txt -o body.json -X POST "$URL/chat" "${AUTH[@]}" -H 'Content-Type: application/json' -d '{"message": "hello there", "thread_id": "ci-2"}'
+          grep -i '^x-fake-model: 1' headers.txt >/dev/null || { echo "no X-Fake-Model header: not the fake model"; cat headers.txt; exit 1; }
+          grep -F "$FAKE_TEXT" body.json >/dev/null || { echo "fake text missing"; cat body.json; exit 1; }
+{%- if frontend_backend_topology == 'split_service' %}
+      - name: The example secret is refused per request even with the lifespan off
+        run: |
+          URL=http://127.0.0.1:8010
+          sed -n 's/^AUTH_SECRET_REFUSAL = "\(.*\)"$/\1/p' {{ py_project_root }}/{{ ai_source_root }}/middleware/auth.py > auth.txt
+          test -s auth.txt || { echo "auth.txt is empty"; exit 1; }
+          uv venv "$RUNNER_TEMP/jwt"
+          uv pip install --python "$RUNNER_TEMP/jwt/bin/python" pyjwt==2.15.1
+          TOKEN=$(SECRET=replace-me-example-secret "$RUNNER_TEMP/jwt/bin/python" -I -c 'import jwt, os, time; print(jwt.encode({"sub": "ci-user", "aud": "authenticated", "exp": int(time.time()) + 300}, os.environ["SECRET"], algorithm="HS256"))')
+          CID=$(docker run -d -p 127.0.0.1:8010:8010 -e ANTHROPIC_API_KEY=ci-not-real -e SUPABASE_URL=http://ci-smoke.invalid -e SUPABASE_JWT_SECRET=replace-me-example-secret "$IMG" sh -c ".venv/bin/uvicorn agents.{{ lg_agent_dir }}.main:app --host 0.0.0.0 --port 8010 --lifespan off")
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          ok=
+          for _ in $(seq 30); do curl -fsS "$URL/health" >/dev/null && ok=1 && break; sleep 2; done
+          [ "$ok" = 1 ] || { docker logs "$CID"; exit 1; }
+          code=$(curl -sS -o resp.json -w '%{http_code}' -X POST "$URL/chat" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"message": "hello there", "thread_id": "ci-3"}')
+          [ "$code" = 503 ] || { echo "placeholder-signed token answered $code, want 503"; cat resp.json; exit 1; }
+          jq -r .detail resp.json | grep -Fx -f auth.txt >/dev/null || { echo "503 detail is not the auth refusal"; cat resp.json; exit 1; }
+{%- endif %}
+{%- endif %}
 
   # Report-only: known-vulnerability scan of the runtime dependencies. Make it
   # blocking (drop the step's continue-on-error; a job-level one would still show a

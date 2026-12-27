@@ -18,8 +18,9 @@ COPY pyproject.toml uv.lock* ./
 
 # --no-dev: skip the dev/notebooks dependency groups (pytest, ruff, marimo, ...) —
 # this is a runtime image, not a dev environment.
-# --frozen: fail instead of silently re-resolving if uv.lock is missing/out of date.
-RUN uv sync --no-dev --frozen
+# A committed uv.lock keeps the frozen check (fail instead of silently re-resolving when it
+# is out of date); a fresh render has no lock yet, so the build resolves instead of failing.
+RUN if [ -f uv.lock ]; then uv sync --no-dev --frozen; else uv sync --no-dev; fi
 
 # Now copy the actual source. `core/` and `{{ py_project_root }}/{{ ai_source_root }}/` are the only two top-level trees
 # the running app imports from (see pyproject.toml [tool.uv] package = false
@@ -39,4 +40,6 @@ EXPOSE ${LG_PORT}
 # venv uv created is already on PATH via `uv sync`'s .venv — we activate it by
 # calling the venv's uvicorn directly rather than re-invoking `uv run`, which
 # would require the pyproject/uv.lock context again at runtime).
-CMD ["sh", "-c", ".venv/bin/uvicorn agents.{{ lg_agent_dir }}.main:app --host 0.0.0.0 --port ${LG_PORT}"]
+# --lifespan on: a startup refusal (auth secret, fake model) raises in the lifespan, and only
+# "on" makes uvicorn exit non-zero on it instead of serving anyway.
+CMD ["sh", "-c", ".venv/bin/uvicorn agents.{{ lg_agent_dir }}.main:app --host 0.0.0.0 --port ${LG_PORT} --lifespan on"]

@@ -6,7 +6,8 @@ in-process `TestClient` used by `tests/unit`. Point it at an instance started wi
 `POST /chat` with `httpx`/`requests` to confirm the process actually boots, binds its
 port, and can serve a request end to end — catching packaging, config, and startup
 issues that in-process unit tests can't see. Run with `make test-smoke`
-(`pytest tests/smoke -q`). There are no tests here yet because there is no live
-service to point at in a freshly generated template; add them once the project has a
-deployed (or locally `make {{ lg_agent_dir | replace('_', '-') }}-up`'d) instance to target, e.g. reading the base URL
-from an environment variable such as `LG_AGENT_BASE_URL`.
+(`pytest tests/smoke -q`). The CI `docker` job is the live check today: it builds the image, runs it on the fake model
+(`LG_FAKE_MODEL=1`, `CI_SMOKE=1`, no API key), and checks `/health` and one `/chat` call
+(see `.github/workflows/ci.yml`). Add pytest checks here once a project has a deployed
+instance to target, reading the base URL from an environment variable such as
+`LG_AGENT_BASE_URL`.

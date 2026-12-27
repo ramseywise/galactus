@@ -88,10 +88,14 @@ def test_crafted_unlisted_constructor_not_executed(tmp_path: Path) -> None:
 def test_never_the_permissive_default() -> None:
     for serde in (serde_mod.strict_serde(), serde_mod.strict_serde(Source)):
         assert serde._allowed_msgpack_modules is not True
-        assert serde._allowed_msgpack_modules is None or (
-            "os",
-            "system",
-        ) not in serde._allowed_msgpack_modules
+        assert (
+            serde._allowed_msgpack_modules is None
+            or (
+                "os",
+                "system",
+            )
+            not in serde._allowed_msgpack_modules
+        )
 
 
 class _FakeSaver:

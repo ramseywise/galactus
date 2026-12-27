@@ -38,7 +38,7 @@ def indexed_db(tmp_path: Path) -> str:
     build_index(jsonl_path, db_path)
     return db_path
 {% else %}
-{%- if frontend_backend_topology == 'split_service' or has_route_guard %}
+{%- if frontend_backend_topology == 'split_service' or has_route_guard or has_chat_app %}
 import pytest
 
 {% endif -%}
@@ -55,13 +55,33 @@ import pytest
 def _auth_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Serve test requests as DEV_USER_ID.
 
-    middleware/auth.py refuses requests (503) when SUPABASE_URL is unset unless
-    auth_disabled is set, so tests opt out explicitly, the way a local .env does.
+    middleware/auth.py serves DEV_USER_ID only in explicit local-dev mode: auth_disabled
+    and auth_local_dev both set and no SUPABASE_* variable anywhere. Tests opt in the way
+    a local .env does, and clear any stray SUPABASE_* from the environment so a developer's
+    shell cannot change what the suite measures.
     """
+    import os
+
     from middleware.settings import settings as auth_settings
 
+    for name in [k for k in os.environ if k.startswith("SUPABASE_")]:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(auth_settings, "auth_disabled", True)
+    monkeypatch.setattr(auth_settings, "auth_local_dev", True)
 {% endif %}
+{%- if has_chat_app %}
+
+@pytest.fixture(autouse=True)
+def _spend_cap_env(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every test a cap and a private ledger file, so no test spends or shares state.
+
+    The spend cap has no default (a missing cap refuses every paid call), so a test that
+    drives a gateway needs one set. A test of the refusal deletes the variable itself.
+    """
+    monkeypatch.setenv("SPEND_CAP_USD", "1000")
+    monkeypatch.setenv("SPEND_DB_PATH", str(tmp_path / "spend.sqlite"))
+    monkeypatch.setenv("SPEND_ESTIMATE_USD", "0.01")
+{% endif -%}
 {%- if has_route_guard %}
 
 @pytest.fixture(autouse=True)

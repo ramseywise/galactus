@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import os
 import sys
 import types
 from pathlib import Path
@@ -39,12 +40,27 @@ def _load(name: str, path: Path) -> types.ModuleType:
     return module
 
 
-def _load_auth(monkeypatch, *, supabase_url: str, auth_disabled: bool) -> types.ModuleType:
+def _load_auth(
+    monkeypatch, *, supabase_url: str, auth_disabled: bool, auth_local_dev: bool = False
+) -> types.ModuleType:
     jwt_stub = types.ModuleType("jwt")
     jwt_stub.PyJWKClient = object
+    for exc in ("PyJWTError", "InvalidKeyError", "PyJWKClientConnectionError", "PyJWKSetError"):
+        setattr(jwt_stub, exc, type(exc, (Exception,), {}))
+
+    def _decode(*a, **k):
+        raise AssertionError("decode reached")
+
+    jwt_stub.decode = _decode
     settings_stub = types.ModuleType("middleware.settings")
     settings_stub.settings = types.SimpleNamespace(
-        supabase_url=supabase_url, auth_disabled=auth_disabled
+        supabase_url=supabase_url,
+        auth_disabled=auth_disabled,
+        auth_local_dev=auth_local_dev,
+        supabase_jwt_secret="",
+        supabase_jwt_jwks=False,
+        supabase_anon_key="",
+        supabase_service_key="",
     )
     monkeypatch.setitem(sys.modules, "jwt", jwt_stub)
     monkeypatch.setitem(sys.modules, "middleware", types.ModuleType("middleware"))
@@ -61,8 +77,19 @@ def test_jwt_gate_refuses_when_supabase_unset(monkeypatch):
 
 
 def test_jwt_gate_dev_fallback_needs_explicit_opt_out(monkeypatch):
-    auth = _load_auth(monkeypatch, supabase_url="", auth_disabled=True)
+    for key in [k for k in os.environ if k.startswith("SUPABASE_")]:
+        monkeypatch.delenv(key)
+    auth = _load_auth(monkeypatch, supabase_url="", auth_disabled=True, auth_local_dev=True)
     assert asyncio.run(auth.get_current_user_id(authorization="")) == auth.DEV_USER_ID
+
+
+def test_jwt_gate_auth_disabled_alone_is_not_the_dev_fallback(monkeypatch):
+    for key in [k for k in os.environ if k.startswith("SUPABASE_")]:
+        monkeypatch.delenv(key)
+    auth = _load_auth(monkeypatch, supabase_url="", auth_disabled=True)
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(auth.get_current_user_id(authorization=""))
+    assert err.value.status_code == 503
 
 
 def _load_adk_main(

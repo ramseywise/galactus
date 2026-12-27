@@ -1,0 +1,185 @@
+"""Every environment variable the code reads is documented in ``.env.example`` (#98).
+
+A new deployment, or a new machine, should not find out about a variable from an incident.
+The scan reads the AST of the application source: ``os.environ[...]``, ``os.environ.get``,
+``os.getenv`` and the fields of every ``BaseSettings`` subclass (upper-cased, behind its
+``env_prefix``). A variable counts as documented when ``.env.example`` carries a
+``NAME=`` line, commented or not: an optional knob is documented as a comment.
+
+It does NOT see a name built at run time (an f-string key) or a field read through an alias
+choice. Those are listed in ``.env.example`` by hand; check them when adding one.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLE = ROOT / ".env.example"
+SOURCE_ROOT = ROOT / "{{ py_project_root }}" / "{{ ai_source_root }}"
+
+# Set by the platform or the runner, never in a .env file.
+PLATFORM: set[str] = {"CI", "HOME", "PATH", "PYTEST_CURRENT_TEST"}
+
+# Read by the code and deliberately not in .env.example. Every entry carries its reason; an
+# entry that is read no more, or is documented after all, fails the stale-entry test.
+NOT_DOCUMENTED: dict[str, str] = {}
+
+
+def env_reads(source: str) -> set[str]:
+    """Pure: the variable names a module's source reads (see the module docstring)."""
+    tree = ast.parse(source)
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        names |= _direct_reads(node)
+        if isinstance(node, ast.ClassDef) and _is_settings(node):
+            names |= _settings_fields(node)
+    return names
+
+
+def _is_environ(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "environ"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "os"
+    )
+
+
+def _const_name(node: ast.AST | None) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value if re.fullmatch(r"[A-Z][A-Z0-9_]*", node.value) else None
+    return None
+
+
+def _direct_reads(node: ast.AST) -> set[str]:
+    found: set[str | None] = set()
+    if isinstance(node, ast.Subscript) and _is_environ(node.value):
+        found.add(_const_name(node.slice))
+    if isinstance(node, ast.Call) and node.args:
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "get" and _is_environ(func.value):
+            found.add(_const_name(node.args[0]))
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "getenv"
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "os"
+        ):
+            found.add(_const_name(node.args[0]))
+    if (
+        isinstance(node, ast.Compare)
+        and len(node.ops) == 1
+        and isinstance(node.ops[0], ast.In | ast.NotIn)
+        and _is_environ(node.comparators[0])
+    ):
+        found.add(_const_name(node.left))
+    return {n for n in found if n}
+
+
+def _is_settings(cls: ast.ClassDef) -> bool:
+    for base in cls.bases:
+        name = base.id if isinstance(base, ast.Name) else getattr(base, "attr", None)
+        if name == "BaseSettings":
+            return True
+    return False
+
+
+def _env_prefix(cls: ast.ClassDef) -> str:
+    for stmt in cls.body:
+        if isinstance(stmt, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "model_config" for t in stmt.targets
+        ):
+            for kw in getattr(stmt.value, "keywords", []):
+                if kw.arg == "env_prefix" and isinstance(kw.value, ast.Constant):
+                    return str(kw.value.value).upper()
+    return ""
+
+
+def _settings_fields(cls: ast.ClassDef) -> set[str]:
+    prefix = _env_prefix(cls)
+    names: set[str] = set()
+    for stmt in cls.body:
+        if not (isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)):
+            continue
+        field = stmt.target.id
+        if field.startswith("_") or field == "model_config":
+            continue
+        names.add(f"{prefix}{field.upper()}")
+    return names
+
+
+def documented(text: str) -> set[str]:
+    """Pure: names with a ``NAME=`` line in an env example, commented out or not."""
+    return set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]*)=", text, flags=re.MULTILINE))
+
+
+def _reads_by_file() -> dict[str, set[str]]:
+    reads: dict[str, set[str]] = {}
+    for path in sorted(SOURCE_ROOT.rglob("*.py")):
+        names = env_reads(path.read_text(encoding="utf-8"))
+        if names:
+            reads[path.relative_to(SOURCE_ROOT).as_posix()] = names
+    return reads
+
+
+def test_every_variable_the_code_reads_is_in_env_example() -> None:
+    doc = documented(EXAMPLE.read_text(encoding="utf-8"))
+    missing = sorted(
+        f"{name} (read in {rel})"
+        for rel, names in _reads_by_file().items()
+        for name in names
+        if name not in doc and name not in PLATFORM and name not in NOT_DOCUMENTED
+    )
+    assert not missing, (
+        "Add each to .env.example with a one-line comment (what, required in production, "
+        "default), or to NOT_DOCUMENTED here with a reason:\n" + "\n".join(missing)
+    )
+
+
+def test_the_scan_finds_reads_so_an_empty_walk_cannot_pass() -> None:
+    assert _reads_by_file(), f"no environment read found under {SOURCE_ROOT}"
+
+
+def test_allowlist_entries_are_not_stale() -> None:
+    doc = documented(EXAMPLE.read_text(encoding="utf-8"))
+    read = {n for names in _reads_by_file().values() for n in names}
+    for name, reason in NOT_DOCUMENTED.items():
+        assert reason.strip(), f"{name}: every entry needs a reason"
+        assert name in read, f"{name} is listed in NOT_DOCUMENTED but nothing reads it"
+        assert name not in doc, f"{name} is documented now: remove it from NOT_DOCUMENTED"
+    assert not (PLATFORM & doc), f"platform variables listed as entries: {PLATFORM & doc}"
+
+
+def test_env_reads_finds_each_direct_form() -> None:
+    source = (
+        "import os\n"
+        "a = os.environ['A_ONE']\n"
+        "b = os.environ.get('B_TWO', 'x')\n"
+        "c = os.getenv('C_THREE')\n"
+        "d = 'D_FOUR' in os.environ\n"
+        "e = os.environ[name]\n"
+    )
+    assert env_reads(source) == {"A_ONE", "B_TWO", "C_THREE", "D_FOUR"}
+
+
+def test_env_reads_finds_settings_fields_with_a_prefix() -> None:
+    source = (
+        "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+        "class S(BaseSettings):\n"
+        "    model_config = SettingsConfigDict(env_prefix='app_', hide_input_in_errors=True)\n"
+        "    max_items: int = 3\n"
+        "    _private: int = 1\n"
+        "class Plain:\n"
+        "    ignored: int = 1\n"
+    )
+    assert env_reads(source) == {"APP_MAX_ITEMS"}
+
+
+def test_break_it_an_undocumented_variable_is_reported() -> None:
+    """The check is not vacuous: a read with no ``NAME=`` line is the thing it catches."""
+    doc = documented("LG_MODEL=claude\n# SPEND_CAP_USD=5\n# a prose comment: nothing\n")
+    assert doc == {"LG_MODEL", "SPEND_CAP_USD"}
+    assert env_reads("import os\nos.getenv('NEW_KNOB')") - doc == {"NEW_KNOB"}

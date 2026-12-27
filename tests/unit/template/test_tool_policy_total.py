@@ -78,7 +78,9 @@ def test_every_grant_has_an_implementation(tools):
 
 
 def _call(tools, worker, name, args=None):
-    return asyncio.run(tools.run_tool(worker, name, args or {}, {"configurable": {"tenant_id": "t"}}))
+    return asyncio.run(
+        tools.run_tool(worker, name, args or {}, {"configurable": {"tenant_id": "t"}})
+    )
 
 
 @pytest.mark.parametrize(
@@ -105,7 +107,8 @@ def test_granted_tool_without_a_branch_fails_loudly(tools, monkeypatch):
 
 def test_policy_check_catches_an_ungranted_branch(tmp_path):
     src = SRC.read_text().replace(
-        '    if name == "count_chars":', '    if name == "delete_everything":\n        return 0\n    if name == "count_chars":'
+        '    if name == "count_chars":',
+        '    if name == "delete_everything":\n        return 0\n    if name == "count_chars":',
     )
     assert "delete_everything" in implemented_tools(src)  # the check would then flag it
 

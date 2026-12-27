@@ -147,6 +147,30 @@ forward-fix under pressure. Criteria (any one triggers it):
 
 ---
 
+## Credential rotation
+
+Every secret in `.env.example`, one row each (a test keeps the two lists equal).
+Fill in the owner and cadence for this deployment. A secret with no owner is
+never rotated; a secret nobody can rotate without downtime is rotated only
+after a breach.
+
+| Secret | Grants | Owner | Rotate every | How to rotate without downtime |
+|---|---|---|---|---|
+| `ANTHROPIC_API_KEY` | model calls, billed to the account | <!-- name --> | <!-- e.g. 90 days --> | Create a second key in the console, set it in the platform's secret store, redeploy, confirm traffic, then revoke the old key. |
+{%- if primary_chat_agent in ['adk_agent', 'both'] %}
+| `GOOGLE_API_KEY` | Gemini calls for the ADK agent, billed | <!-- name --> | <!-- e.g. 90 days --> | Same as the Anthropic key: add the new key, redeploy, revoke the old one. |
+| `GATEWAY_API_KEY` | callers of the ADK gateway | <!-- name --> | <!-- e.g. 30 days --> | The gateway accepts one key: give callers the new key first, then switch the secret and redeploy in the same window. Callers on the old key get 401 until they switch. |
+{%- endif %}
+{%- if has_typescript and ts_agent_framework == 'vercel_ai_sdk' %}
+| `AGENT_API_KEY` | callers of `POST /agent/chat` | <!-- name --> | <!-- e.g. 30 days --> | One key, as for the gateway: hand out the new key, switch the secret, redeploy. |
+{%- endif %}
+{%- if frontend_backend_topology == 'split_service' %}
+| `SUPABASE_JWT_SECRET` | signing user sessions (HS256) | <!-- name --> | <!-- on breach, or yearly --> | Rotating it signs every user out. Prefer moving to JWKS (`SUPABASE_JWT_JWKS=1`), where Supabase rotates keys and old tokens stay valid until they expire. |
+{%- endif %}
+| `LANGSMITH_API_KEY` | trace upload (read access to prompts and replies) | <!-- name --> | <!-- e.g. 90 days --> | Add the new key, redeploy, revoke the old one. Empty disables tracing. |
+
+---
+
 ## A/B evaluation (ml ↔ evals bridge)
 
 Canary and ramp decisions are **statistical**, not eyeballed. The bridge

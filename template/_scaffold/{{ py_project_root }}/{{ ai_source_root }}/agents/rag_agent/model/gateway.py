@@ -6,6 +6,7 @@ from functools import lru_cache
 import anthropic
 
 from agents.rag_agent.settings import settings
+from spend import paid_call
 
 log = logging.getLogger(__name__)
 
@@ -49,12 +50,20 @@ def generate(system_prompt: str, user_message: str) -> str:
     have checked that your ``rag_model`` accepts one.
     """
     client = get_client()
-    response = client.messages.create(
-        model=settings.rag_model,
-        max_tokens=settings.llm_max_tokens,
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}],
-    )
+    messages = [{"role": "user", "content": user_message}]
+    # Reserve under the spend cap before the call, settle after it (spend/call.py). A
+    # refusal (SpendRefused) raises here and the provider is never called.
+    with paid_call(
+        settings.rag_model, system_prompt, messages, None, settings.llm_max_tokens
+    ) as call:
+        call.mark_sent()
+        response = client.messages.create(
+            model=settings.rag_model,
+            max_tokens=settings.llm_max_tokens,
+            system=system_prompt,
+            messages=messages,
+        )
+        call.record(settings.rag_model, response.usage)
     usage = response.usage
     cache_read, cache_creation, hit_rate = _cache_fields(usage)
     log.info(

@@ -26,6 +26,7 @@ from langgraph.types import Command
 {%- endif %}
 
 from observability.spans import invoke_agent_span
+from spend import SpendRefused
 
 from ..route_guard import AuthName, route_guard
 from ..streaming import SENTINEL, StreamGuardUnavailable, TurnSink, encode, get_guard
@@ -34,7 +35,7 @@ from . import approvals
 from .checkpointer import aclose_checkpointer, aget_checkpointer, require_durable
 {% endif -%}
 from .graph import build_graph
-from .model.gateway import turn_sink
+from .model.gateway import fake_model_config_error, fake_model_on, turn_sink
 from .schema import {% if include_approval_gate %}ApprovalView, {% endif %}ChatRequest, ChatResponse{% if include_approval_gate %}, ResumeRequest{% endif %}
 from .settings import settings
 from .verification_loop import {% if include_approval_gate %}DraftGrader, {% endif %}run_with_verification
@@ -52,6 +53,17 @@ _UNREADABLE = (sqlite3.Error, OSError, RuntimeError)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _graph
+    # Start-time refusals, before anything is opened (contract 6). Both are also checked
+    # per request (auth) and per model call (fake), so a launcher that skips the lifespan
+    # still cannot serve on an unsafe configuration; the image and railway.toml pin
+    # --lifespan on so this one runs.
+    if (fake_error := fake_model_config_error()) is not None:
+        raise RuntimeError(fake_error)
+{%- if frontend_backend_topology == 'split_service' %}
+    from middleware.auth import require_auth_config
+
+    require_auth_config()
+{%- endif %}
 {%- if has_corpus_pipeline %}
     if settings.vectordb_path != ":memory:" and not Path(settings.vectordb_path).exists():
         print(
@@ -82,6 +94,17 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=__package__.split(".")[-1], lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _mark_fake_model(request: Request, call_next):
+    """Every response says so while the process runs on the CI fake model, so a call that
+    reached a canned reply can never be mistaken for a real one."""
+    response = await call_next(request)
+    if fake_model_on():
+        response.headers["X-Fake-Model"] = "1"
+    return response
+
 
 try:
     from integrations.n8n_webhook import router as n8n_webhook_router
@@ -115,8 +138,9 @@ try:
     )
     # The auth every guarded route below runs first. Without it the split-service
     # backend accepts unauthenticated calls and middleware/auth.py ships as
-    # documentation nothing executes (AIT-51). With Supabase unconfigured it answers
-    # 503, or serves DEV_USER_ID when AUTH_DISABLED=1 (local dev).
+    # documentation nothing executes (AIT-51). On a misconfiguration (placeholder or
+    # missing secret, a bare AUTH_DISABLED=1) it answers 503, and it serves DEV_USER_ID
+    # only with AUTH_DISABLED=1, AUTH_LOCAL_DEV=1 and no SUPABASE_* variable (local dev).
     chat_auth: Callable[..., Any] | None = get_current_user_id
     chat_auth_name: AuthName = "session"
 {%- if include_approval_gate or include_long_term_memory %}
@@ -441,6 +465,16 @@ async def chat_resume(
                 result = await _graph.ainvoke(None, config)
     return _chat_response(result)
 {%- endif %}
+
+
+@app.exception_handler(SpendRefused)
+async def spend_refused_handler(request: Request, exc: SpendRefused) -> JSONResponse:
+    """A paid call was refused before it left (spend/ledger.py): 503 with the reason
+    (`spend_cap_reached`, `spend_unavailable`) or 409 `duplicate_request`. No provider
+    call was made. On /chat/stream the refusal arrives after the response has started, so
+    it reaches the client as the stream's generic `error` event."""
+    log.warning("spend.refused", extra={"code": exc.code, "path": request.url.path})
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.code})
 
 
 @app.exception_handler(Exception)

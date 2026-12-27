@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from langchain_core.runnables import RunnableConfig
 
@@ -14,7 +15,9 @@ from agents.rag_agent.nodes.retrieve import retrieve_node
 from agents.rag_agent.schema import ChatRequest, ChatResponse, RetrievalRequest, RetrievalResponse
 from agents.rag_agent.settings import settings
 from agents.route_guard import AuthName, route_guard
+from spend import SpendRefused
 
+log = logging.getLogger(__name__)
 _graph = None
 
 
@@ -109,6 +112,14 @@ async def retrieval(request: RetrievalRequest) -> RetrievalResponse:
         context="\n\n---\n\n".join(result.get("context_snippets", [])),
         confidence=result.get("confidence", 0.0),
     )
+
+
+@app.exception_handler(SpendRefused)
+async def spend_refused_handler(request: Request, exc: SpendRefused) -> JSONResponse:
+    """A paid call was refused before it left (spend/ledger.py): 503 with the reason
+    (`spend_cap_reached`, `spend_unavailable`) or 409 `duplicate_request`."""
+    log.warning("spend.refused", extra={"code": exc.code, "path": request.url.path})
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.code})
 
 
 @app.exception_handler(Exception)

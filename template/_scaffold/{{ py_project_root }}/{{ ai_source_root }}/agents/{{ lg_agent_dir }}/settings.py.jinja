@@ -12,6 +12,9 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str = ""
     lg_model: str = "claude-haiku-5-5"
+    # CI smoke only: answer from a canned reply instead of the API. The app refuses to
+    # start with it unless CI_SMOKE=1 and no real SUPABASE_URL (model/gateway.py).
+    lg_fake_model: bool = False
     # The stronger model the final answer is re-asked of when a code-computed check
     # fails (blocked output, empty text, max_tokens, stall). Empty means the model
     # cascade is off, and a blank or unreadable value never escalates.

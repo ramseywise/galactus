@@ -36,7 +36,7 @@
 # and "{{ eval_root }}" live at the project root — both need to be on PYTHONPATH
 # for anything invoked outside of pytest (which reads pythonpath from pyproject.toml).
 PY := PYTHONPATH={% if not is_ml_shaped %}{{ py_project_root }}/{{ ai_source_root }}:{% endif %}{% if include_ml %}{{ py_project_root }}:{% endif %}. uv run python
-UVICORN := PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run uvicorn
+UVICORN := PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run uvicorn --lifespan on
 {% endif %}
 setup:
 	./project_init.sh

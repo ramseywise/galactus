@@ -39,6 +39,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from spend import paid_call
+
 from .settings import settings
 
 log = logging.getLogger(__name__)
@@ -331,11 +333,18 @@ def compact_history(
     )
 
     try:
-        summary_response = client.messages.create(
-            model=model,
-            max_tokens=2048,  # thinking shares this budget on current models
-            messages=[{"role": "user", "content": summary_prompt}],
-        )
+        summary_messages = [{"role": "user", "content": summary_prompt}]
+        # Reserve under the spend cap, settle after (spend/call.py). SpendRefused is an
+        # Exception, so a refusal lands in the handler below: history comes back unchanged
+        # and no call is made.
+        with paid_call(model, "", summary_messages, None, 2048) as call:
+            call.mark_sent()
+            summary_response = client.messages.create(
+                model=model,
+                max_tokens=2048,  # thinking shares this budget on current models
+                messages=summary_messages,
+            )
+            call.record(model, getattr(summary_response, "usage", None))
         summary_text = "".join(
             block.text
             for block in summary_response.content
