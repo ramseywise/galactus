@@ -236,12 +236,46 @@ isn't in the multiselect — it derives directly from Calendar in `external_syst
 | `eval_root` / `eval_allowed_dirs` | `evals` / `graders metrics pipelines reports utils` | Eval-suite layout |
 | `enable_structure_guard` | on only for `eval_suite`/`rag` shapes | Canonical eval-suite directory enforcement |
 | `has_corpus_pipeline` | `lg_agent`/`both` present, or `include_rag_agent` | Ships `core/pipelines/corpus/` + `data/corpus/` + the retrieval golden-QA eval + `tests/unit/core/`; off = empty `core/` ETL home |
+| `has_chat_app` | `primary_chat_agent != none` or `include_rag_agent` | The one trigger for the default-on capabilities below (spend cap, route guard enumeration test, `.env.example` test). Derived, never asked: a chat or RAG agent is the public endpoint |
 | `enable_postgres_checkpointer` | `vector_backend=postgres` or `agent_memory=long_term` | Adds `langgraph-checkpoint-postgres`; runtime default stays `memory` either way |
 | `python_version` / `aws_region` | `3.12` / `eu-central-1` | pyproject floor / Terraform default region |
 | `mcp_server_name` / `mcp_server_slug` | `<project_slug>` | MCP server naming. `mcp_server_slug` is the seed for `py_mcp_server_slug` / `ts_mcp_server_slug` — the chosen language renders at the real slug, the other gets an `__unchosen_*` suffix that `_tasks` prunes |
 | `expensive_command_patterns` | *(blank)* | Regex for commands that should nudge `--dry-run`; blank disables the hook |
 | `include_agent_reference_library` | `false` | Legacy name. Ships `.claude/agents/agent_creator.md`; the ADK/LangGraph skills it drives always ship in `.claude/skills/` |
 | `global_skills_source` | `vendored` | Maintainer knob — `vendored` ships the payload in `template/.claude/skills/`, `none` strips it at render. The payload is now maintained by hand: `tools/template/sync-global-skills.sh` was retired 2026-08-11 when global stopped being the skill reservoir. |
+
+### Capabilities proven in other projects (#78)
+
+| Capability | Flag | On when | What ships |
+|---|---|---|---|
+| Spend cap (M1/R3) | `has_chat_app` (derived) | a chat or RAG agent | `spend/`: reserve before a paid call, settle after, release when the call never left; refuses (503) when the cap or store cannot be read. Wired into the lg_agent and rag_agent gateways and `compact_history` |
+| Route guard (A3) | `has_chat_app` | a chat or RAG agent | `agents/route_guard.py` and the bare-route enumeration test |
+| `.env.example` test (D4/T2) | `has_chat_app` | a chat or RAG agent | `tests/unit/test_env_example_documented.py`, plus a vitest twin for the TS scaffold |
+| Safe URL fetch (S3) | `include_url_fetch` | `-d include_url_fetch=true` (or `include_core_etl`) | `core/outbound/` (refuses internal and link-local addresses, re-checks each redirect). With ETL off, only `core/outbound/` is kept. Python only |
+| Idempotency (R1) | `include_idempotency` | `-d include_idempotency=true`, needs `has_chat_app` | `idempotency/`: an `Idempotency-Key` claimed in the spend ledger's sqlite file before a paid call; a repeat replays the first response; an unreadable store refuses (503) |
+| Surface parity (H4) | none yet | not shipped | blocked: see "Follow-ups" |
+
+`DEPLOYMENT.md` lists the rows that apply (`## Practice checklist rows`, a six-row slice of the practice
+checklist; the full checklist is not in this repo). `/gate-check` G1 selects them and `/deploy-check` reports
+each as met, partial or missing.
+
+**Upgrade note.** `copier update` on an existing chat project makes every paid route answer 503
+(`spend_unavailable`) until `SPEND_CAP_USD` is set: there is no default cap on purpose. `LG_FAKE_MODEL` runs
+are unaffected.
+
+**Limits.**
+- The ledger is sqlite: one writer per host. Two instances each keep their own file, so the cap is per
+  instance; use Postgres before trusting a global cap. Put `SPEND_DB_PATH` on a persistent volume: the cap
+  window is the file's lifetime, so ephemeral disk resets it on each redeploy.
+- The cap does not cover the ADK model path (`adk_agent`; the spend row renders as `partial`),
+  `deep_research`, `integrations/meeting_intelligence.py` (not a chat route) or the eval judges (eval
+  spend, not a route). Follow-ups: wire ADK, `deep_research`, `meeting_intelligence`.
+- TypeScript: the `.env.example` twin and the route guard exist; the spend cap, idempotency and safe fetch
+  do not (the TS scaffold has no database or outbound layer yet). No CLI answer exists, so no CLI parity.
+
+**Follow-ups.** Surface parity (H4) is not built: the MCP server is a separate package (`mcp/<slug>/`, its
+own `pyproject.toml` and `fastmcp` dependency) and the agent side has no tool registry with schemas to
+compare against (worker grants only), so a faithful test needs that registry designed first.
 
 ## Repository layout
 

@@ -42,7 +42,7 @@ _PATH = re.compile(r"`([^`]+)`")
 
 def _render(context: dict) -> str:
     env = jinja2.Environment(undefined=jinja2.ChainableUndefined, keep_trailing_newline=True)
-    ctx = {"ai_source_root": AI_ROOT, **context}
+    ctx = {"ai_source_root": AI_ROOT, "py_project_root": "PYROOT", **context}
     return env.from_string(DEPLOYMENT.read_text()).render(**ctx)
 
 
@@ -61,7 +61,7 @@ def _declared_flags() -> set[str]:
 
 
 def _evidence_exists(path: str) -> bool:
-    base = PY_SCAFFOLD / path
+    base = PY_SCAFFOLD / path.removeprefix("PYROOT/")
     return base.exists() or base.with_name(base.name + ".jinja").exists()
 
 
@@ -78,10 +78,8 @@ PENDING_RENDER = {
     "H4": "step 7 (surface parity) is blocked: no row until a parity test ships",
 }
 PENDING_FLAG = {
-    "R1": "step 9 declares include_idempotency",
 }
 PENDING_EVIDENCE = {
-    "R1": "step 9 adds the idempotency module and its tests",
     "H4": "step 7 adds tests/unit/surface",
 }
 
@@ -130,8 +128,8 @@ def _rows_text(context: dict) -> dict[str, str]:
 
 
 def test_teeth_a_row_with_a_missing_evidence_path_fails() -> None:
-    assert not _evidence_exists(f"{AI_ROOT}/spend/does_not_exist.py")
-    assert _evidence_exists(f"{AI_ROOT}/spend/ledger.py")
+    assert not _evidence_exists(f"PYROOT/{AI_ROOT}/spend/does_not_exist.py")
+    assert _evidence_exists(f"PYROOT/{AI_ROOT}/spend/ledger.py")
 
 
 @pytest.mark.parametrize("skill", ["deploy-check", "gate-check"])
