@@ -151,16 +151,35 @@ fi
 # Exit status decides, as for ruff above. The old form piped tsc into `head` behind
 # `|| true` and blocked on any output at all, so a crash with no output passed and a
 # clean run that printed a notice blocked.
+# The project is the nearest ancestor directory of each changed file that holds a
+# tsconfig.json (the repo root when none does): a TS project nested under runs/ has its own
+# node_modules, so looking only at the repo root meant tsc never ran for it and the hook
+# still read as passing (#61 friction item c). A project whose tsc is not installed is
+# NOT VERIFIED (named, blocks once), never silently clean.
+ts_unverified=""
 if [ -n "$changed_ts" ]; then
-  if [ -f "node_modules/.bin/tsc" ]; then
-    set +e
-    tsc_output=$(npx tsc --noEmit 2>&1)
-    tsc_status=$?
-    set -e
-    if [ $tsc_status -ne 0 ]; then
-      errors="${errors}TYPESCRIPT ERRORS (tsc exit ${tsc_status}):\n$(printf '%s\n' "$tsc_output" | head -20)\n\n"
+  ts_projects=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    d=$(dirname "$f")
+    while [ "$d" != "." ] && [ "$d" != "/" ] && [ ! -f "$d/tsconfig.json" ]; do d=$(dirname "$d"); done
+    ts_projects="${ts_projects}${d}"$'\n'
+  done <<< "$changed_ts"
+  ts_projects=$(printf '%s' "$ts_projects" | sort -u)
+  while IFS= read -r proj; do
+    [ -n "$proj" ] || continue
+    if [ -f "$proj/node_modules/.bin/tsc" ]; then
+      set +e
+      tsc_output=$(cd "$proj" && npx tsc --noEmit 2>&1)
+      tsc_status=$?
+      set -e
+      if [ $tsc_status -ne 0 ]; then
+        errors="${errors}TYPESCRIPT ERRORS$([ "$proj" = "." ] || printf " in %s" "$proj") (tsc exit ${tsc_status}):\n$(printf '%s\n' "$tsc_output" | head -20)\n\n"
+      fi
+    else
+      ts_unverified="${ts_unverified}  ${proj}: tsc not installed there (run npm ci); TypeScript not checked\n"
     fi
-  fi
+  done <<< "$ts_projects"
 fi
 
 # --- Tests ---
@@ -185,7 +204,7 @@ fi
 # (`stop_hook_active`), because blocking on it again would never end. Real failures
 # block every time.
 TEST_BUDGET="${TASK_CHECK_TEST_BUDGET:-300}"
-unverified=""
+unverified="$ts_unverified"
 
 # run_with_budget <seconds> <outfile> <cmd...>: status of cmd, or 124 when cut off.
 # Written out because macOS ships no `timeout`.
@@ -296,7 +315,7 @@ if [ -n "$unverified" ]; then
     exit 0
   fi
   log_event "task_complete_check" 2 "unverified: ${unverified:0:180}"
-  printf '%b' "Lint passed, but these test suites were NOT VERIFIED within the ${TEST_BUDGET}s budget:\n\n${unverified}\nNo failure was seen in them; none was ruled out either. Either run them yourself (uv run pytest <dir>) or tell the user plainly which suites were not run. Do not report them as passing. This check will not block a second time.\n" >&2
+  printf '%b' "Lint passed, but these checks were NOT VERIFIED (test suites: within the ${TEST_BUDGET}s budget; TypeScript: tsc must be installed in the project):\n\n${unverified}\nNo failure was seen in them; none was ruled out either. Either run them yourself (uv run pytest <dir>, or npm run typecheck in the project) or tell the user plainly which suites were not run. Do not report them as passing. This check will not block a second time.\n" >&2
   exit 2
 fi
 

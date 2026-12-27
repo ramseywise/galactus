@@ -109,6 +109,8 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
+      # Dry run only: scripted model, no key in this job (decision U3).
+      - run: npm run eval -- --dry-run
 
   template:
     runs-on: ubuntu-latest
