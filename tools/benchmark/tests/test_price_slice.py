@@ -118,6 +118,13 @@ def test_priced_row_arithmetic(sl):
     assert build.read_estimate(sl.state, stored["id"]) is not None
 
 
+def test_estimate_output_carries_the_computed_not_paid_line(sl):
+    _three(sl)
+    code, out = sl.run()
+    assert code == 0, out
+    assert build.COST_COMPUTED_LINE in out
+
+
 def test_unpriced_model_prints_unpriced_never_number(sl):
     sl.session(10)
     sl.session(11, model=UNLISTED)

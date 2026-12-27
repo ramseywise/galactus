@@ -245,6 +245,11 @@ is not `addressed`: a rewritten or moved defect also loses its span.
 
 When running Stage 5 (DoD assessment): read references/stage-5-dod.md first.
 
+### Stage 5b: Issue completion (when the work has an issue)
+
+When the work has an issue (Stage 5b): read references/stage-5b-issue-completion.md first.
+With no issue, write "no issue" in the DoD section and skip it.
+
 ## Stage 6: Judge — Merge Verdict
 
 The verdict is **computed, not judged** — and computed by *running* the ladder, not by
@@ -336,7 +341,9 @@ When running Stage 8 (action): read references/stage-8-action.md first.
 
 When the review verdict is **approve**:
 
-1. **Label sync** — issue stays `in-review` until PR merges. On merge, close the issue.
+1. **Status** — make sure the issue is In Review (a no-op when it already is):
+   `uv run --project ~/workspace/guacamayo telemetry --issue-status <repo>#<N> in-review`
+   Do not close the issue: a PR whose body says `Closes #<N>` closes it on merge.
 
 2. **Compact** — call `/compact "phase: review → ship"` to shed review context.
 
@@ -348,8 +355,10 @@ When the review verdict is **approve**:
 👉 Next: git commit, then make ship
 🧠 Model: n/a (user action)
 
+Commit message ends with:  Closes #<N>      ← or: Part of #<N> (remaining: <items>)
+  make ship copies that line into the PR body; the merge then closes the issue.
+
 After merge:
-  gh issue close <N> --comment "Shipped via PR #<M>."
   Umbrella: if an open issue's checklist links #<N>, tick that box (see below)
 ──────────────────────────────────────
 ```

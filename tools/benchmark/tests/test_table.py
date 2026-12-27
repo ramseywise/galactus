@@ -478,7 +478,9 @@ def test_untrusted_cell_and_n_line(capsys):
     lines = table.render_records([make_record("ok1"), _untrusted("u1")])
     row = next(x for x in lines if x.startswith("u1 |"))
     assert row.split(" | ")[2].strip() == "not accepted (untrusted source: dirty tree)"
-    assert "-- task t1, arm pipeline, n = 1" in lines  # untrusted is not counted (FA-006)
+    assert (
+        "-- task t1, arm pipeline, n = 1, accepted = 1, unmeasured = 0" in lines
+    )  # untrusted: FA-006
     assert not build.is_accepted(_untrusted())
 
 
@@ -488,3 +490,30 @@ def test_source_not_recorded_suffix_only_before_v5():
     new = next(x for x in lines if x.startswith("new1 |")).split(" | ")[2].strip()
     assert old == "accepted (source not recorded)"
     assert new == "accepted"
+
+
+def zero_session_accepted_record(build_id: str = "z1") -> dict:
+    """Acceptance says passed, but the window measured nothing: every metric is a reason."""
+    names = list(GOOD_METRICS)
+    return make_record(
+        build_id,
+        metrics={},
+        not_applicable=dict.fromkeys(names, reasons.NO_MATCHING_RECORDS),
+    )
+
+
+def test_zero_session_record_renders_unmeasured_and_is_never_accepted(env, capsys):
+    folder = dump(env.records, zero_session_accepted_record("z1"), make_record("ok1"))
+    assert zero_session_accepted_record("z1")["accepted"] is True
+    _, out = run_table(capsys, folder, env.state)
+    cell = _line(out, "z1 |").split(" | ")[2].strip()
+    assert cell == f"unmeasured ({reasons.NO_MATCHING_RECORDS})"
+    assert "accepted" not in cell
+    header = _line(out, "-- task t1, arm pipeline")
+    assert "n = 2, accepted = 1, unmeasured = 1" in header
+
+
+def test_break_it_a_measured_accepted_record_still_counts(env, capsys):
+    folder = dump(env.records, make_record("ok1"), make_record("ok2"))
+    _, out = run_table(capsys, folder, env.state)
+    assert "accepted = 2, unmeasured = 0" in out

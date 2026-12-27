@@ -24,6 +24,7 @@ from typing import Any
 from prototyper import prices
 from tools.benchmark import build, reasons
 from tools.benchmark.build import (
+    COST_COMPUTED_LINE,
     ESTIMATES,
     PRICING_LIMITS_LINE,
     PROJECTS_DIR_UNREADABLE,
@@ -202,6 +203,7 @@ def render(est: Estimate) -> tuple[list[str], str | None]:
     out.append(REVIEW_STAND_IN_LINE)
     out.append(REVIEW_LINE)
     out.append(PRICING_LIMITS_LINE)
+    out.append(COST_COMPUTED_LINE)
     if est.excluded:
         out.append(EXCLUDED_LINE)
     if est.status == "unpriced":

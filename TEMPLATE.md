@@ -253,9 +253,9 @@ isn't in the multiselect — it derives directly from Calendar in `external_syst
 | `.env.example` test (D4/T2) | `has_chat_app` | a chat or RAG agent | `tests/unit/test_env_example_documented.py`, plus a vitest twin for the TS scaffold |
 | Safe URL fetch (S3) | `include_url_fetch` | `-d include_url_fetch=true` (or `include_core_etl`) | `core/outbound/` (refuses internal and link-local addresses, re-checks each redirect). With ETL off, only `core/outbound/` is kept. Python only |
 | Idempotency (R1) | `include_idempotency` | `-d include_idempotency=true`, needs `has_chat_app` | `idempotency/`: an `Idempotency-Key` claimed in the spend ledger's sqlite file before a paid call; a repeat replays the first response; an unreadable store refuses (503) |
-| Surface parity (H4) | none yet | not shipped | blocked: see "Follow-ups" |
+| Surface parity (H4) | none | deliberately not shipped | no capability is exposed on more than one surface; revisit when a second tool is on both API and MCP, or a CLI appears (decided 2026-12-27, #104) |
 
-`DEPLOYMENT.md` lists the rows that apply (`## Practice checklist rows`, a six-row slice of the practice
+`DEPLOYMENT.md` lists the rows that apply (`## Practice checklist rows`, a five-row slice of the practice
 checklist; the full checklist is not in this repo). `/gate-check` G1 selects them and `/deploy-check` reports
 each as met, partial or missing.
 
@@ -273,9 +273,8 @@ are unaffected.
 - TypeScript: the `.env.example` twin and the route guard exist; the spend cap, idempotency and safe fetch
   do not (the TS scaffold has no database or outbound layer yet). No CLI answer exists, so no CLI parity.
 
-**Follow-ups.** Surface parity (H4) is not built: the MCP server is a separate package (`mcp/<slug>/`, its
-own `pyproject.toml` and `fastmcp` dependency) and the agent side has no tool registry with schemas to
-compare against (worker grants only), so a faithful test needs that registry designed first.
+**Follow-ups.** Surface parity (H4) is deliberately not shipped (decided 2026-12-27, #104): retrieval is the
+only capability on two surfaces, a route plus one MCP tool that calls it, and there is no CLI. Revisit when a second tool is exposed on both API and MCP, or a CLI appears.
 
 ## Repository layout
 

@@ -46,6 +46,41 @@ does not get a plan doc — say so and just do it. No design yet → `/proto-sco
 afternoon thesis → `/spike`. Only continue when the work spans sessions or touches hooks,
 `template/`, or the reference run.
 
+## Issue status — moved here, by one command
+
+When the work item is a GitHub issue (`build #12`), this skill moves it; a worker never does.
+One call sets the workflow label and the project board's Status, and adds the issue to the
+board when it is on none. `<repo>` is the target repo's folder name, as in guacamayo's `repos.toml`:
+
+```bash
+uv run --project ~/workspace/guacamayo telemetry --issue-status <repo>#<N> <status>
+```
+
+| When | Status |
+|---|---|
+| research starts on a backlog issue | `refinement` |
+| refine writes `READY` | `ready` |
+| execute starts (the go) | `in-progress` |
+| review ends `approve` or `comment` | `in-review` |
+| the route stops on something outside this issue | `blocked` |
+
+A non-zero exit is reported once in the exit block and never stops the build. Never
+`gh issue edit` a workflow label and never `gh issue close`: the merge closes the issue,
+through the `Closes #N` line below. If the checkout is on the default branch when execute
+starts, create `GAL-<N>-<slug>` first (local; `make ship` reads the number from the name).
+
+**No new issue without a yes.** Never `gh issue create` (or a sub-issue) on your own. Work
+that is left stays on its issue as unticked boxes in a comment; work that belongs to no open
+issue is one line under "Proposed issues" in the exit block, created only when Ramsey says so.
+
+**CI, before and after the push.** Before the exit, run what CI runs (`make lint`,
+`make test`, then any `.github/workflows/*.yml` step those do not cover) and fix what this
+change broke; a failure that is also on the default branch is named, not fixed here. After
+Ramsey pushes ("pushed", "check CI"): `gh pr checks <pr> --watch`, read a failure with
+`gh run view <run-id> --log-failed`, fix it, run the checks again, stage the fix and print a
+commit message. Up to 3 rounds. The full procedure is Step 4c and Step 6 of
+`~/workspace/guacamayo/.claude/skills/workflow-build/SKILL.md`.
+
 ## Step 1 — Locate or create the plan doc
 
 Resolve a slug to `.claude/docs/plans/YYYY-MM-DD-<slug>.md`. If none exists, create it
@@ -189,6 +224,13 @@ Log each round to `build-decisions.jsonl` with `"event":"review","round":N,"verd
 
 Append the exit to `build-decisions.jsonl` (`"event":"exit","outcome":"…"`). Then
 `git status` and a suggested commit message — staged only.
+
+**The commit message carries the issue link**, taken from `/proto-review`'s issue-completion
+table: `Closes #<N>` when every criterion is met and the Verify command passed, otherwise
+`Part of #<N>` with the unmet items listed in the exit block and commented on the issue
+(`gh issue comment <N> --body …`). `make ship` copies that line into the PR body; only
+`Closes` closes the issue on merge. A criterion this change can still meet is not a reason
+to write `Part of`: send it to the fix worker with the review findings.
 
 ## Boundaries
 

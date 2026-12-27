@@ -114,9 +114,10 @@ findings can be fixed without amend/fixup commits. User commits after review pas
 
 When all plan steps are done and tests pass:
 
-1. **Label sync** — update the GitHub issue:
+1. **Status** — when run by hand, move the issue to In Review (label and project board in
+   one call). Under `/proto-build`, skip this: the orchestrator moves the issue.
    ```bash
-   gh issue edit <N> --remove-label "in-progress" --add-label "in-review"
+   uv run --project ~/workspace/guacamayo telemetry --issue-status <repo>#<N> in-review
    ```
 
 2. **Compact** — `/compact "phase: execute → review"` (already called in phase checkpoint above; if not yet called, call now).

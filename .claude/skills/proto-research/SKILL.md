@@ -255,7 +255,7 @@ When research is reviewed and approved:
 
 1. **Label sync** — if there's a GitHub issue, update its label:
    ```bash
-   gh issue edit <N> --remove-label "backlog" --add-label "refinement"
+   uv run --project ~/workspace/guacamayo telemetry --issue-status <repo>#<N> refinement
    ```
    Leave `needs-measurement` in place. Only the measurement clears it (`issue-shape.md` §3).
 

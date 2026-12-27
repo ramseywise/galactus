@@ -22,11 +22,14 @@ COPY pyproject.toml uv.lock* ./
 # is out of date); a fresh render has no lock yet, so the build resolves instead of failing.
 RUN if [ -f uv.lock ]; then uv sync --no-dev --frozen; else uv sync --no-dev; fi
 
-# Now copy the actual source. `core/` and `{{ py_project_root }}/{{ ai_source_root }}/` are the only two top-level trees
+# Now copy the actual source. `core/`, `{{ eval_root }}/` and `{{ py_project_root }}/{{ ai_source_root }}/` are the top-level trees
 # the running app imports from (see pyproject.toml [tool.uv] package = false
 # comment — "agents" and "core" are made importable via PYTHONPATH, not a build).
+# `{{ eval_root }}/` is here because the agent's verification loop imports its judge and
+# record types; without it the app fails at import, before any start-up check runs.
 COPY {{ py_project_root }}/{{ ai_source_root }}/ ./{{ py_project_root }}/{{ ai_source_root }}/
 COPY core/ ./core/
+COPY {{ eval_root }}/ ./{{ eval_root }}/
 
 # Mirrors the Makefile's `PYTHONPATH={{ py_project_root }}/{{ ai_source_root }}:. uv run ...` convention:
 # "{{ py_project_root }}/{{ ai_source_root }}" makes `agents.{{ lg_agent_dir }}` importable, "." (== /app) makes `core` importable.
