@@ -12,15 +12,21 @@ class AuthSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
-    # Required unless auth_disabled is set: with supabase_url empty,
-    # get_current_user_id answers 503 rather than letting every caller in.
+    # With supabase_url empty and no JWKS flag, a missing or placeholder secret makes
+    # get_current_user_id answer 503 (and the app refuse to start) rather than let
+    # every caller in.
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_key: str = ""
     supabase_jwt_secret: str = ""  # Settings -> API -> JWT Secret, for HS256 verification
-    # AUTH_DISABLED=1: local development only. With supabase_url unset, every
-    # request is served as DEV_USER_ID. Never set it in a deployed environment.
+    # SUPABASE_JWT_JWKS=1: this project verifies tokens by JWKS only (RS256/ES256), so an
+    # empty jwt secret is intended. The example secret is refused whatever this says.
+    supabase_jwt_jwks: bool = False
+    # AUTH_DISABLED=1 with AUTH_LOCAL_DEV=1 and no SUPABASE_* variable anywhere: local
+    # development only, every request is served as DEV_USER_ID. AUTH_DISABLED=1 in any
+    # other configuration refuses. Never set either in a deployed environment.
     auth_disabled: bool = False
+    auth_local_dev: bool = False
 
     # Accepts a JSON array or a comma-separated string:
     #   BACKEND_CORS_ORIGINS=https://app.vercel.app,http://localhost:3000

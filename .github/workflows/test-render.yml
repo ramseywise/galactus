@@ -143,6 +143,7 @@ jobs:
           - name: eval-gate-agentic
             args: "-d primary_chat_agent=lg_agent -d deployment_target=docker -d eval_metrics=[escalation,friction]"
             assert_gate: present
+            assert_docker: present
           # The mirror: a fire-and-forget shape (no eval harness, no cd.yml) must
           # render NEITHER the eval-report job NOR any gate step. Proves the
           # has_corpus_pipeline / include_interaction_evals guards keep
@@ -150,6 +151,7 @@ jobs:
           - name: eval-gate-absent
             args: "-d project_type=eval_suite -d primary_chat_agent=none"
             assert_gate: absent
+            assert_docker: absent
     steps:
       - uses: actions/checkout@v7
         with:
@@ -245,6 +247,17 @@ jobs:
           grep -q 'eval-report' "$CI" && { echo "FAIL: eval-report leaked into a fire-and-forget ci.yml"; exit 1; }
           test ! -f out/.github/workflows/cd.yml || { echo "FAIL: cd.yml rendered for a fire-and-forget profile"; exit 1; }
           echo "OK: no eval gate for the fire-and-forget profile (ci.yml untaxed, no cd.yml)"
+
+      - name: Assert docker smoke job rendered
+        if: matrix.assert_docker == 'present'
+        run: |
+          grep -q '^  docker:' out/.github/workflows/ci.yml || { echo "FAIL: ci.yml missing docker smoke job"; exit 1; }
+          n=$(grep -c -- '--lifespan on' out/Makefile out/railway.toml out/infrastructure/containers/*/Dockerfile | awk -F: '{s+=$2} END{print s}')
+          [ "$n" -ge 3 ] || { echo "FAIL: --lifespan on missing from a launch point"; exit 1; }
+      - name: Assert no docker smoke job
+        if: matrix.assert_docker == 'absent'
+        run: |
+          grep -q '^  docker:' out/.github/workflows/ci.yml && { echo "FAIL: docker job leaked into this shape"; exit 1; } || true
 
       # ml_model shape: the render must be an ML PROJECT, not an agentic scaffold
       # that also has ml/. Asserted structurally because every individual removal

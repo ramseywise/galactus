@@ -1,0 +1,8 @@
+# Keep secrets and bulk out of every build context: the image gets its settings from the
+# runtime environment, never from a file baked in.
+.env
+.env.*
+!.env.example
+.git
+data/
+tests/

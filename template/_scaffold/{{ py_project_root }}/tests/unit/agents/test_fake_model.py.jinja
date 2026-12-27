@@ -1,0 +1,133 @@
+"""The runtime fake model (CI smoke) answers canned text, and refuses to run anywhere else."""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agents.{{ lg_agent_dir }}.model import gateway
+from agents.{{ lg_agent_dir }}.model import render_flags
+
+PATHS_RENDERED = render_flags.LONG_TERM_MEMORY or render_flags.SUPERVISOR
+HAS_CORPUS = {{ has_corpus_pipeline }}
+APPROVAL_GATE = {{ include_approval_gate }}
+CAN_RUN_CHAT = not (PATHS_RENDERED or HAS_CORPUS or APPROVAL_GATE)
+
+SMOKE_ENV = {"LG_FAKE_MODEL": "1", "CI_SMOKE": "1"}
+
+
+@pytest.fixture(autouse=True)
+def _clean_fake_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("LG_FAKE_MODEL", "CI_SMOKE", "SUPABASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(gateway.settings, "lg_fake_model", False)
+
+
+# --- the predicate ------------------------------------------------------------------------
+
+
+def test_off_by_default() -> None:
+    assert gateway.fake_model_on({}) is False
+    assert gateway.fake_model_config_error({}) is None
+
+
+@pytest.mark.skipif(PATHS_RENDERED, reason="memory or supervisor rendered: always refuses")
+def test_smoke_markers_with_no_real_url_start() -> None:
+    assert gateway.fake_model_config_error(dict(SMOKE_ENV)) is None
+    dummy = {**SMOKE_ENV, "SUPABASE_URL": gateway.FAKE_MODEL_DUMMY_URL}
+    assert gateway.fake_model_config_error(dummy) is None
+
+
+@pytest.mark.skipif(PATHS_RENDERED, reason="memory or supervisor rendered: always refuses")
+def test_refuses_without_the_ci_marker() -> None:
+    assert gateway.fake_model_config_error({"LG_FAKE_MODEL": "1"}) == gateway.FAKE_MODEL_REFUSAL
+
+
+@pytest.mark.skipif(PATHS_RENDERED, reason="memory or supervisor rendered: always refuses")
+def test_refuses_with_a_real_supabase_url() -> None:
+    env = {**SMOKE_ENV, "SUPABASE_URL": "https://abc.supabase.co"}
+    assert gateway.fake_model_config_error(env) == gateway.FAKE_MODEL_REFUSAL
+
+
+@pytest.mark.skipif(not PATHS_RENDERED, reason="memory and supervisor both off in this render")
+def test_refuses_when_a_real_model_path_is_rendered() -> None:
+    err = gateway.fake_model_config_error(dict(SMOKE_ENV))
+    assert err == gateway.FAKE_MODEL_REFUSAL_PATHS
+
+
+# --- the call-time backstop (no lifespan) --------------------------------------------------
+
+
+async def test_agenerate_without_the_marker_raises_and_never_builds_a_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LG_FAKE_MODEL", "1")
+    monkeypatch.setattr(
+        gateway, "get_async_client", lambda: pytest.fail("a real client was built")
+    )
+    with pytest.raises(RuntimeError, match="LG_FAKE_MODEL"):
+        await gateway.agenerate("sys", [{"role": "user", "content": "hi"}])
+
+
+def test_sync_generate_refuses_under_fake_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LG_FAKE_MODEL", "1")
+    monkeypatch.setenv("CI_SMOKE", "1")
+    monkeypatch.setattr(gateway, "get_client", lambda: pytest.fail("a real client was built"))
+    with pytest.raises(RuntimeError):
+        gateway.generate("sys", "hi")
+
+
+@pytest.mark.skipif(PATHS_RENDERED, reason="memory or supervisor rendered: always refuses")
+async def test_agenerate_answers_canned_text_tagged_fake(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name, value in SMOKE_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(
+        gateway, "get_async_client", lambda: pytest.fail("a real client was built")
+    )
+    monkeypatch.setattr(gateway, "record_cost", lambda *a, **k: pytest.fail("spend recorded"))
+    with caplog.at_level(logging.WARNING, logger=gateway.log.name):
+        response = await gateway.agenerate("sys", [{"role": "user", "content": "hi"}])
+    assert response.content[0].text == gateway.FAKE_MODEL_TEXT
+    assert response.stop_reason == "end_turn"
+    assert gateway.last_usage()["fake"] is True
+    assert any(r.getMessage() == "llm.fake_model_call" for r in caplog.records)
+
+
+# --- the app --------------------------------------------------------------------------------
+
+
+def test_the_app_refuses_to_start_without_the_ci_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agents.{{ lg_agent_dir }}.main import app
+
+    monkeypatch.setenv("LG_FAKE_MODEL", "1")
+    with pytest.raises(RuntimeError, match="LG_FAKE_MODEL"):
+        with TestClient(app):
+            pass
+
+
+@pytest.mark.skipif(not CAN_RUN_CHAT, reason="this render needs a corpus, memory, supervisor or gate")
+def test_chat_answers_the_fake_text_with_the_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agents.{{ lg_agent_dir }}.main import app
+
+    for name, value in SMOKE_ENV.items():
+        monkeypatch.setenv(name, value)
+    with TestClient(app) as client:
+        response = client.post("/chat", json={"message": "hello there", "thread_id": "fake-1"})
+        health = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["message"] == gateway.FAKE_MODEL_TEXT
+    assert response.headers["X-Fake-Model"] == "1"
+    assert health.headers["X-Fake-Model"] == "1"
+
+
+@pytest.mark.skipif(not CAN_RUN_CHAT, reason="this render needs a corpus, memory, supervisor or gate")
+def test_fake_off_adds_no_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agents.{{ lg_agent_dir }}.main import app
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+    assert "X-Fake-Model" not in response.headers

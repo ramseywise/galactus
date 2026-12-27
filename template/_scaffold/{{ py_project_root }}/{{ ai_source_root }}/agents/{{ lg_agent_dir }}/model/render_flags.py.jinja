@@ -1,0 +1,4 @@
+"""Render-time facts the gateway's fake-model guard needs (static gateway.py cannot hold Jinja)."""
+
+LONG_TERM_MEMORY = {{ include_long_term_memory | default(false) }}
+SUPERVISOR = {{ agent_topology == 'supervisor' }}

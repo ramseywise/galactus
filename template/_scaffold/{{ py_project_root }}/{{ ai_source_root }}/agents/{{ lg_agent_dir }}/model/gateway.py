@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import os
 import time
 from collections.abc import Callable
 from functools import lru_cache
@@ -14,8 +15,48 @@ from observability.spans import latency_split
 from observability.tracing import record_cost
 
 from ..settings import settings
+from .render_flags import LONG_TERM_MEMORY, SUPERVISOR
 
 log = logging.getLogger(__name__)
+
+# --- Runtime fake model (CI smoke only) -------------------------------------------------
+# LG_FAKE_MODEL=1 swaps the answer inside agenerate() for canned text so a CI job can
+# boot the image and make one authenticated chat call with no API key and no spend. It
+# refuses to run outside that job: it needs CI_SMOKE=1 and no real SUPABASE_URL (the one
+# value allowed is the reserved dummy below), and it is off in every other path.
+FAKE_MODEL_TEXT = "fake model reply (CI smoke)"
+FAKE_MODEL_DUMMY_URL = "http://ci-smoke.invalid"
+FAKE_MODEL_REFUSAL = "refusing to start: LG_FAKE_MODEL=1 needs CI_SMOKE=1 and no real SUPABASE_URL"
+FAKE_MODEL_REFUSAL_PATHS = "refusing to start: LG_FAKE_MODEL=1 cannot run with long-term memory or the supervisor topology"
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def fake_model_on(environ: Any = None) -> bool:
+    """True when LG_FAKE_MODEL is set (environment, or the settings field from an env file)."""
+    environ = os.environ if environ is None else environ
+    raw = str(environ.get("LG_FAKE_MODEL", "")).strip().lower()
+    return raw in _TRUTHY or (environ is os.environ and bool(settings.lg_fake_model))
+
+
+def fake_model_config_error(environ: Any = None) -> str | None:
+    """The refusal text when fake mode is on in an unsafe configuration, else None."""
+    environ = os.environ if environ is None else environ
+    if not fake_model_on(environ):
+        return None
+    if LONG_TERM_MEMORY or SUPERVISOR:
+        return FAKE_MODEL_REFUSAL_PATHS  # the extractor and router also call agenerate()
+    if str(environ.get("CI_SMOKE", "")).strip() != "1":
+        return FAKE_MODEL_REFUSAL
+    urls = [str(environ.get("SUPABASE_URL", "")).strip()]
+    try:  # an env-file URL counts too (middleware only exists in split_service renders)
+        from middleware.settings import settings as _auth_settings
+
+        urls.append(str(_auth_settings.supabase_url).strip())
+    except ImportError:
+        pass
+    if any(u and u != FAKE_MODEL_DUMMY_URL for u in urls):
+        return FAKE_MODEL_REFUSAL
+    return None
 
 # The agent package name ("agents.<name>.model" -> "<name>") — survives renames.
 _AGENT_NAME = __name__.split(".")[1]
@@ -102,6 +143,9 @@ def generate(system_prompt: str, user_message: str) -> str:
     stale. Steer with the prompt instead; add a sampling param here only if you
     have checked that your ``lg_model`` accepts one.
     """
+    if fake_model_on():
+        # Bypasses agenerate(), so the fake would not cover it: refuse, never reach the API.
+        raise RuntimeError(fake_model_config_error() or "LG_FAKE_MODEL=1: generate() is not faked")
     client = get_client()
     response = client.messages.create(
         model=settings.lg_model,
@@ -140,6 +184,36 @@ def generate(system_prompt: str, user_message: str) -> str:
     return ""
 
 
+def _fake_response(model: str) -> anthropic.types.Message:
+    """A Message-shaped canned answer. No client, no record_cost: nothing was spent."""
+    log.warning("llm.fake_model_call", extra={"agent": _AGENT_NAME, "model": model})
+    sink = delta_sink.get()
+    if sink is not None:
+        sink(FAKE_MODEL_TEXT)
+    _last_usage.set(
+        {
+            "model": f"fake:{model}",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "ttft_ms": None,
+            "tokens_per_second": None,
+            "fake": True,
+        }
+    )
+    return anthropic.types.Message(
+        id="msg_fake",
+        type="message",
+        role="assistant",
+        model=model,
+        content=[anthropic.types.TextBlock(type="text", text=FAKE_MODEL_TEXT)],
+        stop_reason="end_turn",
+        stop_sequence=None,
+        usage=anthropic.types.Usage(input_tokens=0, output_tokens=0),
+    )
+
+
 async def agenerate(
     system_prompt: str | list[dict],
     messages: list[dict],
@@ -170,6 +244,11 @@ async def agenerate(
     """
     _last_timing.set((None, None))
     _last_usage.set({})
+    if fake_model_on():
+        err = fake_model_config_error()
+        if err:  # lifespan-independent backstop for the start-time refusal
+            raise RuntimeError(err)
+        return _fake_response(model or settings.lg_model)
     client = get_async_client()
     # See generate() — no sampling params, thinking-by-default models 400 on them.
     request: dict[str, Any] = {

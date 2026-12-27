@@ -1832,7 +1832,7 @@ _tasks:
   # file) — remove it from staging before that mv when split_service isn't
   # chosen, so a Python-only or single-topology project never gets an unused
   # Supabase-JWT dependency it has no frontend to pair with.
-  - "{{ 'true' if (not scaffold_full_project) or frontend_backend_topology == 'split_service' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/middleware' }}"
+  - "{{ 'true' if (not scaffold_full_project) or frontend_backend_topology == 'split_service' else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/middleware ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/middleware' }}"
   # railway.toml (Python backend deploy config) is split_service-only, same
   # reasoning as ml/promptfoo.config.yaml below — can't sit in the big
   # unconditional mv list since it may not exist in staging at all.
@@ -1854,6 +1854,7 @@ _tasks:
     {{ ('mv ' ~ (_copier_conf.dst_path ~ '/_scaffold/pyproject.toml ' if has_python else '')
     ~ _copier_conf.dst_path ~ '/_scaffold/Makefile '
     ~ _copier_conf.dst_path ~ '/_scaffold/.gitignore '
+    ~ _copier_conf.dst_path ~ '/_scaffold/.dockerignore '
     ~ _copier_conf.dst_path ~ '/_scaffold/.pre-commit-config.yaml '
     ~ _copier_conf.dst_path ~ '/_scaffold/renovate.json '
     ~ _copier_conf.dst_path ~ '/_scaffold/.env.example '

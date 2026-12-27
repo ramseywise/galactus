@@ -1,0 +1,546 @@
+"""middleware/auth.py refuses an unsafe auth configuration, at start and per request.
+
+Every request-time test builds a tiny app and uses a ``TestClient`` *without* ``with``, so
+the lifespan never runs: the per-request guard has to hold on its own (a launcher that
+skips the lifespan, or ``uvicorn --lifespan off``, gets no start-time refusal).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+from jwt.algorithms import ECAlgorithm, RSAAlgorithm
+
+from middleware import auth
+from middleware.settings import AuthSettings
+from middleware.settings import settings as auth_settings
+
+REAL_SECRET = "a-real-secret-" + "x" * 32
+SUPABASE_FIELDS = [name for name in AuthSettings.model_fields if name.startswith("supabase_")]
+KEY_SERVICE_DOWN = "Auth key service unavailable"
+
+
+@pytest.fixture
+def configure(monkeypatch: pytest.MonkeyPatch):
+    """Start from a deployed-looking blank configuration, then apply overrides.
+
+    The repo-wide autouse fixture serves DEV_USER_ID; this one undoes that so each test
+    states every setting it depends on.
+    """
+
+    def _apply(**overrides: object) -> None:
+        values = {
+            "auth_disabled": False,
+            "auth_local_dev": False,
+            "supabase_url": "",
+            "supabase_anon_key": "",
+            "supabase_service_key": "",
+            "supabase_jwt_secret": "",
+            "supabase_jwt_jwks": False,
+        }
+        values.update(overrides)
+        for name, value in values.items():
+            monkeypatch.setattr(auth_settings, name, value)
+        monkeypatch.setattr(auth, "_jwks_client", None)
+
+    return _apply
+
+
+def _app() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/who")
+    async def who(user_id: str = Depends(auth.get_current_user_id)) -> dict:
+        return {"user_id": user_id}
+
+    @app.get("/maybe")
+    async def maybe(user_id: str | None = Depends(auth.get_current_user_id_optional)) -> dict:
+        return {"user_id": user_id}
+
+    return app
+
+
+@pytest.fixture
+def client() -> TestClient:
+    return TestClient(_app())  # no `with`: the lifespan is skipped on purpose
+
+
+def _hs256(secret: str, sub: str = "user-1") -> str:
+    claims = {"sub": sub, "aud": "authenticated", "exp": int(time.time()) + 300}
+    return jwt.encode(claims, secret, algorithm="HS256")
+
+
+def _bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class _SpyDecode:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.calls: list[tuple] = []
+        real = jwt.decode
+
+        def _spy(*args, **kwargs):
+            self.calls.append(args)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(auth.jwt, "decode", _spy)
+
+
+# ---------------------------------------------------------------------------
+# Case 1: the example secret never verifies a token
+# ---------------------------------------------------------------------------
+
+
+def test_placeholder_secret_refuses_at_start(configure) -> None:
+    configure(supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET, supabase_url="https://x.example")
+    with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"):
+        auth.require_auth_config()
+
+
+def test_placeholder_token_is_503_not_200_without_the_lifespan(
+    configure, client, monkeypatch
+) -> None:
+    configure(supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET, supabase_url="https://x.example")
+    spy = _SpyDecode(monkeypatch)
+    response = client.get("/who", headers=_bearer(_hs256(auth.EXAMPLE_JWT_SECRET)))
+    assert response.status_code == 503
+    assert response.json()["detail"] == auth.AUTH_SECRET_REFUSAL
+    assert spy.calls == [], "a placeholder-signed token reached jwt.decode"
+
+
+# ---------------------------------------------------------------------------
+# Case 2: empty secret
+# ---------------------------------------------------------------------------
+
+
+def test_empty_secret_with_nothing_else_refuses(configure, client) -> None:
+    configure()
+    with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"):
+        auth.require_auth_config()
+    response = client.get("/who", headers=_bearer(_hs256("anything")))
+    assert response.status_code == 503
+    assert response.json()["detail"] == auth.AUTH_SECRET_REFUSAL
+
+
+@pytest.mark.parametrize("settings", [{"supabase_url": "https://x.example"}, {"supabase_jwt_jwks": True}])
+def test_empty_secret_starts_when_the_hs256_branch_is_unreachable(configure, client, settings) -> None:
+    configure(**settings)
+    auth.require_auth_config()  # does not raise
+    # No HS256 token is ever accepted: with an empty secret every token goes to JWKS.
+    response = client.get("/who", headers=_bearer(_hs256("x" * 32)))
+    assert response.status_code != 200
+
+
+def test_jwks_flag_without_url_is_503_auth_service_unavailable(configure, client) -> None:
+    configure(supabase_jwt_jwks=True)
+    response = client.get("/who", headers=_bearer(_hs256("x" * 32)))
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Auth service unavailable"
+
+
+# --- a real PyJWKClient with only the HTTP fetch stubbed --------------------------------
+
+
+class _Response(io.BytesIO):
+    pass
+
+
+def _rsa_jwk(kid: str | None = "k1"):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = json.loads(RSAAlgorithm.to_jwk(key.public_key()))
+    jwk.update({"use": "sig", "alg": "RS256", **({"kid": kid} if kid else {})})
+    return key, jwk
+
+
+def _ec_jwk(kid: str):
+    key = ec.generate_private_key(ec.SECP256R1())
+    jwk = json.loads(ECAlgorithm.to_jwk(key.public_key()))
+    jwk.update({"use": "sig", "alg": "ES256", "kid": kid})
+    return key, jwk
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, body) -> list[int]:
+    """Make every JWKS fetch return ``body`` (bytes), or raise it if it is an exception."""
+    fetches: list[int] = []
+
+    def _open(self, request, *args, **kwargs):
+        fetches.append(1)
+        if isinstance(body, BaseException):
+            raise body
+        return _Response(body)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _open)
+    return fetches
+
+
+def _rs256(key, kid: str | None, sub: str = "user-1") -> str:
+    claims = {"sub": sub, "aud": "authenticated", "exp": int(time.time()) + 300}
+    headers = {"kid": kid} if kid else {}
+    return jwt.encode(claims, key, algorithm="RS256", headers=headers)
+
+
+JWKS_URL = "https://x.example"
+
+
+def test_healthy_jwks_accepts_a_signed_token(configure, client, monkeypatch) -> None:
+    configure(supabase_url=JWKS_URL)
+    key, jwk = _rsa_jwk()
+    _serve(monkeypatch, json.dumps({"keys": [jwk]}).encode())
+    response = client.get("/who", headers=_bearer(_rs256(key, "k1")))
+    assert response.status_code == 200
+    assert response.json() == {"user_id": "user-1"}
+
+
+FAULTS = {
+    "unreachable": urllib.error.URLError("no route"),
+    "html_body": b"<html>bad gateway</html>",
+    "non_object": b"[]",
+    "empty_keys": b'{"keys": []}',
+}
+
+
+@pytest.mark.parametrize("fault", list(FAULTS))
+def test_key_service_faults_are_503_never_500(configure, client, monkeypatch, fault) -> None:
+    configure(supabase_url=JWKS_URL)
+    key, _ = _rsa_jwk()
+    _serve(monkeypatch, FAULTS[fault])
+    response = client.get("/who", headers=_bearer(_rs256(key, "k1")))
+    assert response.status_code == 503
+    assert response.json()["detail"] == KEY_SERVICE_DOWN
+
+
+@pytest.mark.parametrize("kid", ["unknown", None])
+def test_unknown_or_missing_kid_on_a_healthy_set_is_401(configure, client, monkeypatch, kid) -> None:
+    configure(supabase_url=JWKS_URL)
+    key, jwk = _rsa_jwk()
+    _serve(monkeypatch, json.dumps({"keys": [jwk]}).encode())
+    response = client.get("/who", headers=_bearer(_rs256(key, kid)))
+    assert response.status_code == 401
+
+
+def test_rs256_header_with_ec_key_is_401(configure, client, monkeypatch) -> None:
+    """A token that says RS256 but whose kid is an EC key made PyJWT raise a bare TypeError."""
+    configure(supabase_url=JWKS_URL)
+    rsa_key, _ = _rsa_jwk()
+    _, ec_jwk = _ec_jwk("ec1")
+    _serve(monkeypatch, json.dumps({"keys": [ec_jwk]}).encode())
+    response = client.get("/who", headers=_bearer(_rs256(rsa_key, "ec1")))
+    assert response.status_code == 401
+
+
+def test_rs256_header_with_oct_key_is_401(configure, client, monkeypatch) -> None:
+    configure(supabase_url=JWKS_URL)
+    rsa_key, _ = _rsa_jwk()
+    oct_jwk = {"kty": "oct", "kid": "o1", "k": "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA", "alg": "HS256"}
+    _serve(monkeypatch, json.dumps({"keys": [oct_jwk]}).encode())
+    response = client.get("/who", headers=_bearer(_rs256(rsa_key, "o1")))
+    assert response.status_code == 401
+
+
+def test_refresh_fault_after_healthy_set_is_401(configure, client, monkeypatch) -> None:
+    """Accepted residue, pinned so a change is deliberate: an unknown-kid refresh that
+    returns a non-object payload is a 401 (the set was healthy a moment ago); an empty
+    key set on the same refresh is a 503."""
+    key, jwk = _rsa_jwk()
+    healthy = json.dumps({"keys": [jwk]}).encode()
+    for refresh_body, expected in ((b"[]", 401), (b'{"keys": []}', 503)):
+        configure(supabase_url=JWKS_URL)
+        # cooldown 0: the default 30 s cooldown suppresses the refetch and the test would
+        # pass without exercising it.
+        client_ = auth.PyJWKClient(
+            f"{JWKS_URL}/auth/v1/.well-known/jwks.json", cache_keys=True, timeout=5, cooldown_duration=0
+        )
+        monkeypatch.setattr(auth, "_jwks_client", client_)
+        _serve(monkeypatch, healthy)
+        http = TestClient(_app())
+        assert http.get("/who", headers=_bearer(_rs256(key, "k1"))).status_code == 200
+        _serve(monkeypatch, refresh_body)
+        assert http.get("/who", headers=_bearer(_rs256(key, "other"))).status_code == expected
+
+
+def test_jwks_client_is_built_with_a_short_timeout(configure, monkeypatch) -> None:
+    configure(supabase_url=JWKS_URL)
+    built = auth._get_jwks_client()
+    assert built is not None and built.timeout <= 5
+
+
+async def test_jwks_lookup_does_not_block_the_loop(configure, monkeypatch) -> None:
+    """A slow key service must not stall the event loop: /health stays answerable."""
+    import httpx
+
+    configure(supabase_url=JWKS_URL)
+    key, jwk = _rsa_jwk()
+    body = json.dumps({"keys": [jwk]}).encode()
+    threads: list[str] = []
+
+    def _slow_open(self, request, *args, **kwargs):
+        import threading
+
+        threads.append(threading.current_thread().name)
+        time.sleep(0.6)
+        return _Response(body)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _slow_open)
+    app = _app()
+
+    @app.get("/health")
+    async def health() -> dict:
+        return {"status": "ok"}
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+        slow = asyncio.create_task(http.get("/who", headers=_bearer(_rs256(key, "k1"))))
+        await asyncio.sleep(0.1)
+        started = time.monotonic()
+        health = await http.get("/health")
+        answered_in = time.monotonic() - started
+        result = await slow
+    assert health.status_code == 200 and answered_in < 0.4
+    assert result.status_code == 200
+    assert threads and "MainThread" not in threads[0], "the fetch ran on the event loop"
+
+
+# ---------------------------------------------------------------------------
+# Case 3 and 4: the flags
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"supabase_jwt_secret": auth.EXAMPLE_JWT_SECRET, "supabase_jwt_jwks": True},
+        {"supabase_jwt_secret": auth.EXAMPLE_JWT_SECRET},
+    ],
+)
+def test_placeholder_refuses_whatever_jwks_says(configure, client, settings) -> None:
+    configure(**settings)
+    assert auth.auth_config_error(auth_settings, {}) == auth.AUTH_SECRET_REFUSAL
+    assert client.get("/who", headers=_bearer("x.y.z")).status_code == 503
+
+
+def test_placeholder_with_auth_disabled_refuses(configure) -> None:
+    configure(auth_disabled=True, supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET)
+    assert auth.auth_config_error(auth_settings, {}) == auth.AUTH_DISABLED_REFUSAL
+
+
+def test_env_example_copied_with_local_dev_flags_still_refuses(configure) -> None:
+    """The placeholder secret line is itself a SUPABASE_* setting, so the waiver is off."""
+    configure(
+        auth_disabled=True, auth_local_dev=True, supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET
+    )
+    assert auth.auth_config_error(auth_settings, {}) == auth.AUTH_DISABLED_REFUSAL
+
+
+def test_auth_disabled_with_a_real_secret_and_no_marker_never_serves_dev_user(
+    configure, client
+) -> None:
+    configure(auth_disabled=True, supabase_jwt_secret=REAL_SECRET)
+    with pytest.raises(RuntimeError, match="AUTH_DISABLED"):
+        auth.require_auth_config()
+    response = client.get("/who")
+    assert response.status_code == 503
+    assert response.json()["detail"] == auth.AUTH_DISABLED_REFUSAL
+    assert auth.DEV_USER_ID not in response.text
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"auth_disabled": True, "auth_local_dev": True, "supabase_jwt_secret": REAL_SECRET},
+        {"auth_disabled": True, "auth_local_dev": True, "supabase_url": "https://x.example"},
+        {"auth_disabled": True, "auth_local_dev": True, "supabase_anon_key": "anon"},
+        {
+            "auth_disabled": True,
+            "auth_local_dev": True,
+            "supabase_url": "https://x.example",
+            "supabase_jwt_secret": auth.EXAMPLE_JWT_SECRET,
+        },
+    ],
+)
+def test_marker_does_not_waive_when_any_supabase_setting_exists(configure, client, settings) -> None:
+    configure(**settings)
+    assert auth.auth_config_error(auth_settings, {}) == auth.AUTH_DISABLED_REFUSAL
+    assert client.get("/who").status_code == 503
+
+
+def test_a_supabase_environment_variable_counts_even_when_empty(configure) -> None:
+    configure(auth_disabled=True, auth_local_dev=True)
+    assert auth.auth_config_error(auth_settings, {}) is None
+    assert auth.auth_config_error(auth_settings, {"SUPABASE_URL": ""}) == auth.AUTH_DISABLED_REFUSAL
+
+
+# ---------------------------------------------------------------------------
+# Case 5: the paths that do start
+# ---------------------------------------------------------------------------
+
+
+def test_explicit_local_dev_serves_the_dev_user(configure, client) -> None:
+    configure(auth_disabled=True, auth_local_dev=True)
+    auth.require_auth_config()
+    assert client.get("/who").json() == {"user_id": auth.DEV_USER_ID}
+
+
+def test_real_secret_verifies_a_token(configure, client) -> None:
+    configure(supabase_jwt_secret=REAL_SECRET)
+    auth.require_auth_config()
+    response = client.get("/who", headers=_bearer(_hs256(REAL_SECRET, sub="u-42")))
+    assert response.status_code == 200 and response.json() == {"user_id": "u-42"}
+    assert client.get("/who", headers=_bearer(_hs256("another-secret-" + "y" * 32))).status_code == 401
+    assert client.get("/who").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Case 6: optional auth
+# ---------------------------------------------------------------------------
+
+
+def test_optional_auth_propagates_a_misconfiguration_even_without_a_header(
+    configure, client
+) -> None:
+    configure(supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET)
+    assert client.get("/maybe").status_code == 503
+
+
+def test_optional_auth_is_anonymous_for_a_bad_or_missing_token(configure, client, caplog) -> None:
+    configure(supabase_jwt_secret=REAL_SECRET)
+    assert client.get("/maybe").json() == {"user_id": None}
+    with caplog.at_level("WARNING", logger=auth.logger.name):
+        bad = client.get("/maybe", headers=_bearer(_hs256("not-the-secret-" + "z" * 32)))
+    assert bad.json() == {"user_id": None}
+    assert any("token rejected" in r.getMessage() for r in caplog.records)
+    good = client.get("/maybe", headers=_bearer(_hs256(REAL_SECRET, sub="u-7")))
+    assert good.json() == {"user_id": "u-7"}
+
+
+@pytest.mark.parametrize("fault", list(FAULTS))
+def test_optional_auth_propagates_key_service_faults(configure, client, monkeypatch, fault) -> None:
+    configure(supabase_url=JWKS_URL)
+    key, _ = _rsa_jwk()
+    _serve(monkeypatch, FAULTS[fault])
+    response = client.get("/maybe", headers=_bearer(_rs256(key, "k1")))
+    assert response.status_code == 503, "an outage must not turn a signed-in user anonymous"
+
+
+def test_optional_auth_unknown_kid_is_anonymous(configure, client, monkeypatch) -> None:
+    configure(supabase_url=JWKS_URL)
+    key, jwk = _rsa_jwk()
+    _serve(monkeypatch, json.dumps({"keys": [jwk]}).encode())
+    response = client.get("/maybe", headers=_bearer(_rs256(key, "unknown")))
+    assert response.json() == {"user_id": None}
+
+
+def test_optional_auth_does_not_swallow_unexpected_exceptions(configure, monkeypatch) -> None:
+    configure(supabase_jwt_secret=REAL_SECRET)
+
+    async def _boom(authorization: str) -> str:
+        raise ZeroDivisionError("a bug, not a 401")
+
+    monkeypatch.setattr(auth, "get_current_user_id", _boom)
+    with pytest.raises(ZeroDivisionError):
+        asyncio.run(auth.get_current_user_id_optional(authorization="Bearer abc"))
+
+
+# ---------------------------------------------------------------------------
+# Case 6b: a SUPABASE_* value that only an env file carries
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("field", SUPABASE_FIELDS)
+def test_any_supabase_field_from_an_env_file_switches_the_waiver_off(
+    field, tmp_path: Path, monkeypatch
+) -> None:
+    """``SUPABASE_JWT_JWKS=1`` in a .env once left the waiver on and served DEV_USER_ID.
+
+    Parametrised over every supabase_* field the settings model declares, so a field added
+    later is covered without editing this test.
+    """
+    for name in [k for k in __import__("os").environ if k.startswith("SUPABASE_")]:
+        monkeypatch.delenv(name, raising=False)
+    env = tmp_path / ".env"
+    env.write_text(f"AUTH_DISABLED=1\nAUTH_LOCAL_DEV=1\n{field.upper()}=1\n")
+    from_file = AuthSettings(_env_file=env)
+    assert getattr(from_file, field), f"{field} was not read from the env file"
+    assert auth.auth_config_error(from_file, {}) == auth.AUTH_DISABLED_REFUSAL
+    monkeypatch.setattr(auth, "settings", from_file)
+    response = TestClient(_app()).get("/who")
+    assert response.status_code == 503 and auth.DEV_USER_ID not in response.text
+
+
+# ---------------------------------------------------------------------------
+# Case 8: the rendered .env.example
+# ---------------------------------------------------------------------------
+
+
+ENV_EXAMPLE = Path(__file__).resolve().parents[3] / ".env.example"
+
+
+def _active_lines() -> list[str]:
+    return [
+        line.strip()
+        for line in ENV_EXAMPLE.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def test_env_example_ships_no_active_opt_out_or_fake_model() -> None:
+    active = _active_lines()
+    for name in ("AUTH_DISABLED", "AUTH_LOCAL_DEV", "LG_FAKE_MODEL", "CI_SMOKE"):
+        assert not any(line.startswith(f"{name}=") for line in active), name
+
+
+def test_env_example_secret_is_the_constant_the_code_refuses() -> None:
+    assert f"SUPABASE_JWT_SECRET={auth.EXAMPLE_JWT_SECRET}" in _active_lines()
+
+
+def test_env_example_copied_unedited_refuses_to_start(tmp_path: Path, monkeypatch) -> None:
+    for name in [k for k in __import__("os").environ if k.startswith("SUPABASE_")]:
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text())
+    copied = AuthSettings(_env_file=tmp_path / ".env")
+    monkeypatch.setattr(auth, "settings", copied)
+    with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"):
+        auth.require_auth_config()
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+
+
+# ---------------------------------------------------------------------------
+# The real app: the lifespan enters the same predicate
+# ---------------------------------------------------------------------------
+
+
+def test_the_app_refuses_to_start_on_the_placeholder_secret(configure) -> None:
+    from agents.{{ lg_agent_dir }}.main import app
+
+    configure(supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET, supabase_url="https://x.example")
+    with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"):
+        with TestClient(app):
+            pass
+
+
+def test_the_app_chat_route_is_503_on_the_placeholder_without_the_lifespan(
+    configure, monkeypatch
+) -> None:
+    from agents.{{ lg_agent_dir }}.main import app
+
+    configure(supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET, supabase_url="https://x.example")
+    spy = _SpyDecode(monkeypatch)
+    response = TestClient(app).post(
+        "/chat",
+        json={"message": "hello", "thread_id": "t-placeholder"},
+        headers=_bearer(_hs256(auth.EXAMPLE_JWT_SECRET)),
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == auth.AUTH_SECRET_REFUSAL
+    assert spy.calls == []
+{%- endif %}

@@ -13,17 +13,23 @@ Usage in a FastAPI route:
     async def my_endpoint(user_id: str = Depends(get_current_user_id)):
         ...
 
-Local dev behavior: with SUPABASE_URL unset, get_current_user_id returns a
-fixed dev user ID only when AUTH_DISABLED=1 is set explicitly. Otherwise it
-refuses with 503: a deployed service whose SUPABASE_URL is missing or
-misspelled must not serve every caller as one shared user.
+Local dev behavior: get_current_user_id returns a fixed dev user ID only when
+AUTH_DISABLED=1 and AUTH_LOCAL_DEV=1 are both set and no SUPABASE_* variable is
+present anywhere (environment or env file). Any other AUTH_DISABLED=1 refuses,
+and so does a placeholder or missing secret: a deployed service whose
+configuration is wrong must not serve every caller as one shared user, and a
+public example secret must not verify tokens. auth_config_error is the one
+predicate; the lifespan (start) and every request call it, so a launcher that
+skips the lifespan still refuses per request.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
+import os
 
 import jwt
 from fastapi import Header, HTTPException
@@ -37,6 +43,54 @@ _jwks_client: PyJWKClient | None = None
 
 DEV_USER_ID = "00000000-0000-0000-0000-000000000000"
 
+# The value .env.example ships. It is public, so a token signed with it is forgeable.
+EXAMPLE_JWT_SECRET = "replace-me-example-secret"
+AUTH_SECRET_REFUSAL = "refusing to start: SUPABASE_JWT_SECRET is the example value or empty with no SUPABASE_URL or SUPABASE_JWT_JWKS=1; set a real secret"
+AUTH_DISABLED_REFUSAL = "refusing to start: AUTH_DISABLED=1 is only honoured with AUTH_LOCAL_DEV=1 and no SUPABASE_* configuration; remove AUTH_DISABLED (deployed) or SUPABASE_* (local)"
+
+
+def _supabase_fields(s) -> dict:
+    """Every supabase_* settings field, enumerated rather than named, so a field
+    added later is covered without editing this helper."""
+    fields = getattr(type(s), "model_fields", None)  # real settings: every declared field
+    names = fields if fields is not None else vars(s)  # plain namespace in unit tests
+    return {n: getattr(s, n, "") for n in names if n.startswith("supabase_")}
+
+
+def _local_dev(s, environ) -> bool:
+    """The explicit local-development opt-out: both flags and no Supabase config at all."""
+    any_supabase = any(k.startswith("SUPABASE_") for k in environ) or any(
+        _supabase_fields(s).values()
+    )
+    return bool(
+        getattr(s, "auth_disabled", False)
+        and getattr(s, "auth_local_dev", False)
+        and not any_supabase
+    )
+
+
+def auth_config_error(s, environ=None) -> str | None:
+    """The refusal text when auth is misconfigured, else None. Single source of truth."""
+    environ = os.environ if environ is None else environ
+    if _local_dev(s, environ):
+        return None  # no secret is read
+    if getattr(s, "auth_disabled", False):
+        return AUTH_DISABLED_REFUSAL
+    secret = getattr(s, "supabase_jwt_secret", "")
+    # With an empty secret the HS256 branch is unreachable (it needs a truthy secret),
+    # so a JWKS-only project needs none and nothing forgeable is accepted.
+    empty_ok = getattr(s, "supabase_jwt_jwks", False) or getattr(s, "supabase_url", "")
+    if secret == EXAMPLE_JWT_SECRET or (secret == "" and not empty_ok):
+        return AUTH_SECRET_REFUSAL
+    return None
+
+
+def require_auth_config() -> None:
+    """Called from the app lifespan: refuse to start on an unsafe auth configuration."""
+    err = auth_config_error(settings)
+    if err:
+        raise RuntimeError(err)
+
 
 def _get_jwks_client() -> PyJWKClient | None:
     global _jwks_client
@@ -46,7 +100,7 @@ def _get_jwks_client() -> PyJWKClient | None:
         return None
     try:
         jwks_url = f"{settings.supabase_url}/auth/v1/.well-known/jwks.json"
-        _jwks_client = PyJWKClient(jwks_url, cache_keys=True)
+        _jwks_client = PyJWKClient(jwks_url, cache_keys=True, timeout=5)
         return _jwks_client
     except Exception as e:
         logger.warning(f"JWKS client init failed: {e}")
@@ -71,22 +125,19 @@ async def get_current_user_id(
 ) -> str:
     """FastAPI dependency that extracts and validates the Supabase JWT.
 
-    Returns the user's UUID (sub claim) from the token. With no Supabase
-    configured, returns a fixed dev user ID if AUTH_DISABLED is set, and
-    raises HTTP 503 otherwise.
+    Returns the user's UUID (sub claim) from the token. Returns a fixed dev user
+    ID only in explicit local-dev mode (AUTH_DISABLED=1, AUTH_LOCAL_DEV=1, no
+    SUPABASE_* configuration). A misconfiguration answers HTTP 503 before any
+    token is decoded, whether or not the app lifespan ran.
 
-    Raises HTTP 401 if the token is missing or invalid.
+    Raises HTTP 401 if the token is missing or invalid, and HTTP 503 if the
+    key service cannot be read.
     """
-    if not settings.supabase_url:
-        if settings.auth_disabled:
-            return DEV_USER_ID
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Auth is not configured: set SUPABASE_URL "
-                "(or AUTH_DISABLED=1 for local development)"
-            ),
-        )
+    if _local_dev(settings, os.environ):
+        return DEV_USER_ID
+    err = auth_config_error(settings)
+    if err:
+        raise HTTPException(status_code=503, detail=err)
 
     if not authorization.startswith("Bearer "):
         raise HTTPException(
@@ -113,7 +164,19 @@ async def get_current_user_id(
             jwks = _get_jwks_client()
             if not jwks:
                 raise HTTPException(status_code=503, detail="Auth service unavailable")
-            signing_key = jwks.get_signing_key_from_jwt(token)
+            # Two stages so a service fault and a token fault are not confused: the
+            # key set must be fetchable and usable before any token is judged (503);
+            # then a missing or unknown kid is the client's fault (401).
+            try:
+                await asyncio.to_thread(jwks.get_signing_keys)
+            except (jwt.PyJWTError, ValueError) as e:
+                raise HTTPException(status_code=503, detail="Auth key service unavailable") from e
+            try:
+                signing_key = await asyncio.to_thread(jwks.get_signing_key_from_jwt, token)
+            except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, ValueError) as e:
+                raise HTTPException(status_code=503, detail="Auth key service unavailable") from e
+            except jwt.PyJWTError as e:
+                raise HTTPException(status_code=401, detail="Invalid token") from e
             payload = jwt.decode(
                 token,
                 signing_key.key,
@@ -131,17 +194,32 @@ async def get_current_user_id(
         raise HTTPException(status_code=401, detail="Token expired") from None
     except jwt.InvalidTokenError as e:
         raise HTTPException(status_code=401, detail=f"Invalid token: {e}") from e
+    except (TypeError, jwt.InvalidKeyError) as e:
+        # e.g. an RS256 header whose kid resolves to an EC key: a client fault, not a 500.
+        raise HTTPException(status_code=401, detail="Invalid token") from e
 
 
 async def get_current_user_id_optional(
     authorization: str = Header(default="", alias="Authorization"),
 ) -> str | None:
     """Optional auth: returns the user ID if a valid token is present,
-    otherwise returns None without raising. Use for routes that personalize
-    when signed in but still work for anonymous visitors."""
+    otherwise returns None. Use for routes that personalize when signed in but
+    still work for anonymous visitors.
+
+    Only 401 (missing or bad token) becomes None. A misconfiguration or a key
+    service outage (503) propagates: it must not quietly turn every signed-in
+    user into an anonymous one.
+    """
+    if not _local_dev(settings, os.environ):
+        err = auth_config_error(settings)
+        if err:
+            raise HTTPException(status_code=503, detail=err)
     if not authorization or not authorization.startswith("Bearer "):
         return None
     try:
         return await get_current_user_id(authorization=authorization)
-    except HTTPException:
-        return None
+    except HTTPException as e:
+        if e.status_code == 401:
+            logger.warning("optional auth: token rejected, serving anonymously: %s", e.detail)
+            return None
+        raise
