@@ -59,7 +59,9 @@ def check(changed: list[str], pr_body: str) -> list[str]:
     if REASON_LINE.search(pr_body):
         return []
     scoring = [p for p in changed if is_scoring(p)]
-    findings = [f"{p}: golden/threshold file changed with no `eval-change:` line" for p in yardstick]
+    findings = [
+        f"{p}: golden/threshold file changed with no `eval-change:` line" for p in yardstick
+    ]
     if scoring:
         findings.append(
             "scoring code changed in the same diff ("

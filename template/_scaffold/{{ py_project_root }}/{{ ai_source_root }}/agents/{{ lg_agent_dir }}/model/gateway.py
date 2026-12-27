@@ -27,7 +27,9 @@ log = logging.getLogger(__name__)
 FAKE_MODEL_TEXT = "fake model reply (CI smoke)"
 FAKE_MODEL_DUMMY_URL = "http://ci-smoke.invalid"
 FAKE_MODEL_REFUSAL = "refusing to start: LG_FAKE_MODEL=1 needs CI_SMOKE=1 and no real SUPABASE_URL"
-FAKE_MODEL_REFUSAL_PATHS = "refusing to start: LG_FAKE_MODEL=1 cannot run with long-term memory or the supervisor topology"
+FAKE_MODEL_REFUSAL_PATHS = (
+    "refusing to start: LG_FAKE_MODEL=1 cannot run with long-term memory or the supervisor topology"
+)
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
@@ -57,6 +59,7 @@ def fake_model_config_error(environ: Any = None) -> str | None:
     if any(u and u != FAKE_MODEL_DUMMY_URL for u in urls):
         return FAKE_MODEL_REFUSAL
     return None
+
 
 # The agent package name ("agents.<name>.model" -> "<name>") — survives renames.
 _AGENT_NAME = __name__.split(".")[1]

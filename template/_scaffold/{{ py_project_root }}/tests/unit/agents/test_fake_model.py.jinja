@@ -7,8 +7,7 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from agents.{{ lg_agent_dir }}.model import gateway
-from agents.{{ lg_agent_dir }}.model import render_flags
+from agents.{{ lg_agent_dir }}.model import gateway, render_flags
 
 PATHS_RENDERED = render_flags.LONG_TERM_MEMORY or render_flags.SUPERVISOR
 HAS_CORPUS = {{ has_corpus_pipeline }}
@@ -64,9 +63,7 @@ async def test_agenerate_without_the_marker_raises_and_never_builds_a_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("LG_FAKE_MODEL", "1")
-    monkeypatch.setattr(
-        gateway, "get_async_client", lambda: pytest.fail("a real client was built")
-    )
+    monkeypatch.setattr(gateway, "get_async_client", lambda: pytest.fail("a real client was built"))
     with pytest.raises(RuntimeError, match="LG_FAKE_MODEL"):
         await gateway.agenerate("sys", [{"role": "user", "content": "hi"}])
 
@@ -85,9 +82,7 @@ async def test_agenerate_answers_canned_text_tagged_fake(
 ) -> None:
     for name, value in SMOKE_ENV.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(
-        gateway, "get_async_client", lambda: pytest.fail("a real client was built")
-    )
+    monkeypatch.setattr(gateway, "get_async_client", lambda: pytest.fail("a real client was built"))
     monkeypatch.setattr(gateway, "record_cost", lambda *a, **k: pytest.fail("spend recorded"))
     with caplog.at_level(logging.WARNING, logger=gateway.log.name):
         response = await gateway.agenerate("sys", [{"role": "user", "content": "hi"}])
@@ -104,9 +99,8 @@ def test_the_app_refuses_to_start_without_the_ci_marker(monkeypatch: pytest.Monk
     from agents.{{ lg_agent_dir }}.main import app
 
     monkeypatch.setenv("LG_FAKE_MODEL", "1")
-    with pytest.raises(RuntimeError, match="LG_FAKE_MODEL"):
-        with TestClient(app):
-            pass
+    with pytest.raises(RuntimeError, match="LG_FAKE_MODEL"), TestClient(app):
+        pass
 
 
 @pytest.mark.skipif(not CAN_RUN_CHAT, reason="this render needs a corpus, memory, supervisor or gate")

@@ -42,6 +42,9 @@ def verified_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     from middleware.settings import settings as auth_settings
 
     monkeypatch.setattr(auth_settings, "auth_disabled", False)
+    # With auth on, the startup check refuses the example or an empty secret; the user
+    # dependency is overridden below, so this value only has to pass that check.
+    monkeypatch.setattr(auth_settings, "supabase_jwt_secret", "test-only-not-the-example-secret")
 
 
 class FakeStore:
@@ -885,7 +888,10 @@ def test_a_blocked_turn_writes_nothing(model: Model, users: None) -> None:
 def test_dev_bypass_shares_no_namespace(model: Model, monkeypatch: pytest.MonkeyPatch) -> None:
     from middleware.settings import settings as auth_settings
 
+    # The dev bypass is honoured only with AUTH_LOCAL_DEV and no Supabase setting at all.
     monkeypatch.setattr(auth_settings, "auth_disabled", True)
+    monkeypatch.setattr(auth_settings, "auth_local_dev", True)
+    monkeypatch.setattr(auth_settings, "supabase_jwt_secret", "")
     main_module.app.dependency_overrides.pop(get_current_user_id, None)
     with TestClient(main_module.app) as client:
         for thread in ("dev-1", "dev-2"):

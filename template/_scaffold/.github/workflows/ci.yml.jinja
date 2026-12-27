@@ -108,7 +108,7 @@ jobs:
           }
 {%- endif %}
           wait_health() {
-            for i in $(seq 30); do curl -fsS "$URL/health" >/dev/null && return 0; sleep 2; done
+            for _ in $(seq 30); do curl -fsS "$URL/health" >/dev/null && return 0; sleep 2; done
             docker logs "$1"; return 1
           }
           CID=$(docker run -d -p 127.0.0.1:8010:8010 "${ENVARGS[@]}" "$IMG")
@@ -137,7 +137,7 @@ jobs:
           CID=$(docker run -d -p 127.0.0.1:8010:8010 -e ANTHROPIC_API_KEY=ci-not-real -e SUPABASE_URL=http://ci-smoke.invalid -e SUPABASE_JWT_SECRET=replace-me-example-secret "$IMG" sh -c ".venv/bin/uvicorn agents.{{ lg_agent_dir }}.main:app --host 0.0.0.0 --port 8010 --lifespan off")
           trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
           ok=
-          for i in $(seq 30); do curl -fsS "$URL/health" >/dev/null && ok=1 && break; sleep 2; done
+          for _ in $(seq 30); do curl -fsS "$URL/health" >/dev/null && ok=1 && break; sleep 2; done
           [ "$ok" = 1 ] || { docker logs "$CID"; exit 1; }
           code=$(curl -sS -o resp.json -w '%{http_code}' -X POST "$URL/chat" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"message": "hello there", "thread_id": "ci-3"}')
           [ "$code" = 503 ] || { echo "placeholder-signed token answered $code, want 503"; cat resp.json; exit 1; }
