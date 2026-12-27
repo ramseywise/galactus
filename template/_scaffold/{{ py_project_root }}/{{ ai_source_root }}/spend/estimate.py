@@ -73,9 +73,12 @@ def estimate_usd(
             raise SpendUnavailable(f"no price for {model!r} and SPEND_ESTIMATE_USD is not set")
         return ceiling
     tokens = input_token_bound(system, messages, tools)
-    if price.tier_threshold is not None and price.above is not None:
-        if tokens > price.tier_threshold:
-            price = price.above
+    if (
+        price.tier_threshold is not None
+        and price.above is not None
+        and tokens > price.tier_threshold
+    ):
+        price = price.above
     in_rate = max(price.input, price.cache_write_5m, price.cache_read)
     return (tokens * in_rate + max(0, max_tokens) * price.output) / 1_000_000
 

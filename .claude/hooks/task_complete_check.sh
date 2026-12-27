@@ -246,6 +246,9 @@ if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject
       # `evals` is excluded by name: its tests sit in `tests/unit/evals`, but the code
       # they import lives under `{{ eval_root }}/` and exists only after rendering, so
       # the directory fails at collection here whatever the change was.
+      # A package whose code lives only under a templated dir (`spend`, `agents`: their
+      # source is `{{ ai_source_root }}/<pkg>`) cannot import in place either, so the
+      # directory runs only when `<pkg>/` sits beside `tests/` (as `ml/` does).
       # `core` is excluded by name too: its tests need the `indexed_db` fixture from
       # `tests/conftest.py.jinja` and a `data/raw_corpus` relative to the project root,
       # and both exist only after rendering, so the directory errors here as well.
@@ -253,7 +256,7 @@ if [ -n "$changed_py" ] && [ -f "pyproject.toml" ] && grep -q "pytest" pyproject
         rest=${f#"$d"/}
         rest=${rest#tests/unit/}
         pkg=${rest%%/*}
-        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ "$pkg" != "evals" ] && [ "$pkg" != "core" ] && [ -d "$d/tests/unit/$pkg" ]; then
+        if [ "$pkg" != "$rest" ] && [[ "$pkg" != *'{{'* ]] && [ "$pkg" != "evals" ] && [ "$pkg" != "core" ] && [ -d "$d/$pkg" ] && [ -d "$d/tests/unit/$pkg" ]; then
           test_dirs="${test_dirs}${d}/tests/unit/${pkg}"$'\n'
           break
         fi

@@ -1,0 +1,235 @@
+"""The spend cap at the real gateways: refuse before the call, settle after, never free.
+
+A stub client stands in for the Anthropic SDK (both ``create`` and ``stream``), so no key
+and no network is used. The cap is set by the root conftest; a test of the refusal deletes
+it. A refusal must leave the stub uncalled, and a call must leave exactly one ledger row.
+"""
+
+from __future__ import annotations
+{%- if primary_chat_agent in ['lg_agent', 'both'] or include_rag_agent %}
+
+import asyncio
+{%- if include_rag_agent %}
+import json
+{%- endif %}
+from collections.abc import Callable
+from types import SimpleNamespace
+
+import pytest
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+from fastapi.testclient import TestClient
+{%- endif %}
+{{ "\n" }}{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+from agents.{{ lg_agent_dir }}.main import app
+from agents.{{ lg_agent_dir }}.model import gateway as lg_gateway
+{%- endif %}
+{%- if include_rag_agent %}
+from agents.rag_agent.main import spend_refused_handler as rag_handler
+from agents.rag_agent.model import gateway as rag_gateway
+{%- endif %}
+from spend import SpendCapReached, SpendUnavailable
+
+Rows = Callable[[], list[tuple[str, float]]]
+
+
+def _response(text: str = "an answer") -> SimpleNamespace:
+    return SimpleNamespace(
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=10, output_tokens=5),
+        content=[SimpleNamespace(type="text", text=text)],
+    )
+
+
+class CreateClient:
+    """``messages.create`` only; counts calls, optionally raises."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls = 0
+        self._error = error
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **_kwargs: object) -> SimpleNamespace:
+        self.calls += 1
+        if self._error is not None:
+            raise self._error
+        return _response()
+{%- endif %}
+{%- if primary_chat_agent in ['lg_agent', 'both'] %}
+
+
+class StreamClient:
+    """``messages.stream`` only; the stream can raise after its first delta."""
+
+    def __init__(self, raise_after: BaseException | None = None) -> None:
+        self.calls = 0
+        self._raise_after = raise_after
+        self.messages = SimpleNamespace(stream=self._stream)
+
+    def _stream(self, **_kwargs: object) -> StreamClient:
+        self.calls += 1
+        return self
+
+    async def __aenter__(self) -> StreamClient:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    @property
+    def text_stream(self):
+        async def _gen():
+            yield "partial"
+            if self._raise_after is not None:
+                raise self._raise_after
+
+        return _gen()
+
+    async def get_final_message(self) -> SimpleNamespace:
+        return _response()
+
+
+def test_lg_generate_refuses_without_a_cap_and_never_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SPEND_CAP_USD")
+    client = CreateClient()
+    monkeypatch.setattr(lg_gateway, "get_client", lambda: client)
+    with pytest.raises(SpendUnavailable):
+        lg_gateway.generate("system", "hello")
+    assert client.calls == 0
+
+
+def test_lg_generate_refuses_an_estimate_past_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SPEND_CAP_USD", "0.0000001")
+    client = CreateClient()
+    monkeypatch.setattr(lg_gateway, "get_client", lambda: client)
+    with pytest.raises(SpendCapReached):
+        lg_gateway.generate("system", "hello")
+    assert client.calls == 0
+
+
+def test_lg_generate_settles_once(rows: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = CreateClient()
+    monkeypatch.setattr(lg_gateway, "get_client", lambda: client)
+    assert lg_gateway.generate("system", "hello") == "an answer"
+    ((state, usd),) = rows()
+    assert state == "settled"
+    assert 0 < usd < 0.01  # the priced cost of 10 in / 5 out tokens, not the estimate
+    assert client.calls == 1
+
+
+def test_lg_generate_that_raises_after_send_settles_at_the_estimate(
+    rows: Rows, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = CreateClient(error=RuntimeError("connection reset"))
+    monkeypatch.setattr(lg_gateway, "get_client", lambda: client)
+    with pytest.raises(RuntimeError):
+        lg_gateway.generate("system", "hello")
+    ((state, usd),) = rows()
+    assert state == "settled"
+    assert usd > 0.001  # the estimate (an upper bound), not the cost of 10 tokens
+
+
+@pytest.mark.asyncio
+async def test_lg_agenerate_refuses_without_a_cap_and_never_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SPEND_CAP_USD")
+    client = StreamClient()
+    monkeypatch.setattr(lg_gateway, "get_async_client", lambda: client)
+    with pytest.raises(SpendUnavailable):
+        await lg_gateway.agenerate("system", [{"role": "user", "content": "hello"}])
+    assert client.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_lg_agenerate_settles_once(rows: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = StreamClient()
+    monkeypatch.setattr(lg_gateway, "get_async_client", lambda: client)
+    await lg_gateway.agenerate("system", [{"role": "user", "content": "hello"}])
+    ((state, _usd),) = rows()
+    assert state == "settled"
+    assert client.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_lg_agenerate_cancelled_after_send_settles_at_the_estimate(
+    rows: Rows, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = StreamClient(raise_after=asyncio.CancelledError())
+    monkeypatch.setattr(lg_gateway, "get_async_client", lambda: client)
+    with pytest.raises(asyncio.CancelledError):
+        await lg_gateway.agenerate("system", [{"role": "user", "content": "hello"}])
+    ((state, usd),) = rows()
+    assert state == "settled"  # not released: the request had already left
+    assert usd > 0.001
+
+
+def test_lg_chat_route_answers_503_spend_unavailable_with_no_provider_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SPEND_CAP_USD")
+    client = StreamClient()
+    monkeypatch.setattr(lg_gateway, "get_async_client", lambda: client)
+    with TestClient(app) as http:
+        response = http.post("/chat", json={"message": "hello", "thread_id": "spend-1"})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "spend_unavailable"}
+    assert client.calls == 0
+
+
+def test_lg_chat_route_answers_503_spend_cap_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SPEND_CAP_USD", "0.0000001")
+    client = StreamClient()
+    monkeypatch.setattr(lg_gateway, "get_async_client", lambda: client)
+    with TestClient(app) as http:
+        response = http.post("/chat", json={"message": "hello", "thread_id": "spend-2"})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "spend_cap_reached"}
+    assert client.calls == 0
+{%- endif %}
+{%- if include_rag_agent %}
+
+
+def test_rag_generate_refuses_without_a_cap_and_never_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SPEND_CAP_USD")
+    client = CreateClient()
+    monkeypatch.setattr(rag_gateway, "get_client", lambda: client)
+    with pytest.raises(SpendUnavailable):
+        rag_gateway.generate("system", "hello")
+    assert client.calls == 0
+
+
+def test_rag_generate_settles_once(rows: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = CreateClient()
+    monkeypatch.setattr(rag_gateway, "get_client", lambda: client)
+    assert rag_gateway.generate("system", "hello") == "an answer"
+    ((state, _usd),) = rows()
+    assert state == "settled"
+    assert client.calls == 1
+
+
+def test_rag_generate_that_raises_after_send_settles_at_the_estimate(
+    rows: Rows, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = CreateClient(error=RuntimeError("connection reset"))
+    monkeypatch.setattr(rag_gateway, "get_client", lambda: client)
+    with pytest.raises(RuntimeError):
+        rag_gateway.generate("system", "hello")
+    ((state, _usd),) = rows()
+    assert state == "settled"
+
+
+@pytest.mark.asyncio
+async def test_rag_route_maps_a_refusal_to_its_code() -> None:
+    request = SimpleNamespace(url=SimpleNamespace(path="/chat"))
+    for exc, status, code in (
+        (SpendUnavailable("x"), 503, "spend_unavailable"),
+        (SpendCapReached("x"), 503, "spend_cap_reached"),
+    ):
+        response = await rag_handler(request, exc)
+        assert response.status_code == status
+        assert json.loads(response.body) == {"detail": code}
+{%- endif %}

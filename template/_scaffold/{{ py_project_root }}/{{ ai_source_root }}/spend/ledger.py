@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS reservations (
 """
 
 
-class SpendRefused(Exception):
+class SpendRefused(Exception):  # noqa: N818 - a refusal, named for the contract
     """A paid call must not be made. ``code`` is the stable string a route answers with."""
 
     code = "spend_refused"

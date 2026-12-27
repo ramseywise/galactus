@@ -343,6 +343,14 @@ run
 eq "$RC" 0 "exit"; hasnt "$CALLS" "uv run pytest template" "template core tests not run"; has "$CALLS" "uv run pytest tests/unit " "root tests run"
 end_case
 
+begin "a template package whose code lives under a templated dir is not run in place"
+new_repo "template/_scaffold/{{ py_root }}/{{ src }}/spend/a.py" "template/_scaffold/{{ py_root }}/tests/unit/spend/test_s.py" "template/_scaffold/{{ py_root }}/tests/unit/ml/test_a.py" tests/unit/test_b.py
+touch_file "template/_scaffold/{{ py_root }}/tests/unit/spend/test_s.py"
+UV_OUT="1 passed"
+run
+eq "$RC" 0 "exit"; hasnt "$CALLS" "uv run pytest template" "templated-source package tests not run"; has "$CALLS" "uv run pytest tests/unit " "root tests run"
+end_case
+
 begin "an untracked new .py file is linted and its tests run"
 new_repo src/a.py tests/test_a.py
 printf 'x = 3\n' > "$REPO/src/new_mod.py"
