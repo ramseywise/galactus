@@ -56,19 +56,52 @@ const SYSTEM_PROMPT = "You are a helpful assistant for {{ project_name }}.";
 // SDK does not export, which fails the .d.ts emit (TS4058). The type parameters
 // are <TOOLS, RUNTIME_CONTEXT, OUTPUT>; RUNTIME_CONTEXT is `any` because this
 // call passes no runtime context and streamText infers it as such.
+// Per-call deadline combined with the caller's signal. Hand-rolled instead of
+// AbortSignal.any / AbortSignal.timeout: package.json allows Node >=18 and
+// AbortSignal.any needs 20.3, and a native timeout signal ignores fake timers
+// in tests. The deadline is per model call (one attempt): the verification
+// loop's worst case is maxRetries x modelTimeoutMs. There is no total loop
+// budget. Aborts with a TimeoutError DOMException, so a deadline is
+// distinguishable from a client disconnect (AbortError).
+function withDeadline(
+  caller: AbortSignal | undefined,
+  timeoutMs: number,
+): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException("model call exceeded modelTimeoutMs", "TimeoutError"));
+  }, timeoutMs);
+  timer.unref?.();
+  const onCallerAbort = () => controller.abort(caller?.reason);
+  if (caller?.aborted) {
+    onCallerAbort();
+  } else {
+    caller?.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      caller?.removeEventListener("abort", onCallerAbort);
+    },
+  };
+}
+
 export async function runAgent(
   messages: UIMessage[],
   options: { abortSignal?: AbortSignal } = {},
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<StreamTextResult<ToolSet, any, never>> {
   const stallDetector = createStallDetector();
+  const deadline = withDeadline(options.abortSignal, settings.modelTimeoutMs);
 
   return streamText({
     model: getModel(),
     system: SYSTEM_PROMPT,
     messages: await convertToModelMessages(messages),
-    // Cancels the upstream model call when the caller's request is aborted.
-    abortSignal: options.abortSignal,
+    // Cancels the upstream model call when the caller's request is aborted or
+    // settings.modelTimeoutMs elapses (see withDeadline above).
+    abortSignal: deadline.signal,
     // Both tool wrappers compose here, innermost first:
     //   wrapToolsWithContentFilter — guard layer 2, scrubs injection text out of
     //     every tool result before it re-enters the prompt (see guardrails/tools.ts)
@@ -95,6 +128,7 @@ export async function runAgent(
     },
 
     onFinish(event) {
+      deadline.clear();
       // Token-attributed chat span
       const span = startChatSpan({
         model: getModel().modelId,

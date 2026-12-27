@@ -15,10 +15,14 @@ jobs:
   # Lint + test come from the shared reusable workflow in galactus,
   # so rendered projects and the standalone production repos stay on one
   # definition. Lint paths are scoped to this project's own source — see the
-  # Makefile's LINT_PATHS comment. Pinned to the tag v1, not a branch, so a push to
-  # galactus cannot change this project's CI until v1 is cut again on purpose.
+  # Makefile's LINT_PATHS comment. Pinned to a full commit, not a tag or a
+  # branch: neither can be moved or force-pushed under this project's CI. The
+  # Renovate github-actions manager proposes a bump (subject to
+  # minimumReleaseAge); `copier update` also brings a newer pin. To roll back,
+  # set the SHA to an earlier commit of python-ci.yml, or `copier update` to an
+  # earlier template version.
   ci:
-    uses: ramseywise/galactus/.github/workflows/python-ci.yml@v1
+    uses: ramseywise/galactus/.github/workflows/python-ci.yml@6b2738dbf12fe05d3100c4db8541f5c93f496c37 # python-ci, pinned 2026-12-27
     with:
       lint-paths: "{{ py_project_root }}/{{ ai_source_root }} core {{ eval_root }} tests"
       test-command: "uv run pytest tests/unit -q"
@@ -77,6 +81,30 @@ jobs:
       - run: npm test
 {%- endif %}
 {%- if has_corpus_pipeline or include_interaction_evals %}
+
+  # Blocking on pull requests: a golden set or targets.yaml edit needs an
+  # `eval-change: <reason>` line in the PR body (scripts/check_eval_changes.py,
+  # agent-eval.md section 5). The PR body reaches the script through env, never
+  # interpolated into the shell. Full history is fetched so the three-dot diff
+  # has a merge base; if the diff cannot be computed the job fails rather than
+  # passing on an empty list. Nothing in any workflow regenerates goldens: do
+  # not add a step that does.
+  eval-change-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: List changed files
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git diff --name-only "origin/${BASE_REF}...HEAD" > changed-files.txt
+      - name: Guard golden and threshold changes
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 scripts/check_eval_changes.py changed-files.txt
 
   # Informational eval report on every PR — surfaces the numbers so reviewers
   # see retrieval/interaction quality trend, but NEVER fails on a threshold miss

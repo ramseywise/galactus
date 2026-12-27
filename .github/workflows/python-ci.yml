@@ -5,12 +5,17 @@ name: Python CI
 # Extracted from template/_scaffold/.github/workflows/ci.yml.jinja so the
 # scaffold and the standalone repos share one definition rather than copies.
 #
-# Consumers pin the tag @v1, not @main, so a bad push here cannot break every
-# consumer at once (generated projects get @v1 from the scaffold's ci.yml.jinja;
-# tests/unit/template/test_ci_workflow_pin.py fails on a branch ref). A change to
-# this file reaches consumers only when v1 is moved to a CI-green commit on purpose:
-#   git tag -f v1 <commit> && git push -f origin v1
-# Move v1 only for compatible changes; an input change that breaks callers gets v2.
+# Consumers pin a full commit SHA of this file, not @main and not a tag, so a bad
+# push here cannot break every consumer at once and no tag can be force-moved under
+# them (generated projects get the pin from the scaffold's ci.yml.jinja;
+# tests/unit/template/test_ci_workflow_pin.py fails on a tag, a branch or a short
+# SHA). A change to this file reaches a consumer only when its pin is bumped:
+# Renovate's github-actions manager opens that PR (minimumReleaseAge applies), or
+# `copier update` brings the template's newer pin. Rolling back is setting the pin to
+# an earlier commit of this file. The SHA must be on origin/main: check it with
+#   gh api repos/ramseywise/galactus/commits/<sha> --jq .sha
+# An input change that breaks callers is a new file name or a documented migration,
+# not a silent edit.
 
 on:
   workflow_call:

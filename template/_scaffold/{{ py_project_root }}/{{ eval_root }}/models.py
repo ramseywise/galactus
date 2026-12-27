@@ -59,6 +59,15 @@ class GraderResult(BaseModel):
     score: float
     reasoning: str = ""
     dimensions: dict[str, float] = Field(default_factory=dict)
+    # Which judge produced this grade. A score is only comparable to another
+    # score from the same judge, so the record carries it. All None for
+    # heuristic graders and for records written before these fields existed.
+    judge_model: str | None = None  # the alias requested
+    judge_model_served: str | None = None  # response.model: the snapshot that answered
+    judge_version: str | None = None  # short hash of system prompt + model id
+    # None = the model default; no temperature is sent (current models reject
+    # the parameter), so there is no value to record. Never write 0 here.
+    judge_temperature: float | None = None
 
 
 class MetricSummary(BaseModel):

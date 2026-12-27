@@ -9,12 +9,20 @@ consumer wires its own `contract_for`/`produce`/`validate` and gets
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .ports import LLM
 from .results import CaseResult
+
+log = logging.getLogger(__name__)
+
+# A provider outage fails every case the same way; after this many failures in
+# a row the rest of the batch would only spend money on more of the same.
+MAX_CONSECUTIVE_FAILURES = 3
+SKIPPED_ERROR = "skipped: halted after {n} consecutive provider failures"
 
 
 class GenerationCase(Protocol):
@@ -103,6 +111,7 @@ async def run_all(
     is_grounded: Callable[[dict[str, str], list[str]], bool],
     provider: LLM | None = None,
     max_concurrency: int = 1,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
 ) -> list[CaseResult]:
     """Run every case; results come back in input order.
 
@@ -122,9 +131,34 @@ async def run_all(
 
     ``max_concurrency < 1`` raises ``ValueError``: a bad limit must not silently
     become unbounded.
+
+    After ``max_consecutive_failures`` results in a row with ``error`` set (a
+    streak, not a total: any success resets it) the batch halts and every case
+    not yet started comes back as a row with ``error="skipped: ..."``, so the
+    result list always has ``len(cases)`` rows. Concurrent mode counts in
+    completion order and cases already in flight finish, so the producer is
+    called at most ``max_consecutive_failures + max_concurrency - 1`` times
+    after the streak begins. ``< 1`` raises ``ValueError``.
     """
     if max_concurrency < 1:
         raise ValueError(f"max_concurrency must be >= 1, got {max_concurrency}")
+    if max_consecutive_failures < 1:
+        raise ValueError(
+            f"max_consecutive_failures must be >= 1, got {max_consecutive_failures}"
+        )
+
+    def _skipped(case: GenerationCase, llm_calls: int | None) -> CaseResult:
+        return CaseResult(
+            case_id=case.case_id,
+            difficulty=case.difficulty,
+            first_pass_valid=False,
+            repair_attempts=0,
+            used_fallback=False,
+            grounded=False,
+            contract_valid=False,
+            llm_calls=llm_calls,
+            error=SKIPPED_ERROR.format(n=max_consecutive_failures),
+        )
 
     async def _one(case: GenerationCase) -> CaseResult:
         return await run_case(
@@ -137,25 +171,51 @@ async def run_all(
         )
 
     if max_concurrency == 1:
-        return [await _one(case) for case in cases]
+        results_seq: list[CaseResult] = []
+        streak = 0
+        for i, case in enumerate(cases):
+            result = await _one(case)
+            results_seq.append(result)
+            streak = streak + 1 if result.error else 0
+            if streak >= max_consecutive_failures:
+                remaining = cases[i + 1 :]
+                results_seq += [_skipped(c, 0) for c in remaining]
+                log.warning(
+                    "eval.halted", extra={"after": i + 1, "skipped": len(remaining)}
+                )
+                break
+        return results_seq
 
     sem = asyncio.Semaphore(max_concurrency)
     results: list[CaseResult | None] = [None] * len(cases)
 
     failed = False
+    halted = False
+    streak = 0
 
     async def _slot(index: int, case: GenerationCase) -> None:
-        nonlocal failed
+        nonlocal failed, halted, streak
         async with sem:
             # A slot freed by a failing case is handed to a waiter before the
             # TaskGroup's cancellation lands; do not start a paid call in it.
             if failed:
                 return
+            # A halted batch still writes a row for this case: results is
+            # indexed, and a bare return would leave None, which the final
+            # filter drops, so the skipped case would vanish from the report.
+            if halted:
+                results[index] = _skipped(case, None)
+                return
             try:
-                results[index] = replace(await _one(case), llm_calls=None)
+                result = replace(await _one(case), llm_calls=None)
             except BaseException:
                 failed = True
                 raise
+            results[index] = result
+            streak = streak + 1 if result.error else 0
+            if streak >= max_consecutive_failures and not halted:
+                halted = True
+                log.warning("eval.halted", extra={"after": index + 1})
 
     try:
         async with asyncio.TaskGroup() as group:
