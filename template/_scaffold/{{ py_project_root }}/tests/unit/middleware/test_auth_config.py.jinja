@@ -523,9 +523,8 @@ def test_the_app_refuses_to_start_on_the_placeholder_secret(configure) -> None:
     from agents.{{ lg_agent_dir }}.main import app
 
     configure(supabase_jwt_secret=auth.EXAMPLE_JWT_SECRET, supabase_url="https://x.example")
-    with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"):
-        with TestClient(app):
-            pass
+    with pytest.raises(RuntimeError, match="SUPABASE_JWT_SECRET"), TestClient(app):
+        pass
 
 
 def test_the_app_chat_route_is_503_on_the_placeholder_without_the_lifespan(
