@@ -35,6 +35,7 @@ from tools.benchmark.record import (
     DEFAULT_OUT_DIR,
     ISOLATION,
     KIND_BUILD,
+    SCHEMA_SOURCED,
     validate_record,
 )
 
@@ -76,8 +77,24 @@ def _cost_cell(record: dict[str, Any]) -> str:
     return "NOT_PRICED_BY_SCHEMA"  # a /1 or /2 record has no cost field
 
 
+SOURCE_NOT_RECORDED = "(source not recorded)"
+
+
 def _acceptance_cell(record: dict[str, Any]) -> str:
-    """Counted by the one helper `is_accepted`; a reason or `not accepted`, never bare."""
+    """Counted by the one helper `is_accepted`; a reason or `not accepted`, never bare.
+
+    A scored harness acceptance from before schema /5 carries `(source not recorded)`: nothing says
+    which harness source scored it, so it must not read as provenance-checked.
+    """
+    cell = _acceptance_cell_bare(record)
+    acceptance = record.get("acceptance")
+    scored = isinstance(acceptance, dict) and "reason" not in acceptance
+    if scored and record.get("accepted_by") == "harness" and record.get("schema") != SCHEMA_SOURCED:
+        return f"{cell} {SOURCE_NOT_RECORDED}"
+    return cell
+
+
+def _acceptance_cell_bare(record: dict[str, Any]) -> str:
     if is_accepted(record):
         return "accepted"
     acceptance = record.get("acceptance")
@@ -89,6 +106,8 @@ def _acceptance_cell(record: dict[str, Any]) -> str:
     by = record.get("accepted_by")
     if by == "operator-flag":
         return f"{NOT_ACCEPTED} (operator-flag: marked, excluded from any comparison)"
+    if by == "untrusted":
+        return f"{NOT_ACCEPTED} (untrusted source: dirty tree)"
     if by == "none":
         return f"{NOT_ACCEPTED} (none)"
     return NOT_ACCEPTED
@@ -176,7 +195,7 @@ def render_records(records: list[dict[str, Any]]) -> list[str]:
         groups.setdefault(_group(record), []).append(record)
     out.append(HEADER)
     for (task, arm), rows in sorted(groups.items()):
-        counted = sum(1 for r in rows if r.get("accepted_by") != "operator-flag")
+        counted = sum(1 for r in rows if r.get("accepted_by") not in ("operator-flag", "untrusted"))
         out.append(f"-- task {task}, arm {arm}, n = {counted}")
         for record in sorted(rows, key=lambda r: str(r["build_id"])):
             suffix = (

@@ -26,6 +26,14 @@ trap 'rm -rf "$TMP"' EXIT
 # ledger whose whole purpose is counting transitions a human actually made. A
 # measurement a test run can increment measures the test run.
 export GALACTUS_TRANSITION_LOG="$TMP/plan-transitions.jsonl"
+# Same for the hook log (lib.sh defaults it to the operator's telemetry dir): every
+# fixture block the hook logs must land here, not in the real log (#87).
+export CLAUDE_TELEMETRY_DIR="$TMP"
+# Hard assertion (FA-010): no fixture row may reach the real hook log.
+case "${CLAUDE_TELEMETRY_DIR:-}" in
+  "$TMP"*) ;;
+  *) echo "FATAL: CLAUDE_TELEMETRY_DIR is unset or outside the temp dir; refusing to run" >&2; exit 1 ;;
+esac
 PLANS="$TMP/.claude/docs/plans"
 mkdir -p "$PLANS"
 
@@ -289,6 +297,103 @@ assert_blocked "From: with a non-canonical state"
 write_doc "e-suffix.md" "Status: REFINED\nFrom: PLANNED — after review\n"
 run "$PLANS/e-suffix.md"
 assert_blocked "From: with a suffix"
+
+echo
+echo "=== Golden table: all 81 (from, to) pairs, written by hand from pipeline.md ==="
+# Rows are `from`, columns are `to`, both in STATES order. L = legal edge, S = to
+# SUPERSEDED (reachable from any state), - = rejected. Written from pipeline.md's
+# "Legal edges" list, NOT derived from the hook, so a table edit in the hook alone fails here.
+GSTATES=(RESEARCH RESEARCHED PLANNED REFINED READY IN_PROGRESS EXECUTED COMPLETE SUPERSEDED)
+GOLDEN=(
+  "RESEARCH|-|L|L|-|-|-|-|-|S"
+  "RESEARCHED|-|-|L|-|-|-|-|-|S"
+  "PLANNED|-|-|-|L|L|-|-|-|S"
+  "REFINED|-|-|-|-|L|-|-|-|S"
+  "READY|-|-|-|-|-|L|-|-|S"
+  "IN_PROGRESS|-|-|-|-|-|-|L|-|S"
+  "EXECUTED|-|-|L|-|-|-|-|L|S"
+  "COMPLETE|-|-|-|-|-|-|-|-|S"
+  "SUPERSEDED|-|-|-|-|-|-|-|-|S"
+)
+# Companion fields each target state requires, so a rejection can only be the edge.
+golden_body() {
+  case "$1" in
+    RESEARCHED)  printf 'Status: RESEARCHED\nFrom: %s\n\n## Research\n\n### Course grounding\n- query: `q` (domain=course) → 1 hits\n' "$2" ;;
+    EXECUTED)    printf 'Status: EXECUTED\nFrom: %s\nReview: pending\n' "$2" ;;
+    COMPLETE)    printf 'Status: COMPLETE\nFrom: %s\nReview: passed\nCompleted: 2026-08-14\n' "$2" ;;
+    SUPERSEDED)  printf 'Status: SUPERSEDED\nFrom: %s\nSuperseded-by: other.md\n' "$2" ;;
+    *)           printf 'Status: %s\nFrom: %s\n' "$1" "$2" ;;
+  esac
+}
+g_total=0; g_acc=0; g_rej=0
+for row in "${GOLDEN[@]}"; do
+  IFS='|' read -r gfrom c1 c2 c3 c4 c5 c6 c7 c8 c9 <<<"$row"
+  cells=("$c1" "$c2" "$c3" "$c4" "$c5" "$c6" "$c7" "$c8" "$c9")
+  for idx in 0 1 2 3 4 5 6 7 8; do
+    gto="${GSTATES[$idx]}"; cell="${cells[$idx]}"
+    g_total=$((g_total+1))
+    printf '%s' "$(golden_body "$gto" "$gfrom")" > "$PLANS/g-$gfrom-$gto.md"
+    run "$PLANS/g-$gfrom-$gto.md"
+    if [ "$cell" = "-" ]; then
+      g_rej=$((g_rej+1))
+      if [ "$LAST_RC" -eq 2 ] && [[ "$LAST_MSG" == *"is not a legal transition"* ]]; then
+        pass "golden reject $gfrom -> $gto"
+      else
+        fail "golden $gfrom -> $gto must be rejected as an illegal edge (rc=$LAST_RC: ${LAST_MSG:-<empty>})"
+      fi
+    else
+      g_acc=$((g_acc+1))
+      [ "$LAST_RC" -eq 0 ] && pass "golden accept $gfrom -> $gto" || fail "golden $gfrom -> $gto must be accepted (rc=$LAST_RC: ${LAST_MSG:-<empty>})"
+    fi
+  done
+done
+[ "$g_total" -eq 81 ] && pass "golden table has 81 cases" || fail "golden table has $g_total cases, expected 81"
+[ "$g_acc" -eq 19 ] && pass "golden table accepts 19 pairs" || fail "golden table accepts $g_acc pairs, expected 19"
+[ "$g_rej" -eq 62 ] && pass "golden table rejects 62 pairs" || fail "golden table rejects $g_rej pairs, expected 62"
+
+# pipeline.md's "Legal edges" list equals LEGAL_EDGES, both directions (Step 1, FA-009).
+PIPELINE_MD="$(cd "$(dirname "$HOOK")/.." && pwd)/docs/pipeline.md"
+if [ -f "$PIPELINE_MD" ]; then
+  edge_res=$(python3 -I - "$HOOK" "$PIPELINE_MD" <<'PY'
+import re, sys
+hook = open(sys.argv[1]).read()
+m = re.search(r"LEGAL_EDGES = \{(.*?)\n\}", hook, re.S)
+edges = set(re.findall(r'\("(\w+)", "(\w+)"\)', m.group(1)))
+md = open(sys.argv[2]).read()
+sec = md.split("Legal edges (10", 1)[1].split("Conflict", 1)[0]
+pairs, any_sup = set(), False
+for ln in sec.splitlines():
+    if not ln.startswith("- "):
+        continue
+    if ln.startswith("- any → SUPERSEDED"):
+        any_sup = True
+        continue
+    a = re.match(r"- (\w+) → (\w+)", ln)
+    if a:
+        pairs.add(a.groups())
+print("ok" if edges == pairs and len(edges) == 10 and any_sup else f"mismatch: only-hook={sorted(edges-pairs)} only-prose={sorted(pairs-edges)} any={any_sup}")
+PY
+)
+  [ "$edge_res" = "ok" ] && pass "pipeline.md legal-edge list equals LEGAL_EDGES (both directions)" || fail "pipeline.md legal edges: $edge_res"
+fi
+
+# A MultiEdit payload reaches this hook too (#93 CL-2): it reads the file on disk, and
+# MultiEdit carries .tool_input.file_path like Write and Edit, so the verdict is the same.
+run_multi_payload() {
+  local p="$1" err="$TMP/stderr.$$"
+  printf '{"tool_name":"MultiEdit","tool_input":{"file_path":"%s","edits":[{"old_string":"a","new_string":"b"}]}}' "$p" > "$TMP/payload.json"
+  set +e
+  bash "$HOOK" < "$TMP/payload.json" 2>"$err"
+  LAST_RC=$?
+  set -e
+  LAST_MSG=$(cat "$err")
+}
+write_doc "m-illegal.md" "Status: COMPLETE\nFrom: PLANNED\nReview: passed\nCompleted: 2026-08-14\n"
+run_multi_payload "$PLANS/m-illegal.md"
+assert_blocked "MultiEdit payload on a doc left with an illegal edge (PLANNED -> COMPLETE)"
+write_doc "m-legal.md" "Status: COMPLETE\nFrom: EXECUTED\nReview: passed\nCompleted: 2026-08-14\n"
+run_multi_payload "$PLANS/m-legal.md"
+assert_exit0 "MultiEdit payload on a doc left with a legal edge"
 
 echo
 echo "=== Epistemic: gates by value, never by presence ==="
@@ -695,7 +800,6 @@ echo "=== Malformed and conflicting headers (regression) ==="
 # Expected outcomes come from what the hook's code and comments intend. Every gap found
 # in the first pass of this block is fixed and promoted to a counted assertion; a new
 # unfixed gap should be added as a printed, uncounted KNOWN-GAP line.
-export CLAUDE_TELEMETRY_DIR="$TMP"
 
 # run_raw <stdin-payload> — hook payloads that are not the well-formed shape.
 run_raw() {

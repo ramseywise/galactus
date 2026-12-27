@@ -205,3 +205,24 @@ def test_empty_review_reports_zero_evidence(monkeypatch, capsys):
     code, out = run_verdict(monkeypatch, capsys, "{}")
     assert code == 0
     assert out["evidence"] == {"anchored": 0, "unanchored": 0, "unanchored_ids": []}
+
+
+# --- `protects` on blockers (report mode) ------------------------------------
+
+
+def test_blocker_without_protects_is_listed_and_verdict_unchanged(monkeypatch, capsys):
+    """3a: a blocker with no `protects` still yields request_changes; its id is listed."""
+    payload = {"findings": [VALID_FINDING], "dispatch": [VALID_DISPATCH]}
+    code, out = run_verdict(monkeypatch, capsys, json.dumps(payload))
+    assert code == 0
+    assert out["merge_decision"] == MergeDecision.REQUEST_CHANGES.value
+    assert out["would_downgrade"] == ["CR-001"]
+
+
+def test_blocker_with_protects_is_not_listed(monkeypatch, capsys):
+    finding = {**VALID_FINDING, "protects": "DoD item: tests fail without the change"}
+    payload = {"findings": [finding], "dispatch": [VALID_DISPATCH]}
+    code, out = run_verdict(monkeypatch, capsys, json.dumps(payload))
+    assert code == 0
+    assert out["merge_decision"] == MergeDecision.REQUEST_CHANGES.value
+    assert out["would_downgrade"] == []

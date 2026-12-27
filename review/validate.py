@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from review.models import MergeImpact, Reporter, ReviewFinding
+from review.models import MergeImpact, PriorFinding, Reporter, ReviewFinding
 
 # Lifted verbatim from `guacamayo/review/sanyi.py`. Authoritative source for the
 # 11 codes is `.claude/skills/review-shared/dimensions/review-contracts-violations.md`.
@@ -181,6 +181,45 @@ def anchor_state(finding: ReviewFinding) -> str:
     return "unanchored"
 
 
+# `report` flags blockers with no `protects` and changes nothing; `enforce` also
+# downgrades them to `important`. Flip to "enforce" only after two real reviews where every
+# real blocker carried a `protects` naming the actual contract at risk, and record the flip
+# as a dated decision in the plan doc (2026-12-26-review-process-audit, Step 3b).
+PROTECTS_MODE = "report"
+
+
+def apply_protects_rule(
+    findings: list[ReviewFinding], mode: str | None = None
+) -> tuple[list[ReviewFinding], list[str]]:
+    """Flag blockers that name nothing they protect; downgrade them in `enforce` mode.
+
+    Returns `(findings, flagged_ids)`. In `report` mode the findings come back unchanged.
+    In `enforce` mode each flagged blocker becomes `important` with a `downgrade_note`.
+    `contracts` findings are exempt: their `merge_impact` is fixed by `_MERGE_IMPACT`.
+    """
+    mode = PROTECTS_MODE if mode is None else mode
+    flagged: list[str] = []
+    out: list[ReviewFinding] = []
+    for f in findings:
+        if (
+            f.severity.merge_impact == MergeImpact.BLOCKER
+            and f.reporter != Reporter.CONTRACTS
+            and not (f.protects or "").strip()
+        ):
+            flagged.append(f.id)
+            if mode == "enforce":
+                f = f.model_copy(
+                    update={
+                        "severity": f.severity.model_copy(
+                            update={"merge_impact": MergeImpact.IMPORTANT}
+                        ),
+                        "downgrade_note": "blocker with no `protects`: downgraded to important",
+                    }
+                )
+        out.append(f)
+    return out, flagged
+
+
 def _check_spec_citation(finding: ReviewFinding) -> tuple[bool, str]:
     """Require `spec_citation` when a finding asserts a convention breach.
 
@@ -213,3 +252,25 @@ def _check_spec_citation(finding: ReviewFinding) -> tuple[bool, str]:
             ),
         )
     return True, ""
+
+
+def classify_prior(prior: list[PriorFinding], repo_root: str) -> dict[str, list[str]]:
+    """Split last round's findings by whether their quoted span is still in the file.
+
+    `span_gone` is not `addressed`: a rewritten or moved defect also loses its span.
+    The span is searched in the whole file (whitespace-normalized) because a prior
+    finding carries no line anchor. An unreadable or empty-span finding is `span_gone`.
+    """
+    result: dict[str, list[str]] = {"span_gone": [], "still_open": []}
+    for p in prior:
+        path = Path(p.file)
+        if not path.is_absolute():
+            path = Path(repo_root) / path
+        try:
+            text = _normalize(path.read_text(errors="replace"))
+        except OSError:
+            text = ""
+        span = _normalize(p.quoted_span)
+        present = bool(span) and span in text
+        result["still_open" if present else "span_gone"].append(p.id)
+    return result

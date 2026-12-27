@@ -140,9 +140,10 @@ def failure_ids(record: dict[str, Any]) -> tuple[list[str], bool]:
 
     `reason:<CODE>` comes from a reason-only acceptance, or `ACCEPTANCE_NOT_RUN` when no
     acceptance ran. Never from the headline: every scored non-accepted build has the same one.
-    An operator-flag record gives no id of any kind.
+    An operator-flag record gives no id of any kind, nor does an untrusted one (a score on a
+    dirty harness tree is not evidence about the build).
     """
-    if record.get("accepted_by") == "operator-flag":
+    if record.get("accepted_by") in ("operator-flag", "untrusted"):
         return [], False
     ids: list[str] = []
     missed: list[str] = []

@@ -129,6 +129,10 @@ Write to `.claude/docs/plans/$DATE-$SLUG.md` — `$DATE` is today (`YYYY-MM-DD`)
 
 ### Output template
 
+When the doc already exists (for example a `Status: RESEARCH` doc created by `/proto-build`),
+set `Status: RESEARCHED` and write `From: RESEARCH` in the same Edit as `Status:`; the hook
+rejects a status move with no `From:`. A brand-new doc carries no `From:`.
+
 ```markdown
 # [task name]
 Date: [today]

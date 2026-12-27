@@ -38,6 +38,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS_DIR = REPO_ROOT / ".claude" / "skills"
 
 ORCHESTRATOR = SKILLS_DIR / "proto-review" / "SKILL.md"
+# Stage 7's report template moved out of SKILL.md in the skill split (#95 Step 6).
+STAGE7_REPORT = SKILLS_DIR / "proto-review" / "references" / "stage-7-report.md"
 SCHEMA_REF = SKILLS_DIR / "review-shared" / "references" / "finding-schema.md"
 
 # Dimension names as the docs spell them: underscored, matching Reporter values.
@@ -89,7 +91,7 @@ def test_stage7_accounting_table_covers_every_dimension():
     """§11 is mandatory-complete by its own prose. A missing row is the silent
     omission the table exists to prevent."""
     section = _section(
-        ORCHESTRATOR.read_text(),
+        STAGE7_REPORT.read_text(),
         "## 11. Dimension Dispatch Table",
         "**All eleven dimensions get a row",
     )

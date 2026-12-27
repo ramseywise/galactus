@@ -45,10 +45,13 @@ from prototyper import prices  # noqa: E402
 from tools.benchmark import harness, reasons  # noqa: E402
 from tools.benchmark.record import (  # noqa: E402
     ARMS,
+    BUILD_SCHEMAS,
     COST,
     DEFAULT_OUT_DIR,
-    SCHEMA_PRICED,
+    SCHEMA_PRICED,  # noqa: F401  (re-exported: tests read build.SCHEMA_PRICED)
     build_record,
+    checkout_source,
+    combine_sources,
     scan_free_text,
     validate_build_id,
     validate_record,
@@ -881,7 +884,8 @@ def _check_ids(ledger: Ledger, build_id: str, records_dir: Path) -> None:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise Refusal("a record file in the records directory cannot be read") from None
-        if isinstance(record, dict) and record.get("schema") == SCHEMA_PRICED:
+        if isinstance(record, dict) and record.get("schema") in BUILD_SCHEMAS:
+            # A `kind`-less or `kind: build` /4 is not written by this writer: left out.
             base = _R_SUFFIX.sub("", path.stem).casefold()
             if base in reserved or ledger.is_recovered(base):
                 continue
@@ -943,6 +947,14 @@ def cmd_start(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) ->
                     remaining=fmt_usd(remaining),
                     cap=fmt_usd(cap),
                 )
+            )
+        source = checkout_source()
+        if source["dirty"]:
+            # The scoped check, not the broad `dirty` field below: a build paid for on a tree
+            # whose score could not be accepted is refused before the reserve line.
+            raise Refusal(
+                "the harness source is modified or unreadable, so this build's score could "
+                f"not be accepted: {', '.join(source['dirty_paths'])}. Commit or revert it first."
             )
         started = _now()
         sha = _git(Path(cwd), "rev-parse", "HEAD")
@@ -1064,6 +1076,7 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
         accepted = False
         accepted_by: str | None = "none"
         failure: str | None = None
+        source_before = checkout_source()
         if args.not_accepted:
             accepted_by = "operator-flag"
         elif args.build_dir:
@@ -1093,6 +1106,7 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
                 failure = type(exc).__name__
                 acceptance, accepted, accepted_by = None, False, "none"
         wall = int((until - since).total_seconds())
+        harness_source = combine_sources(source_before, checkout_source())
         try:
             record = build_record(
                 args.id,
@@ -1106,6 +1120,7 @@ def cmd_finish(args: argparse.Namespace, state: Path, stdin: Any, scorer: Any) -
                 arm=marker["arm"],
                 accepted_by=accepted_by,
                 wall_seconds=wall,
+                harness_source=harness_source,
             )
             scan_free_text(args.id, (acceptance or {}).get("leak_response"), marker["task"])
             scan_free_text(*record["unpriced_models"])
@@ -1533,7 +1548,7 @@ def _priced_records(records_dir: Path) -> tuple[dict[str, dict[str, Any]], list[
         record = _read_json_object(path)
         if record is None:
             unread.append(f"record {path.name}")
-        elif record.get("schema") == SCHEMA_PRICED:
+        elif record.get("schema") in BUILD_SCHEMAS:
             records[path.name] = record
     return records, unread
 

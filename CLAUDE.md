@@ -46,6 +46,10 @@ notes. Read the ones the design touches before writing that component, and
 `langgraph.md`, `python.md`, `typescript.md` are stack bindings — read after the
 `agent-*` refs, never instead of them.
 
+`.claude/rules/` holds path-scoped rules (`python.md` on `*.py`, `tests.md` on test paths): a
+ten-line core that loads when a matching file is read, with a pointer to the full spec,
+which stays.
+
 ## Contracts that must not be broken
 
 Six rules every spec, plan and run is read against. Each names where it lives; a change

@@ -38,12 +38,15 @@ review again. Resolve it and stop:
 
 ```
 Review: passed
+Review-ref: self
 Completed: YYYY-MM-DD
 Status: COMPLETE
 From: EXECUTED
 ```
 
-Write all four lines in **one** Edit. The hook validates `COMPLETE` by value, not presence —
+Write all five lines in **one** Edit (`Review-ref:` is `self`, the path of the review you
+ran, or a run id; the transition hook rejects `COMPLETE` without one, and rejects it while
+a step the plan lists is neither `✓ DONE` nor `SKIPPED: <reason>`). The hook validates `COMPLETE` by value, not presence —
 it rejects `COMPLETE` unless `Review:` reads `passed` and a `Completed:` date is present — so
 an edit that lands `Status: COMPLETE` before flipping `Review:` is blocked rather than
 leaving a doc that reads "done" over a review that never resolved.
@@ -53,18 +56,30 @@ not, say so and leave `Status:` at `EXECUTED`. Never write `COMPLETE` in the sam
 writes `EXECUTED`: a skill cannot write both ends of an edge it is the midpoint of, and the
 `EXECUTED → COMPLETE` edge means "a human read the review and accepted it."
 
-Otherwise, determine the review scope from the branch and repo state:
+Otherwise, compute the review scope with the CLI. Do not apply rules by eye:
 
-1. **Check branch prefix**: `bug/` or `spike/` → lightweight. Feature branch with plan doc → full.
-2. **Check for plan doc**: `find .claude/docs/plans/ -name "*$(branch-slug)*"`. Present → full. Absent → lightweight.
-3. **Check commit types**: if all commits are `chore`, `style`, `fix`, `docs` → lightweight. Any `feat` → full.
+```bash
+# stdin: changed paths, one per line (git diff --name-only main...HEAD)
+git diff --name-only main...HEAD | uv run python -m review.cli scope \
+  --branch "$(git branch --show-current)" \
+  --plan-doc "$(find .claude/docs/plans/ -name "*<branch-slug>*" | head -1)" \
+  --commit-types "<comma-separated types from git log main..HEAD>"
+```
+
+It prints `{"scope": "full" | "lightweight", "rule": "..."}`. Name the `rule` on the Stage 0
+line of the report. The order lives in `review/scope.py`: no paths, then a sensitive path
+(`.claude/hooks/`, `.claude/settings.json`, a `guards*` file under `template/`), then a
+`bug/` or `spike/` branch, then a plan doc, then a `feat` commit; otherwise lightweight.
+Shipped hooks under `template/.claude/hooks/` are not on the sensitive list. If the CLI
+exits nonzero or prints nothing, use `full` and print `rule: scope-cli-failed`: a check
+that cannot run does not choose the lighter review.
 
 | Scope | What runs | What's skipped |
 |-------|-----------|----------------|
 | **Full** | All stages (1-8) | Nothing |
 | **Lightweight** | Context brief (slim), lint/tests, worktree check, DoD, verdict | conditional dimensions, plan fidelity |
 
-The review artifact is always written regardless of scope — `check-review` in `make ship` gates on it.
+The review artifact is always written regardless of scope.
 
 ## Stage 0.5: Worktree & Branch Cleanup Check
 
@@ -83,6 +98,7 @@ Produce a context brief (per `review-shared/references/context-brief.md`). Gathe
 
 1. **PR metadata** (if PR mode): `gh pr view <number> --json title,body,headRefName,baseRefName,labels,reviewRequests`
 2. **Diff**: `gh pr diff <number>` (PR mode) or `git diff main...HEAD` (plan mode)
+   Before dispatching, run `.claude/skills/review-shared/scripts/brief_size.sh main`: over the cap, split the review by path (size rule in `context-brief.md`).
 3. **Changed files**: from PR or git diff
 4. **Repo context**: read CLAUDE.md, check for SANYI.md, check for Refs: line
 5. **CI status** (PR mode): `gh pr checks <number>`
@@ -101,21 +117,20 @@ For each plan step:
 
 | Plan said | Code shows | Tests | Status |
 |-----------|-----------|-------|--------|
-| Step 1: ... | [actual] | PASS/FAIL | Match / Deviation / Missing |
+| Step 1: ... | [actual] | PASS/FAIL | Match / Deviation / Missing / Missing (claimed done) |
+
+A `Step N ✓ DONE` mark in the plan's execution log is a claim, not evidence. Re-derive
+every status from the diff and the tests, whatever the marks say. A step marked done with
+no matching code in the diff is `Missing (claimed done)`: a finding with
+`merge_impact: blocker` and a non-empty `protects` naming the plan step.
+
+Plan-fidelity findings go into the Stage 6 `findings` list, which requires a `reporter`.
+They carry `reporter: intent` and an `IN-` id, so `review.cli verdict` accepts them and a
+`Missing (claimed done)` blocker yields `request_changes`.
 
 ### Course grounding paths
 
-If the plan doc is at or past `RESEARCHED` and has `### Course grounding`, every `used: course/<path>` must
-resolve through `read_page`. An unresolved path is a finding with `merge_impact: important`, not a blocker. A doc
-with no section, or with only the `Librarian: unavailable` line, is not flagged. If Librarian itself is unavailable, the check cannot run: say so in Plan Fidelity and raise no finding on the paths.
-
-### Stub detection
-
-Check key files for: `TODO`, `NotImplementedError`, `return None`, `pass` on critical
-paths. Blocker if on critical path, warning otherwise.
-
-Deviations become findings with `merge_impact: important` (justified deviation) or
-`blocker` (unjustified omission).
+When running Stage 2 course grounding or stub detection: read references/stage-2-grounding-and-stubs.md first.
 
 ## Stage 3: Dispatch Reporters
 
@@ -191,44 +206,7 @@ splitting the review rather than raising the ceiling.
 
 ### Recording dispatch outcomes
 
-Every dispatch ends in exactly one of three states, and the distinction is load-bearing:
-
-| State | When | What Stage 6 does with it |
-|---|---|---|
-| `completed` | returned a valid findings array — **including an empty one** | reads the findings; zero is a real result |
-| `failed` | errored, timed out, returned malformed output, or never returned | can mask blockers |
-| `skipped` | `detect-signals` did not activate it | carries its reason to §11 |
-
-**An empty array is `completed`, not `failed`.** A dimension that looked and found nothing
-has reported a clean result. Marking it `failed` trips rung 1 of the ladder — which is
-unconditional — so the injection conjunction at rung 0 never runs, and a poisoned review
-gets the same verdict as a busy one. Distinguishing silence-from-cleanliness from
-silence-from-poison is `verdict.py`'s job, computed from the injection hits and the
-completed-empty set together. It is not yours to pre-judge.
-
-Only a dispatch that produced no usable answer is `failed`.
-
-**Validation failures: retry once, then record.** If `review/validate.py` rejects a
-dispatch's findings (bad prefix, missing `quoted_span`, absent `spec_citation`), re-dispatch
-that dimension once with the rejection reason included. If the second attempt also fails
-validation, record the dimension as `failed` with the validation reason and move on. Never
-hand-repair a reporter's findings into schema compliance yourself — that makes you the
-reporter, and the prefix check exists precisely to catch findings that did not come from
-the skill they claim.
-
-### Bounded corrective round (F6)
-
-If the always-on dimensions surface agent-system signal that `detect-signals` missed — an
-LLM call, a tool definition, a prompt template in a file the detector did not classify —
-dispatch `runtime` and `safeguards` **once, with the newly-identified files.** 
-
-This round is entered **at most once per review and is never re-entered.** Findings from
-the corrective round do not trigger another corrective round, however much new signal they
-surface. Record in §11 that the corrective round ran and what triggered it. An unbounded
-"one more look" loop is how a review stops terminating.
-
-Plan-fidelity findings (Stage 2) are not dispatched — they stay in-session and merge in
-at Stage 4.
+When running recording dispatch outcomes or a bounded corrective round: read references/dispatch-outcomes-and-corrective-round.md first.
 
 ### Lint and tests
 Run `make lint` / `make test` if available; fallback to stack-specific commands
@@ -242,7 +220,8 @@ Record pass/fail. Test failures become findings with `merge_impact: blocker`.
    corroboration, not two problems — keep one finding and record both sources. Never
    drop a finding whose location merely *overlaps* another; only exact-location matches
    on the same claim collapse.
-3. Prepend plan-fidelity findings from Stage 2 (they have no reporter).
+3. Prepend plan-fidelity findings from Stage 2 (`reporter: intent`, `IN-` ids; they are
+   produced in-session, not dispatched).
 4. Prepend lint/test failure findings.
 5. Re-rank: blockers, important, suggestion, nit.
 
@@ -255,37 +234,16 @@ A `contracts` finding is the one exception: its `merge_impact` is fixed by its
 `violation_code` through `_MERGE_IMPACT` in `review/validate.py` and is not adjustable
 here. Arguing a `BY-2` down to a nit is exactly what that table exists to prevent.
 
-The merged list is **session state, not a durable record.** Nothing is written to disk —
-the review artifact in Stage 7 is the output. Do not append findings to a JSONL log or
-any other store; this subsystem has no persistence layer by design.
+The merged list is **session state.** Per-round summaries are written to
+`.claude/notes/review-history/` only (git-ignored), never findings JSONL in the repo. After
+the merge, pipe each finding's `id`, `file`, `quoted_span`, `merge_impact` as a JSON list to
+`uv run python -m review.cli carry --slug <slug> --round <N>`: it saves
+`round-N.jsonl` and returns `new`, `still_open` and `span_gone` against round N-1. `span_gone`
+is not `addressed`: a rewritten or moved defect also loses its span.
 
 ## Stage 5: DoD Assessment
 
-Assess each item as met / gap / n/a. A repo-specific DoD in `CLAUDE.md` or the plan doc
-overrides this default list:
-
-| Item | Met when |
-|---|---|
-| Tests | New behavior has a test that fails without the change |
-| Lint | `make lint` (or stack equivalent) is clean |
-| Doc parity | Design docs match the implementation: linked paths resolve, described behavior matches what the code does, guarantees are not overclaimed, and the limitations list neither disclaims capabilities that now exist nor omits gaps that remain |
-| Config | No new hardcoded tunable that belongs in config or env |
-| Errors | New failure paths are handled, not swallowed |
-| Seam conformance | Test fakes match the full signature of the port they stand in for, and a contract test pins the real adapter's wire shape independently of the fake (`review-testing` § Seam conformance) |
-| Runnable demo | The app starts and serves its demo path outside the test harness (real server, real config). `TestClient` green is not evidence the process runs — configuration knobs, per-request client construction, startup reconciliation of orphaned state, and lock contention only surface under the real process |
-| Reversibility | The change can be rolled back without a data migration, or the migration is written |
-| Route guards | Where the diff adds or changes an HTTP route: it declares auth, limit and schema in the repo's one entry shape, and the route-enumeration test still passes and was not widened by a new public-list entry without a reason (`app-boundaries.md` §2.1–2.4) |
-| Boundary schemas | Where the diff touches an API or message: server parses the input with a schema, the client parses the reply with a schema and takes its types from it, errors carry no exception text, and a limit states its fail direction (`app-boundaries.md` §2.5–2.7, §3.1) |
-| Rung stated | The change's report names the highest verification rung reached and lists what sits above it as not verified (`verification.md` §10) |
-
-Gaps become findings with appropriate merge_impact. When a prototype fails several
-of these at once, the fix path is `/proto-harden` (the checklist distilled from
-`bug/marketing-comms-review-fixes`), then re-review.
-
-If a plan doc exists, also check:
-- All plan steps accounted for (from Stage 2)
-- Status line present and correct
-- Acceptance criteria from the plan/issue met
+When running Stage 5 (DoD assessment): read references/stage-5-dod.md first.
 
 ## Stage 6: Judge — Merge Verdict
 
@@ -323,9 +281,15 @@ All eleven dimensions get a row every run, including the skipped ones — an ele
 what Stage 7 reports, and rung 1 reads `status` across every row. `validation_failures` is
 a **count**, not a list; passing a list crashes the CLI rather than being rejected cleanly.
 
-It returns `{"merge_decision": "...", "evidence": {"anchored": N, "unanchored": M,
-"unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into the report as
-returned.
+It returns `{"merge_decision": "...", "would_downgrade": [...], "evidence": {"anchored": N,
+"unanchored": M, "unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into
+the report as returned.
+
+`would_downgrade` lists blockers that carry no `protects` (`apply_protects_rule` in
+`review/validate.py`, `report` mode: the verdict is not changed by it). Once
+`PROTECTS_MODE` is `enforce` the key is `downgraded` and those findings were already
+`important` when the ladder ran. Either way, list the ids in Stage 7 and print each
+blocker's `protects` verbatim.
 
 `evidence` says how many findings had their quote matched against a cited line. An
 unanchored finding (no start line, such as one about a missing file) is kept, but nothing
@@ -348,99 +312,11 @@ reason — not to compute `approve` over the top of it.
 
 ## Stage 7: Report
 
-Produce the unified report:
-
-```markdown
-# Review — #<number> <title> (or <slug>)
-
-## 1. Overall Understanding
-[1-3 sentences]
-
-## 2. Review Contract
-[From context brief]
-
-## 3. Plan Fidelity
-[Plan step table — only if plan doc exists. Otherwise: "No plan doc — standalone review."]
-
-## 4. What Looks Strong
-[Genuine positives, not filler]
-
-## 5. Blocking Findings
-[merge_impact: blocker findings with canonical IDs]
-
-## 6. Important Findings
-[merge_impact: important]
-
-## 7. Questions and Hypotheses
-[merge_impact: question + hypothesis-state findings]
-
-## 8. Suggestions and Nits
-[merge_impact: suggestion | nit]
-
-## 9. Testing and Evaluation Assessment
-[Coverage, gaps, repeated-run consideration for agent code]
-
-## 10. Definition of Done Assessment
-[DoD checklist table: item | status | note]
-
-## 11. Dimension Dispatch Table
-| Dimension | Status | Findings |
-|----------|--------|----------|
-| intent | dispatched / skipped (reason) / failed (reason) | N findings |
-| correctness | ... | N findings |
-| silent_failure | ... | N findings |
-| testing | ... | N findings |
-| safety | ... | N findings |
-| architecture | ... | N findings |
-| performance | ... | N findings |
-| runtime | ... | N findings |
-| safeguards | ... | N findings |
-| contracts | ... | N findings |
-| leakage | ... | N findings |
-| plan-fidelity | ran / skipped | N findings |
-| lint/tests | ran / skipped | pass/fail |
-
-**All eleven dimensions get a row, every run — no exceptions.** A dimension that did not
-run is `skipped` with the reason `detect-signals` gave, or `failed` with what went wrong.
-Silently omitting a row is the failure this table exists to prevent: a review that covered
-seven dimensions and a review that covered eleven look identical if only the ones that ran are
-listed. Note here if the bounded corrective round ran and what triggered it.
-
-## 12. Merge Verdict
-**approve** | **comment** | **request_changes** | **insufficient_context**
-[1-2 sentence rationale]
-```
-
-If plan doc exists, append the review section to the plan doc and set `Status: EXECUTED`
-on approval, plus `Review: pending` on the next line (`Review: passed` once the verdict is
-a pass). `Status:` carries exactly one enum member — no suffix.
-
-Write `From: IN_PROGRESS` alongside it — this pass closes the `IN_PROGRESS → EXECUTED`
-edge, the second half of the execute→review handoff. If the doc is not at `IN_PROGRESS`,
-name the state it is actually at rather than the one expected; a rejected edge is the
-gate reporting that `/proto-execute` never recorded the work starting.
-
-`EXECUTED` is where this pass stops. Advancing to `COMPLETE` happens on a later
-re-invocation, via the resolution path in Stage 0.
+When running Stage 7 (the report): read references/stage-7-report.md first.
 
 ## Stage 8: Action (read-only default)
 
-Report the verdict to the user. Do NOT run `gh pr review` unless explicitly authorized.
-
-> "Verdict: **[verdict]**. Want me to submit this as a GH review?"
-
-If authorized:
-- `approve` → `gh pr review <number> --approve -b "<summary>"`
-- `request_changes` → `gh pr review <number> --request-changes -b "<summary>"`
-- `comment` → `gh pr review <number> --comment -b "<summary>"`
-
-For plan-doc mode (no PR): append `## Review` section to plan doc, and set `Status:` to a
-canonical enum member — `EXECUTED` + `Review: passed` when the verdict is `approve`,
-`EXECUTED` + `Review: pending` otherwise, with `From: IN_PROGRESS` alongside (Stage 7).
-Never write a free-text status.
-
-A doc left at `EXECUTED` + `Review: pending` is *waiting*, not finished — re-invoking this
-skill on it takes the Stage 0 resolution path to `COMPLETE`.
+When running Stage 8 (action): read references/stage-8-action.md first.
 
 ## Boundaries
 
@@ -448,7 +324,13 @@ skill on it takes the Stage 0 resolution path to `COMPLETE`.
 - Never auto-fix findings — report only. Fixes are the operator's call.
 - Read-only by default; GH review submission requires explicit authorization.
 - Per-reporter failures are reported (not retried infinitely), noted in dispatch summary.
-- Max 3 review rounds — if issues persist, escalate to user.
+- Review rounds are counted by `review.cli round-policy`, not by you: after each verdict, pipe
+  one entry (`{round, verdict, blockers:[{reporter,file}], kind}`) into
+  `uv run python -m review.cli round-policy --slug <slug>` and act on its `action`. `escalate`
+  (a blocker theme recurring, or the third counted round) goes to the user. Exit 2 is
+  `escalate`. When its output says `"history": "none"`, Stage 7 prints "no review history
+  found; round count starts here". The history is machine-local (`.claude/notes/` is
+  git-ignored).
 
 ## Exit
 

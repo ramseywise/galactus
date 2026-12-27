@@ -43,6 +43,7 @@ plan_step: 3                    # optional — the plan step this relates to
 quoted_span: "if user_input:"   # REQUIRED — literal source text at the cited line
 spec_citation: ".claude/specs/agent-tools.md § Idempotency"   # optional
 pre_existing: false             # true when the diff did not cause it
+protects: "refund balance never goes negative (R-12)"   # REQUIRED on a blocker
 ```
 
 ## Field rules
@@ -62,6 +63,15 @@ pre_existing: false             # true when the diff did not cause it
   unfalsifiable. Enforced for `runtime`, `safeguards`, and `contracts`.
 - **`pre_existing`**: `true` when the diff did not cause the problem. Surgical scope is
   the default; documentation drift is the routine exception.
+- **`protects`**: required on a `merge_impact: blocker` finding. Free text naming what
+  breaks if this merges: a user scenario, a requirement id, a DoD item, a test or an
+  invariant. It is printed verbatim in the report, so an invented one is visible to the
+  human reading the verdict. `review/validate.py` `apply_protects_rule` lists blockers
+  with an empty or whitespace-only `protects` under `would_downgrade` in the verdict
+  output (`report` mode); once `PROTECTS_MODE` is `enforce` it also downgrades them to
+  `important` with a `downgrade_note`. `contracts` findings are exempt (their impact is
+  fixed by `violation_code`). Optional on every other severity. `downgrade_note` is set
+  by that code, never by a reporter.
 - **`evidence_state`**: orthogonal to severity — a `hypothesis` can be
   `merge_impact: blocker`; a `verified` finding can be a `nit`. A `question` state
   constrains `merge_impact` (it cannot be a blocker).

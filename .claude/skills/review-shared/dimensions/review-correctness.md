@@ -38,6 +38,13 @@ problems — intent, testing, and silent failure each have their own dispatch.
   or in-flight requests during rollout?
 - **Cross-usage consistency**: when the diff modifies a shared schema or type,
   check all of its usages across the repo, not only the diff's own callers.
+- **Sibling paths**: when the diff fixes or changes one code path, find its siblings
+  (the other handler, the async twin, the other branch of the same switch) and check
+  they got the same change. A fix applied to one of two parallel paths is a blocker
+  candidate; name what the unfixed path protects in `protects`.
+- **Production wiring**: new code is reachable from a real entry point (route, job,
+  CLI, registration), not only from its own tests. A function whose only caller is a
+  test is unwired.
 
 ## Constraints
 

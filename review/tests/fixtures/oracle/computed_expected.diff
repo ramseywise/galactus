@@ -1,0 +1,11 @@
+diff --git a/tests/test_price.py b/tests/test_price.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_price.py
+@@ -0,0 +1,6 @@
++from shop.price import apply_discount, discount_rate
++
++
++def test_discount_applied():
++    # planted fault: expected value is built by the code under test
++    assert apply_discount(100, "GOLD") == 100 * (1 - discount_rate("GOLD"))

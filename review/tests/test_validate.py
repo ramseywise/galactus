@@ -149,3 +149,65 @@ def test_unanchored_finding_is_kept_and_marked_not_verified():
     ok, reason, _ = validate_finding(data, repo_root=str(REPO_ROOT))
     assert ok and reason == ""
     assert anchor_state(ReviewFinding.model_validate(data)) == "unanchored"
+
+
+# --- apply_protects_rule -----------------------------------------------------
+
+
+def _blocker(**over):
+    from review.models import ReviewFinding
+
+    base = {
+        "id": "CR-001",
+        "reporter": "correctness",
+        "category": "correctness",
+        "evidence_state": "verified",
+        "location": {"files": [{"path": "a.py"}]},
+        "claim": {"title": "t", "observation": "o"},
+        "severity": {"merge_impact": "blocker"},
+        "comment_type": "request_change",
+        "quoted_span": "x = 1",
+    }
+    return ReviewFinding.model_validate({**base, **over})
+
+
+def test_protects_rule_report_mode_changes_nothing():
+    from review.validate import apply_protects_rule
+
+    out, flagged = apply_protects_rule([_blocker()], mode="report")
+    assert flagged == ["CR-001"]
+    assert out[0].severity.merge_impact.value == "blocker"
+
+
+def test_protects_rule_enforce_mode_downgrades_to_important_and_verdict_comments():
+    from review.models import ReporterDispatchEntry
+    from review.validate import apply_protects_rule
+    from review.verdict import compute_verdict
+
+    out, flagged = apply_protects_rule([_blocker(protects="   ")], mode="enforce")
+    assert flagged == ["CR-001"]
+    assert out[0].severity.merge_impact.value == "important"
+    assert out[0].downgrade_note
+    dispatch = [ReporterDispatchEntry(reporter="correctness", status="completed", finding_count=1)]
+    assert compute_verdict(out, dispatch, [], 0).value == "comment"
+
+
+def test_protects_rule_exempts_contracts_and_non_blockers():
+    from review.validate import apply_protects_rule
+
+    contracts = _blocker(
+        id="CT-001",
+        reporter="contracts",
+        severity={"merge_impact": "blocker", "violation_code": "BY-2"},
+    )
+    important = _blocker(id="CR-002", severity={"merge_impact": "important"})
+    out, flagged = apply_protects_rule([contracts, important], mode="enforce")
+    assert flagged == []
+    assert out[0].severity.merge_impact.value == "blocker"
+
+
+def test_protects_rule_named_protects_is_not_flagged():
+    from review.validate import apply_protects_rule
+
+    _, flagged = apply_protects_rule([_blocker(protects="R-12 refund balance")], mode="enforce")
+    assert flagged == []

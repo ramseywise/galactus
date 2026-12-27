@@ -427,10 +427,10 @@ fi
 end_case
 
 # ---- wiring -----------------------------------------------------------------
-begin "wiring: settings entry, executable, Write|Edit untouched, no env arming"
+begin "wiring: settings entry, executable, plan_transition_validate entry untouched, no env arming"
 eq "$("$JQ_BIN" '[.hooks.PreToolUse[] | select(.matcher=="Bash|Read|Grep|Glob") | select(any(.hooks[]; .command|test("hidden_tests_guard\\.sh$")))] | length' "$SETTINGS")" 1 "entry count"
-eq "$("$JQ_BIN" -c '[.hooks.PreToolUse[] | select(.matcher=="Write|Edit")]' "$SETTINGS")" \
-  '[{"matcher":"Write|Edit","hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_transition_validate.sh"}]}]' "Write|Edit entry"
+eq "$("$JQ_BIN" -c '[.hooks.PreToolUse[] | select(.matcher=="Write|Edit|MultiEdit")]' "$SETTINGS")" \
+  '[{"matcher":"Write|Edit|MultiEdit","hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_transition_validate.sh"}]},{"matcher":"Write|Edit|MultiEdit","hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/.claude/hooks/secrets_scan.sh"}]}]' "Write|Edit|MultiEdit entry (widened by #93)"
 [ -x "$HOOK_REAL" ] || CASE_ERR="$CASE_ERR [hook not executable]"
 eq "$("$JQ_BIN" '(.env // {}) | has("GALACTUS_BENCH_HIDDEN")' "$SETTINGS")" false "env arming"
 if grep -qF GALACTUS_BENCH_HIDDEN "$SETTINGS"; then CASE_ERR="$CASE_ERR [settings names the variable]"; fi

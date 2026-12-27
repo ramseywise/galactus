@@ -3,6 +3,7 @@
 # Scans new content for API keys, tokens, and credentials.
 
 source "$(dirname "$0")/lib.sh"
+guard_needs_jq
 
 content=$(claude_content)
 [ -z "$content" ] && exit 0

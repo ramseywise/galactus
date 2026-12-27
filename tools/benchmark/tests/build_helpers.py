@@ -240,6 +240,9 @@ class Env:
         assert self.finish(build_id, "--not-accepted")[0] == 0
 
 
+CLEAN_SOURCE = {"commit": "a" * 40, "dirty": False, "dirty_paths": []}
+
+
 def make_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, approved: bool = True) -> Env:
     state = tmp_path / "state"
     repo = tmp_path / "repo"
@@ -255,6 +258,8 @@ def make_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, approved: bool 
     clock = Clock()
     monkeypatch.setattr(build, "_now", clock)
     monkeypatch.setattr(build, "DEFAULT_OUT_DIR", records)
+    # The live tree is dirty during a build session: inject a clean harness source.
+    monkeypatch.setattr(build, "checkout_source", lambda *a, **k: dict(CLEAN_SOURCE))
     env = Env(state, repo, projects, records, hidden, clock, monkeypatch)
     env.write_estimate("est1")
     if approved:

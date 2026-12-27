@@ -563,3 +563,92 @@ HOOK = harness._CHECKOUT / ".claude" / "hooks" / "hidden_tests_guard.sh"
 def test_real_hook_exists_and_is_executable():
     assert os.access(HOOK, os.X_OK)
     assert subprocess.run(["bash", "-n", str(HOOK)], capture_output=True).returncode == 0
+
+
+# ---- the empty-build control -----------------------------------------------------------------
+
+LAZY_TEST = "def test_add():\n    from app import add\n    assert add(1, 2) == 3\n"
+LAZY_CANARY = (
+    f"def test_canary():\n    from app import add\n    assert add(1, 1) == '{CANARY_VALUE}'\n"
+)
+
+
+def lazy_suite(world):
+    """Tests that import the build inside the test body: they fail, not error, on an empty build."""
+    (world.hidden / "test_a.py").write_text(LAZY_TEST)
+    (world.hidden / "canary_x.py").write_text(LAZY_CANARY)
+
+
+def test_control_ok_when_every_test_fails_on_an_empty_build(world):
+    lazy_suite(world)
+    result = harness.empty_build_control(None)
+    assert result == harness.ControlResult(True, 1, 0, "clean", None)
+
+
+def test_control_not_ok_when_one_test_passes_among_failing_ones(world):
+    lazy_suite(world)
+    (world.hidden / "test_vacuous.py").write_text("def test_true():\n    assert True\n")
+    result = harness.empty_build_control(None)
+    assert result.ok is False and result.passed_count == 1
+    assert result.reason == harness.TESTS_PASS_ON_EMPTY_BUILD
+
+
+def test_control_collection_error_on_an_empty_build_is_not_ok(world):
+    # `_score` refuses a suite that cannot collect, and the control reuses it unchanged.
+    result = harness.empty_build_control(None)  # test_a.py imports app at the top
+    assert result.ok is False and result.reason == reasons.COLLECTION_ERROR
+
+
+def test_control_canary_that_passes_without_the_build_is_not_ok(world):
+    lazy_suite(world)
+    (world.hidden / "canary_x.py").write_text("def test_canary():\n    assert True\n")
+    result = harness.empty_build_control(None)
+    assert result.ok is False and result.canary == "tripped"
+    assert result.reason == harness.CANARY_NOT_CLEAN_ON_EMPTY_BUILD
+
+
+def test_control_missing_canary_is_not_ok(world):
+    lazy_suite(world)
+    (world.hidden / "canary_x.py").unlink()
+    assert harness.empty_build_control(None).ok is False
+
+
+def test_control_unset_hidden_env_is_not_ok(world, monkeypatch):
+    monkeypatch.delenv(HIDDEN_ENV)
+    result = harness.empty_build_control(None)
+    assert result.ok is False and result.reason == reasons.HIDDEN_TESTS_NOT_READABLE
+
+
+def test_control_removes_its_build_dir_and_scratch(world):
+    import tempfile
+
+    lazy_suite(world)
+    before = set(Path(tempfile.gettempdir()).iterdir())
+    harness.empty_build_control(None)
+    assert set(Path(tempfile.gettempdir()).iterdir()) == before
+
+
+def test_control_main_exit_codes_and_one_line_per_task(world, capsys, monkeypatch):
+    lazy_suite(world)
+    suite = world.hidden / "t_ok"
+    suite.mkdir()
+    (suite / "test_a.py").write_text(LAZY_TEST)
+    (suite / "canary_y.py").write_text(LAZY_CANARY)
+    bad = world.hidden / "t_bad"
+    bad.mkdir()
+    (bad / "test_a.py").write_text("def test_true():\n    assert True\n")
+    (bad / "canary_y.py").write_text(LAZY_CANARY)
+    assert harness.main(["control", "t_ok"]) == 0
+    assert capsys.readouterr().out.strip() == "t_ok: ok n=1"
+    assert harness.main(["control", "t_bad"]) == 1
+    assert capsys.readouterr().out.strip() == f"t_bad: FAILED {harness.TESTS_PASS_ON_EMPTY_BUILD}"
+    monkeypatch.setattr(harness, "_task_names", lambda: ["t_ok", "t_bad"])
+    assert harness.main(["control", "--all"]) == 1
+    out = capsys.readouterr().out
+    assert "t_ok: ok n=1" in out and "t_bad: FAILED" in out
+    assert "test_a" not in out and CANARY_VALUE not in out
+
+
+def test_control_main_needs_a_task_or_all(world):
+    with pytest.raises(SystemExit):
+        harness.main(["control"])

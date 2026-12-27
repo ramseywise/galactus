@@ -297,21 +297,77 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+# Descriptions of the tools an arm offers. None are held in this repo (the retrieval tools are
+# served elsewhere), so this is empty unless an adapter registers them; a description that is
+# registered is part of the settings fingerprint, so a changed one refuses a resume.
+TOOL_DESCRIPTIONS: dict[str, str] = {}
+_PROMPTS_SOURCE = Path(__file__).resolve().parent / "eval_prompts.py"
+
+
+def _canonical_sha256(value: Any) -> str:
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def prompt_sha256(case: Case) -> str:
+    """The hash of one case's prompt, written on every reserve line for that case."""
+    return hashlib.sha256(case.prompt.encode()).hexdigest()
+
+
+def settings_fingerprint(price: Price, arm: str) -> dict[str, Any]:
+    """What a resume must not change: model, rates, limits, the judge/response prompt source
+    and, under `tools`, the arm's tool names with their descriptions. Not the cap, not `as_of`
+    (raising a cap to continue after a `cap` stop is the point of `--resume-after-stop`)."""
+    try:
+        prompts = hashlib.sha256(_PROMPTS_SOURCE.read_bytes()).hexdigest()
+    except OSError as exc:
+        raise RunnerRefused(f"prompt source unreadable: {exc}") from exc
+    return {
+        "model": price.model,
+        "input_per_mtok": price.input_per_mtok,
+        "output_per_mtok": price.output_per_mtok,
+        "cache_read_per_mtok": price.cache_read_per_mtok,
+        "cache_write_per_mtok": price.cache_write_per_mtok,
+        "max_output_tokens": price.max_output_tokens,
+        "max_turns": price.max_turns,
+        "max_retries": price.max_retries,
+        "context_limit_tokens": price.context_limit_tokens,
+        "prompts_sha256": prompts,
+        "tools": _canonical_sha256([[t, TOOL_DESCRIPTIONS.get(t, "")] for t in ARM_TOOLS[arm]]),
+    }
+
+
 class Ledger:
     """`<root>/ledger.jsonl`, append-only, fsynced after each line. One per run, all arms."""
 
-    def __init__(self, root: Path, run_id: str, lines: list[dict[str, Any]], existed: bool) -> None:
+    def __init__(
+        self,
+        root: Path,
+        run_id: str,
+        lines: list[dict[str, Any]],
+        existed: bool,
+        settings: dict[str, Any] | None = None,
+    ) -> None:
         self.root = root
+        self._settings = settings
         self.path = root / LEDGER_NAME
         self.run_id = run_id
         self._lines = lines
         self._existed = existed
 
     @classmethod
-    def open(cls, root: Path, *, resume_after_stop: bool = False) -> Ledger:
+    def open(
+        cls,
+        root: Path,
+        *,
+        resume_after_stop: bool = False,
+        settings: dict[str, Any] | None = None,
+    ) -> Ledger:
+        """`settings` is the global fingerprint: written in a new ledger's start line and, when
+        given, compared with an existing one's before a resume is allowed."""
         path = root / LEDGER_NAME
         if not path.exists():
-            return cls(root, uuid.uuid4().hex, [], existed=False)
+            return cls(root, uuid.uuid4().hex, [], existed=False, settings=settings)
 
         def invalid(reason: str) -> RunnerRefused:
             return RunnerRefused(f"ledger unreadable or invalid: {reason}")
@@ -358,12 +414,21 @@ class Ledger:
                     if not unsettled.get(key):
                         raise invalid(f"line {number} is a settle with no reserve")
                     unsettled[key] -= 1
+        if settings is not None:
+            recorded = lines[0].get("settings")
+            if not isinstance(recorded, dict):
+                raise RunnerRefused("ledger has no settings fingerprint")
+            changed = sorted(
+                k for k in set(recorded) | set(settings) if recorded.get(k) != settings.get(k)
+            )
+            if changed:
+                raise RunnerRefused(f"settings changed since the run started: {', '.join(changed)}")
         last = lines[-1]
         if last["kind"] == "stop" and not resume_after_stop:
             raise RunnerRefused(
                 f"ledger ends with a stop ({last['stop']}); rerun with --resume-after-stop"
             )
-        return cls(root, run_id, lines, existed=True)
+        return cls(root, run_id, lines, existed=True, settings=settings)
 
     def total_usd(self) -> float:
         """Settles at their amount, plus each reserve that was never settled."""
@@ -383,7 +448,23 @@ class Ledger:
             return
         self.root.mkdir(parents=True, exist_ok=True)
         self._existed = True
-        self._append({"kind": "start", "run_id": self.run_id, "ts": _utc_now()})
+        row: dict[str, Any] = {"kind": "start", "run_id": self.run_id, "ts": _utc_now()}
+        if self._settings is not None:
+            row["settings"] = self._settings
+        self._append(row)
+
+    def check_resume(self, arm: str, tools: str, prompts: dict[str, str]) -> None:
+        """Refuse when this arm's tools, or any case's prompt, differ from what a reserve line
+        already in this ledger recorded. Rows without the field (older ones) are not compared."""
+        for row in self._lines:
+            if row.get("kind") != "reserve":
+                continue
+            if row.get("arm") == arm and row.get("tools") not in (None, tools):
+                raise RunnerRefused("settings changed since the run started: tools")
+            case_id = row.get("case_id")
+            recorded = row.get("prompt_sha256")
+            if recorded is not None and case_id in prompts and prompts[case_id] != recorded:
+                raise RunnerRefused(f"prompt changed for {case_id}")
 
     def _append(self, row: dict[str, Any]) -> None:
         with open(self.path, "a", encoding="utf-8") as handle:
@@ -392,18 +473,29 @@ class Ledger:
             os.fsync(handle.fileno())
         self._lines.append(row)
 
-    def reserve(self, arm: str, case_id: str, usd: float) -> None:
+    def reserve(
+        self,
+        arm: str,
+        case_id: str,
+        usd: float,
+        *,
+        prompt_sha256: str | None = None,
+        tools: str | None = None,
+    ) -> None:
         self.ensure_started()
-        self._append(
-            {
-                "kind": "reserve",
-                "run_id": self.run_id,
-                "arm": arm,
-                "case_id": case_id,
-                "usd": usd,
-                "ts": _utc_now(),
-            }
-        )
+        row: dict[str, Any] = {
+            "kind": "reserve",
+            "run_id": self.run_id,
+            "arm": arm,
+            "case_id": case_id,
+            "usd": usd,
+            "ts": _utc_now(),
+        }
+        if prompt_sha256 is not None:
+            row["prompt_sha256"] = prompt_sha256
+        if tools is not None:
+            row["tools"] = tools
+        self._append(row)
 
     def settle(
         self,
@@ -511,7 +603,10 @@ def preflight(
     cap = parse_cap(cap_usd)
     price = load_prices(prices)
     # 4. ledger, then the resume classification
-    ledger = Ledger.open(root, resume_after_stop=resume_after_stop)
+    fingerprint = settings_fingerprint(price, arm)
+    tools_fp = fingerprint.pop("tools")
+    ledger = Ledger.open(root, resume_after_stop=resume_after_stop, settings=fingerprint)
+    ledger.check_resume(arm, tools_fp, {c.case_id: prompt_sha256(c) for c in cases})
     pre = RunnerPreflight(arm=arm, root=root, cap_usd=cap, price=price, ledger=ledger)
     arm_dir = root / arm
     for case in cases:
@@ -654,7 +749,13 @@ def run_arm(
             stopped, reason = "refused", "clock returned a naive datetime"
             break
         remaining.pop(0)
-        ledger.reserve(arm, case.case_id, res)
+        ledger.reserve(
+            arm,
+            case.case_id,
+            res,
+            prompt_sha256=prompt_sha256(case),
+            tools=_canonical_sha256([[t, TOOL_DESCRIPTIONS.get(t, "")] for t in ARM_TOOLS[arm]]),
+        )
         resp = call(
             ModelRequest(
                 arm=arm,

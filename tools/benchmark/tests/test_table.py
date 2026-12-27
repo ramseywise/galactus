@@ -258,7 +258,8 @@ def test_guard_not_armed_record_is_not_shown_or_counted_as_accepted(env, capsys)
         cell = _line(out, f"{build_id} |").split(" | ")[2]
         assert cell.strip().startswith("not accepted")
         assert "accepted" not in cell.replace("not accepted", "")
-    assert _line(out, "ok1 |").split(" | ")[2].strip() == "accepted"
+    # a pre-/5 harness acceptance does not read as provenance-checked
+    assert _line(out, "ok1 |").split(" | ")[2].strip() == "accepted (source not recorded)"
     # the one helper agrees
     assert [build.is_accepted(r) for r in (guard_not_armed_record(), operator_flag_record())] == [
         False,
@@ -456,3 +457,34 @@ def test_recovered_ledger_says_so_in_the_footer(env, capsys):
     _, out = run_table(capsys, env.records, env.state)
     assert "recovered: 10" in out or "recovered: $10" in out
     assert "not measured" in out
+
+
+# ---- schema /5 readers (hand-built dicts: the writer does not emit /5 yet) ---------------------
+
+
+def _v5(build_id: str, **over: Any) -> dict:
+    record = make_record(build_id)
+    record["schema"] = "benchmark-record/5"
+    record["harness_source"] = {"commit": "a" * 40, "dirty": False, "dirty_paths": []}
+    record.update(over)
+    return record
+
+
+def _untrusted(build_id: str = "u1") -> dict:
+    return _v5(build_id, accepted=False, accepted_by="untrusted", score_trust="untrusted-source")
+
+
+def test_untrusted_cell_and_n_line(capsys):
+    lines = table.render_records([make_record("ok1"), _untrusted("u1")])
+    row = next(x for x in lines if x.startswith("u1 |"))
+    assert row.split(" | ")[2].strip() == "not accepted (untrusted source: dirty tree)"
+    assert "-- task t1, arm pipeline, n = 1" in lines  # untrusted is not counted (FA-006)
+    assert not build.is_accepted(_untrusted())
+
+
+def test_source_not_recorded_suffix_only_before_v5():
+    lines = table.render_records([make_record("old1"), _v5("new1")])
+    old = next(x for x in lines if x.startswith("old1 |")).split(" | ")[2].strip()
+    new = next(x for x in lines if x.startswith("new1 |")).split(" | ")[2].strip()
+    assert old == "accepted (source not recorded)"
+    assert new == "accepted"

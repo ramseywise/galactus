@@ -3,6 +3,11 @@
 Cuts files on ``## `` and ``### `` headings. Strips YAML frontmatter and any line containing
 ``$ARGUMENTS``. Heading-like lines inside fenced code blocks (``` or ~~~) are content, not
 boundaries (A6). Never summarises, never writes: this module has no write function.
+
+Reference pointers: a loaded section that holds a line ``read references/<file>.md first``
+(how a split skill points at moved text) gets that file's text inlined, resolved relative to
+the file being loaded, so callers see the full text. A pointer to a missing file raises
+``PointerUnresolved``; it never returns the bare pointer.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from pathlib import Path
 ALLOWED = (".claude/skills", ".claude/specs", "template", "copier.yaml")
 DURABLE_PREFIX = "**Durable question:**"
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+_POINTER = re.compile(r"\bread (references/[\w./-]+\.md) first\b")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
@@ -25,6 +31,10 @@ class SectionNotFound(LookupError):
 
 class SectionAmbiguous(LookupError):
     """A (file, heading) key matched more than one heading."""
+
+
+class PointerUnresolved(FileNotFoundError):
+    """A ``read references/<file>.md first`` pointer names a file that cannot be read."""
 
 
 class ReadNotAllowed(PermissionError):
@@ -106,6 +116,33 @@ def _headings(lines: list[str]) -> list[tuple[int, int, str]]:
     return out
 
 
+def _expand_pointers(body: list[str], file: str, root: Path | None) -> list[str]:
+    """Inline the file named by each pointer line (outside fences) after that line."""
+    out: list[str] = []
+    fence: Fence | None = None
+    last_heading = ""
+    for line in body:
+        out.append(line)
+        fence, is_fence = track_fence(line, fence)
+        if is_fence or fence is not None:
+            continue
+        if _HEADING.match(line):
+            last_heading = line
+            continue
+        m = _POINTER.search(line)
+        if not m:
+            continue
+        target = str(Path(file).parent / m.group(1))
+        try:
+            text = _read_allowed(target, root)
+        except FileNotFoundError as e:
+            raise PointerUnresolved(f"{file}: pointer to {m.group(1)} does not resolve") from e
+        if text and text[0] == last_heading:
+            text = text[1:]  # the reference repeats the heading the pointer sits under
+        out.extend(text)
+    return out
+
+
 def load_section(
     file: str, heading: str, *, exclude: tuple[str, ...] = (), root: Path | None = None
 ) -> Section:
@@ -123,11 +160,13 @@ def load_section(
         if idx > start and lvl <= level:
             end = idx
             break
-    body = lines[start:end]
+    body = _expand_pointers(lines[start:end], file, root)
     if exclude:
         kept: list[str] = []
         skipping = False
-        child_starts = {idx - start: (lvl, txt) for idx, lvl, txt in heads if start < idx < end}
+        child_starts = {
+            idx: (lvl, txt) for idx, lvl, txt in _headings(body) if idx > 0 and lvl in (2, 3)
+        }
         for off, line in enumerate(body):
             if off in child_starts:
                 lvl, txt = child_starts[off]

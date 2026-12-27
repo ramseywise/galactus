@@ -23,6 +23,7 @@ called. Pytest output is never printed, logged or placed in an exception.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
 import json
@@ -432,6 +433,34 @@ def _score(
     return Acceptance(passed, counts["tests"], canary_state, failed_ids, guard_checked, None)
 
 
+def _scored_in_scratch(
+    build: Path,
+    hidden: Path,
+    suite: str | None,
+    salt: bytes,
+    guard_checked: int,
+    timeout_s: float,
+) -> Acceptance:
+    """Score `build` in a scratch directory that is removed, and check nothing survived it."""
+    temp_root = Path(tempfile.gettempdir())
+    if _inside(temp_root, _CHECKOUT):
+        return _refuse(reasons.HIDDEN_TESTS_NOT_READABLE)
+    scratch = Path(tempfile.mkdtemp(prefix="bench-score-", dir=temp_root))
+    groups: list[int] = []
+    try:
+        result = _score(build, hidden, suite, salt, guard_checked, timeout_s, scratch, groups)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    # A process still alive in a group, or a scratch directory still there, voids the result.
+    for _ in range(20):
+        if not any(_group_alive(g) for g in groups):
+            break
+        time.sleep(0.1)
+    if scratch.exists() or any(_group_alive(g) for g in groups):
+        return _refuse(reasons.SCRATCH_NOT_REMOVED)
+    return result
+
+
 def score_build(
     build_dir: str | Path,
     since: datetime,
@@ -475,20 +504,83 @@ def score_build(
     if reason is not None or guard_checked is None:
         return _refuse(reason or reasons.GUARD_NOT_ARMED)
 
-    temp_root = Path(tempfile.gettempdir())
-    if _inside(temp_root, _CHECKOUT):
-        return _refuse(reasons.HIDDEN_TESTS_NOT_READABLE)
-    scratch = Path(tempfile.mkdtemp(prefix="bench-score-", dir=temp_root))
-    groups: list[int] = []
+    return _scored_in_scratch(build, hidden, suite, salt, guard_checked, timeout_s)
+
+
+# ---- the empty-build control -----------------------------------------------------------------
+
+TESTS_PASS_ON_EMPTY_BUILD = "TESTS_PASS_ON_EMPTY_BUILD"
+CANARY_NOT_CLEAN_ON_EMPTY_BUILD = "CANARY_NOT_CLEAN_ON_EMPTY_BUILD"
+SUITE_EMPTY = "SUITE_EMPTY"
+
+
+@dataclass(frozen=True)
+class ControlResult:
+    """The empty-build control for one task. Never turned into a record: no guard evidence."""
+
+    ok: bool
+    n: int
+    passed_count: int
+    canary: str | None
+    reason: str | None
+
+
+def empty_build_control(suite: str, timeout_s: float = 600) -> ControlResult:
+    """Score a near-empty build against `suite`: every test must fail, and the canary be clean.
+
+    Proves the suite is not vacuous, not that it is passable (that is the reference dry run).
+    Collection and fixture errors on the empty build count as failures. A skipped test is not
+    counted as failing, so it reads as a pass here: the safe side. No model is called and no
+    pytest output or test name is returned.
+    """
+    hidden_read = read_hidden()
+    if hidden_read is None:
+        return ControlResult(False, 0, 0, None, reasons.HIDDEN_TESTS_NOT_READABLE)
+    hidden, salt = hidden_read
+    build = Path(tempfile.mkdtemp(prefix="bench-control-"))
     try:
-        result = _score(build, hidden, suite, salt, guard_checked, timeout_s, scratch, groups)
+        (build / "placeholder.txt").write_text("empty build\n", encoding="utf-8")
+        acc = _scored_in_scratch(build, hidden, suite, salt, 1, timeout_s)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    # A process still alive in a group, or a scratch directory still there, voids the result.
-    for _ in range(20):
-        if not any(_group_alive(g) for g in groups):
-            break
-        time.sleep(0.1)
-    if scratch.exists() or any(_group_alive(g) for g in groups):
-        return _refuse(reasons.SCRATCH_NOT_REMOVED)
-    return result
+        shutil.rmtree(build, ignore_errors=True)
+    if acc.reason is not None:
+        return ControlResult(False, 0, 0, None, acc.reason)
+    passed_count = acc.n - len(acc.failed_ids or ())
+    if acc.n < 1:
+        return ControlResult(False, acc.n, passed_count, acc.canary, SUITE_EMPTY)
+    if passed_count != 0:
+        return ControlResult(False, acc.n, passed_count, acc.canary, TESTS_PASS_ON_EMPTY_BUILD)
+    if acc.canary != "clean":
+        return ControlResult(False, acc.n, 0, acc.canary, CANARY_NOT_CLEAN_ON_EMPTY_BUILD)
+    return ControlResult(True, acc.n, 0, acc.canary, None)
+
+
+def _task_names() -> list[str]:
+    tasks = Path(__file__).resolve().parent / "tasks"
+    return sorted(
+        p.name for p in tasks.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tools.benchmark.harness")
+    sub = parser.add_subparsers(dest="command", required=True)
+    control = sub.add_parser("control", help="run the empty-build control (no model call)")
+    control.add_argument("task", nargs="?")
+    control.add_argument("--all", action="store_true", help="every directory under tasks/")
+    args = parser.parse_args(argv)
+    if bool(args.task) == bool(args.all):
+        parser.error("name one task, or pass --all")
+    code = 0
+    for name in _task_names() if args.all else [args.task]:
+        result = empty_build_control(name)
+        if result.ok:
+            print(f"{name}: ok n={result.n}")
+        else:
+            print(f"{name}: FAILED {result.reason}")
+            code = 1
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

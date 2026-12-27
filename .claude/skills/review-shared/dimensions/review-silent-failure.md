@@ -117,6 +117,15 @@ Detection list:
 - A numeric budget or threshold (tap count, latency ceiling, spend cap) with nothing
   measuring it — a constraint that can only be enforced by accident.
 
+## Sibling paths and production wiring
+
+- **Sibling paths**: a failure handled on one path of a parallel pair (sync and async,
+  create and update, one provider and another) but swallowed or ignored on the other.
+  Find the sibling and read it; do not assume it matches.
+- **Production wiring**: a guard, check or error handler that exists but is not on the
+  path production runs (never registered, behind a flag nothing sets, called only from
+  tests) reads as protection and gives none.
+
 ## What NOT to flag
 
 - Intentional suppression with a comment explaining why (best-effort cleanup,

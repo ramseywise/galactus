@@ -25,7 +25,9 @@
 ## Refs (read before writing code here)
 
 <!-- Machine-wide stack conventions; skip any that don't exist on this machine. -->
-- `~/.claude/refs/python.md`, `~/.claude/refs/logging.md`
+`.claude/rules/` holds path-scoped rules (`python.md` on `*.py`, `tests.md` on test paths) that load when a matching file is read; `python.md` points at the full spec in `.claude/specs/`.
+
+- `~/.claude/refs/logging.md`
 {%- if primary_chat_agent in ["lg_agent", "both"] %}
 - `~/.claude/refs/langgraph.md`
 {%- endif %}

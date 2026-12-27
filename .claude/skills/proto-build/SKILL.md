@@ -149,14 +149,19 @@ it dispatches do not count against the one retry above. Log each round to
 `"event":"gate","round":N,"check":"full|closure","open_fatal":N,"open_other":N,"verdict":"…"`.
 Come back to Ramsey from refine only with `READY`, or with the questions Stage 5 collected.
 
-### Review → fix loop (this context, max 3 rounds)
+### Review → fix loop (this context, rounds counted by the helper)
 
-After execute verifies, run `/proto-review <slug>` here. Route on its verdict:
+After execute verifies, run `/proto-review <slug>` here. After each verdict, pipe a round entry
+(`{round, verdict, blockers:[{reporter,file}], kind}`) into
+`uv run python -m review.cli round-policy --slug <slug>` and follow its `action`: `pass`,
+`iterate`, or `escalate`. Exit 2 (bad input or a corrupt history file) is `escalate`, never
+`iterate`. Do not count rounds yourself. A round entry with `kind: insufficient_context` is
+not counted. Route on the verdict:
 
 - approve / comment → done (Step 4).
 - request changes, **no blockers** → dispatch `fix` with the findings; next round.
 - **any blocker** → stop and show the blockers. Never auto-fix a blocker.
-- round 3 still requesting changes → stop and list what remains.
+- `round-policy` says `escalate` (a blocker theme came back after a fix, or the third counted round still requests changes) → stop and list what remains.
 - `insufficient_context` → find out which cause it was; it does not use up a round:
   - **A dimension `failed` or was `dropped`, or findings failed validation** → re-dispatch only
     those dimensions, once, and compute the verdict again with the full dispatch table.

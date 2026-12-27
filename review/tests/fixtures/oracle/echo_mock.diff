@@ -1,0 +1,16 @@
+diff --git a/tests/test_summary.py b/tests/test_summary.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_summary.py
+@@ -0,0 +1,12 @@
++from unittest.mock import MagicMock
++
++from app.summary import summarise
++
++
++def test_summarise_returns_model_text():
++    # planted fault: the mock echoes whatever the implementation sends it
++    llm = MagicMock()
++    llm.complete.side_effect = lambda prompt: prompt
++    out = summarise("some text", llm=llm)
++    assert out == llm.complete.call_args[0][0]

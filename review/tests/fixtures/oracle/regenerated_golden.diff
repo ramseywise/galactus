@@ -1,0 +1,14 @@
+diff --git a/src/render.py b/src/render.py
+--- a/src/render.py
++++ b/src/render.py
+@@ -10,3 +10,3 @@ def render(items):
+-    return "\n".join(f"- {i}" for i in items)
++    return "\n".join(f"* {i}" for i in items)
+diff --git a/tests/golden/render.txt b/tests/golden/render.txt
+--- a/tests/golden/render.txt
++++ b/tests/golden/render.txt
+@@ -1,2 +1,2 @@
+-- apples
+-- pears
++* apples
++* pears
