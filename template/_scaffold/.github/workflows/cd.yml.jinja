@@ -83,13 +83,40 @@ jobs:
           images: {% raw %}ghcr.io/${{ github.repository }}{% endraw %}/{{ lg_agent_dir }}
           # sha only — the immutable canary tag. `latest` moves in `promote`.
           tags: type=sha
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      # Build into the local daemon, scan, and push only if the scan passes: an
+      # image with a fixable critical CVE never reaches the registry (#100).
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: infrastructure/containers/{{ lg_agent_dir }}/Dockerfile
-          push: true
+          load: true
+          push: false
           tags: {% raw %}${{ steps.meta.outputs.tags }}{% endraw %}
           labels: {% raw %}${{ steps.meta.outputs.labels }}{% endraw %}
+      # Grype via anchore/scan-action, pinned to the commit of v7.4.3 (verified
+      # 2026-12-27 against the annotated tag). Fails on a critical finding that has
+      # a fix; an unfixable critical in the base image is reported, not blocking,
+      # since no rebuild can clear it. Tighten to `high` once the image is clean.
+      - name: Scan the canary image
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: {% raw %}${{ fromJSON(steps.meta.outputs.json).tags[0] }}{% endraw %}
+          grype-version: v0.124.0
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+      # Push exactly the tags metadata-action produced (it lowercased them; a raw
+      # github.repository may not be). Passed through env, not inlined into the script.
+      - name: Push the scanned image
+        env:
+          TAGS: {% raw %}${{ steps.meta.outputs.tags }}{% endraw %}
+        run: |
+          test -n "$TAGS"
+          printf '%s\n' "$TAGS" | while read -r tag; do
+            if [ -n "$tag" ]; then docker push "$tag" || exit 1; fi
+          done
 
   # ── Promote canary → stable (manual gate) ─────────────────────────────────
   # Run via `workflow_dispatch` AFTER the canary has baked and DEPLOYMENT.md's
