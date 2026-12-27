@@ -46,7 +46,7 @@ Same checks `/gate-check` records for G2, verified here as a pre-flight:
 
 `DEPLOYMENT.md` has a `## Practice checklist rows` table: only rows that apply to this
 project render (R1 idempotency, S3 safe fetch, M1/R3 spend cap, A3 route guard, D4/T2
-env example, H4 surface parity). It is a six-row slice; the full checklist is not in
+env example). It is a five-row slice; the full checklist is not in
 this repo. Report each rendered row as:
 
 - `met`: every evidence path exists AND its test passes. Run the test and quote the result.

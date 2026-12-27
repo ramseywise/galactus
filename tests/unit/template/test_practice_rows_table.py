@@ -1,7 +1,7 @@
-"""DEPLOYMENT.md lists the six practice-checklist rows, one per capability (#78).
+"""DEPLOYMENT.md lists the five practice-checklist rows, one per capability (#78).
 
 Plain-Jinja render over the flag combinations: a row appears iff its flag is on, every
-evidence path in the table exists in the scaffold, and both skills name all six row ids.
+evidence path in the table exists in the scaffold, and both skills name all five row ids.
 A row whose capability has not landed yet is `xfail(strict)`: it flips to a pass in the
 step that adds the capability, and strict makes a forgotten flip fail the run.
 """
@@ -22,7 +22,7 @@ SKILLS = ROOT / "template" / ".claude" / "skills"
 PY_SCAFFOLD = ROOT / "template" / "_scaffold" / "{{ py_project_root }}"
 AI_ROOT = "{{ ai_source_root }}"
 
-ROW_IDS = ["R1", "S3", "M1/R3", "A3", "D4/T2", "H4"]
+ROW_IDS = ["R1", "S3", "M1/R3", "A3", "D4/T2"]
 
 # row id -> (context that turns it on, the copier flag it needs declared)
 _CHAT = {"has_chat_app": True, "primary_chat_agent": "lg_agent"}
@@ -32,7 +32,6 @@ APPLIES = {
     "M1/R3": (_CHAT, "has_chat_app"),
     "A3": (_CHAT, "has_chat_app"),
     "D4/T2": (_CHAT, "has_chat_app"),
-    "H4": ({**_CHAT, "include_mcp_server": True}, "has_chat_app"),
 }
 
 _SECTION = re.compile(r"^## Practice checklist rows\n(.*?)(?=^## |\Z)", re.M | re.S)
@@ -74,14 +73,9 @@ def _row_params(pending: dict[str, str]):
 
 
 # Checks that cannot pass until the capability lands. Each of steps 7-9 removes its entries.
-PENDING_RENDER = {
-    "H4": "step 7 (surface parity) is blocked: no row until a parity test ships",
-}
-PENDING_FLAG = {
-}
-PENDING_EVIDENCE = {
-    "H4": "step 7 adds tests/unit/surface",
-}
+PENDING_RENDER: dict[str, str] = {}
+PENDING_FLAG: dict[str, str] = {}
+PENDING_EVIDENCE: dict[str, str] = {}
 
 
 @pytest.mark.parametrize("row", _row_params(PENDING_RENDER))
@@ -105,7 +99,7 @@ def test_row_evidence_paths_exist_in_the_scaffold(row: str) -> None:
     assert not missing, f"{row} evidence not in the scaffold: {missing}"
 
 
-def test_exactly_the_six_rows_and_nothing_else_can_render() -> None:
+def test_exactly_the_five_rows_and_nothing_else_can_render() -> None:
     everything = {
         **_CHAT,
         "include_idempotency": True,
@@ -113,6 +107,21 @@ def test_exactly_the_six_rows_and_nothing_else_can_render() -> None:
         "include_mcp_server": True,
     }
     assert set(_rows(_render(everything))) <= set(ROW_IDS)
+
+
+_NOT_SHIPPED = "H4 surface parity is deliberately not shipped"
+
+
+@pytest.mark.parametrize("ctx", [{}, _CHAT], ids=["default", "chat"])
+def test_h4_is_documented_as_not_shipped(ctx: dict) -> None:
+    assert _NOT_SHIPPED in _render(ctx)
+    everything = {
+        **_CHAT,
+        "include_idempotency": True,
+        "include_url_fetch": True,
+        "include_mcp_server": True,
+    }
+    assert "H4" not in _rows(_render(everything))
 
 
 def test_adk_projects_render_the_spend_row_as_partial() -> None:
@@ -133,7 +142,7 @@ def test_teeth_a_row_with_a_missing_evidence_path_fails() -> None:
 
 
 @pytest.mark.parametrize("skill", ["deploy-check", "gate-check"])
-def test_skills_name_all_six_row_ids(skill: str) -> None:
+def test_skills_name_all_five_row_ids(skill: str) -> None:
     text = (SKILLS / skill / "SKILL.md").read_text()
     missing = [r for r in ROW_IDS if r not in text]
     # gate-check names the set in one line; deploy-check names it in step 1b.

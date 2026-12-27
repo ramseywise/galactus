@@ -193,8 +193,8 @@ set: there is no default cap. A cap the estimate would pass answers 503 `spend_c
 {% endif -%}
 ## Practice checklist rows
 
-Six rows of the practice checklist, each tied to the capability that satisfies it and
-the evidence `/deploy-check` looks at. This is a six-row slice; the full checklist is
+Five rows of the practice checklist, each tied to the capability that satisfies it and
+the evidence `/deploy-check` looks at. This is a five-row slice; the full checklist is
 not in this repo. `/gate-check` G1 picks the rows that apply (`practice_rows_selected`);
 `/deploy-check` reports each as met, partial or missing. Paths are relative to the
 project root. The G2 booleans above stay four; these rows are a report.
@@ -215,8 +215,9 @@ project root. The G2 booleans above stay four; these rows are a report.
 {%- endif %}
 | A3 | route guard: every route is enumerated, a bare route fails a test | chat or RAG agent | `{{ py_project_root }}/{{ ai_source_root }}/agents/route_guard.py`, `tests/unit/routes/` |
 | D4/T2 | `.env.example` matches the variables the code reads | chat or RAG agent | `tests/unit/test_env_example_documented.py` |
-{#- H4 (surface parity) has no row until a parity test ships: see the plan's step 7. #}
 {%- endif %}
+
+H4 surface parity is deliberately not shipped: no capability is exposed as a tool on more than one surface (the only overlap is retrieval as one route plus one MCP tool that calls it) and no CLI exists, so a parity test would compare one pair. Revisit when a second tool is exposed on both API and MCP, or a CLI appears. Decided by Ramsey, 2026-12-27 (issue #104).
 
 ---
 

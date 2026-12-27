@@ -69,6 +69,18 @@ A non-zero exit is reported once in the exit block and never stops the build. Ne
 through the `Closes #N` line below. If the checkout is on the default branch when execute
 starts, create `GAL-<N>-<slug>` first (local; `make ship` reads the number from the name).
 
+**No new issue without a yes.** Never `gh issue create` (or a sub-issue) on your own. Work
+that is left stays on its issue as unticked boxes in a comment; work that belongs to no open
+issue is one line under "Proposed issues" in the exit block, created only when Ramsey says so.
+
+**CI, before and after the push.** Before the exit, run what CI runs (`make lint`,
+`make test`, then any `.github/workflows/*.yml` step those do not cover) and fix what this
+change broke; a failure that is also on the default branch is named, not fixed here. After
+Ramsey pushes ("pushed", "check CI"): `gh pr checks <pr> --watch`, read a failure with
+`gh run view <run-id> --log-failed`, fix it, run the checks again, stage the fix and print a
+commit message. Up to 3 rounds. The full procedure is Step 4c and Step 6 of
+`~/workspace/guacamayo/.claude/skills/workflow-build/SKILL.md`.
+
 ## Step 1 — Locate or create the plan doc
 
 Resolve a slug to `.claude/docs/plans/YYYY-MM-DD-<slug>.md`. If none exists, create it
