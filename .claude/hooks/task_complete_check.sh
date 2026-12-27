@@ -163,6 +163,11 @@ if [ -n "$changed_ts" ]; then
     [ -n "$f" ] || continue
     d=$(dirname "$f")
     while [ "$d" != "." ] && [ "$d" != "/" ] && [ ! -f "$d/tsconfig.json" ]; do d=$(dirname "$d"); done
+    # No tsconfig.json anywhere above the file (e.g. template sources whose tsconfig is a
+    # .jinja): check it at the root only when tsc is installed there (the pre-#61
+    # behaviour); otherwise there is no project to check, so skip it rather than report
+    # the root as "tsc not installed".
+    if [ ! -f "$d/tsconfig.json" ] && [ ! -f "./node_modules/.bin/tsc" ]; then continue; fi
     ts_projects="${ts_projects}${d}"$'\n'
   done <<< "$changed_ts"
   ts_projects=$(printf '%s' "$ts_projects" | sort -u)

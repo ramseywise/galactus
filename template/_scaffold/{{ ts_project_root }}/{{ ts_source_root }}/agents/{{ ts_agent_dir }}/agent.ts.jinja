@@ -56,20 +56,22 @@ const SYSTEM_PROMPT = "You are a helpful assistant for {{ project_name }}.";
 // SDK does not export, which fails the .d.ts emit (TS4058). The type parameters
 // are <TOOLS, RUNTIME_CONTEXT, OUTPUT>; RUNTIME_CONTEXT is `any` because this
 // call passes no runtime context and streamText infers it as such.
-// Per-call deadline combined with the caller's signal. Hand-rolled instead of
-// AbortSignal.any / AbortSignal.timeout: package.json allows Node >=18 and
-// AbortSignal.any needs 20.3, and a native timeout signal ignores fake timers
-// in tests. The deadline is per model call (one attempt): the verification
-// loop's worst case is maxRetries x modelTimeoutMs. There is no total loop
-// budget. Aborts with a TimeoutError DOMException, so a deadline is
-// distinguishable from a client disconnect (AbortError).
+// Whole-run deadline combined with the caller's signal. One signal covers the
+// entire streamText run, every step and tool call included, not each model call:
+// a 5-step run may spend all of modelTimeoutMs across its steps. The verification
+// loop's worst case is therefore maxRetries x modelTimeoutMs; there is no total
+// loop budget. Hand-rolled instead of AbortSignal.any / AbortSignal.timeout:
+// package.json allows Node >=18 and AbortSignal.any needs 20.3, and a native
+// timeout signal ignores fake timers in tests. Aborts with a TimeoutError
+// DOMException, so a deadline is distinguishable from a client disconnect
+// (AbortError).
 function withDeadline(
   caller: AbortSignal | undefined,
   timeoutMs: number,
 ): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => {
-    controller.abort(new DOMException("model call exceeded modelTimeoutMs", "TimeoutError"));
+    controller.abort(new DOMException("agent run exceeded modelTimeoutMs", "TimeoutError"));
   }, timeoutMs);
   timer.unref?.();
   const onCallerAbort = () => controller.abort(caller?.reason);
@@ -87,20 +89,30 @@ function withDeadline(
   };
 }
 
+/**
+ * The streamText result plus the run's deadline signal. A deadline abort can end
+ * `textStream` quietly instead of throwing, so a consumer that collects the text
+ * must check `deadlineSignal.aborted` afterwards (see verificationLoop.ts).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AgentResult = StreamTextResult<ToolSet, any, never> & {
+  deadlineSignal: AbortSignal;
+};
+
 export async function runAgent(
   messages: UIMessage[],
   options: { abortSignal?: AbortSignal } = {},
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<StreamTextResult<ToolSet, any, never>> {
+): Promise<AgentResult> {
   const stallDetector = createStallDetector();
   const deadline = withDeadline(options.abortSignal, settings.modelTimeoutMs);
 
-  return streamText({
+  const result = streamText({
     model: getModel(),
     system: SYSTEM_PROMPT,
     messages: await convertToModelMessages(messages),
-    // Cancels the upstream model call when the caller's request is aborted or
-    // settings.modelTimeoutMs elapses (see withDeadline above).
+    // Cancels the whole run (model calls and tools) when the caller's request is
+    // aborted or settings.modelTimeoutMs elapses (see withDeadline above).
     abortSignal: deadline.signal,
     // Both tool wrappers compose here, innermost first:
     //   wrapToolsWithContentFilter — guard layer 2, scrubs injection text out of
@@ -152,5 +164,11 @@ export async function runAgent(
         );
       }
     },
+  });
+  // The cast restores the OUTPUT=never the declared return type promises; the
+  // contextual inference that gave streamText that parameter is lost once the
+  // call is bound to a const.
+  return Object.assign(result as StreamTextResult<ToolSet, any, never>, {
+    deadlineSignal: deadline.signal,
   });
 }

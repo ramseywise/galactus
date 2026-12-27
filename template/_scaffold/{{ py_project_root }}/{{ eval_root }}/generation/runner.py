@@ -19,10 +19,11 @@ from .results import CaseResult
 
 log = logging.getLogger(__name__)
 
-# A provider outage fails every case the same way; after this many failures in
-# a row the rest of the batch would only spend money on more of the same.
+# A provider outage fails every case the same way; after this many failed cases in
+# a row the rest of the batch would only spend money on more of the same. Any
+# exception from the producer counts as a failed case, not only provider errors.
 MAX_CONSECUTIVE_FAILURES = 3
-SKIPPED_ERROR = "skipped: halted after {n} consecutive provider failures"
+SKIPPED_ERROR = "skipped: halted after {n} consecutive failed cases"
 
 
 class GenerationCase(Protocol):
@@ -143,9 +144,7 @@ async def run_all(
     if max_concurrency < 1:
         raise ValueError(f"max_concurrency must be >= 1, got {max_concurrency}")
     if max_consecutive_failures < 1:
-        raise ValueError(
-            f"max_consecutive_failures must be >= 1, got {max_consecutive_failures}"
-        )
+        raise ValueError(f"max_consecutive_failures must be >= 1, got {max_consecutive_failures}")
 
     def _skipped(case: GenerationCase, llm_calls: int | None) -> CaseResult:
         return CaseResult(
@@ -180,9 +179,7 @@ async def run_all(
             if streak >= max_consecutive_failures:
                 remaining = cases[i + 1 :]
                 results_seq += [_skipped(c, 0) for c in remaining]
-                log.warning(
-                    "eval.halted", extra={"after": i + 1, "skipped": len(remaining)}
-                )
+                log.warning("eval.halted", extra={"after": i + 1, "skipped": len(remaining)})
                 break
         return results_seq
 

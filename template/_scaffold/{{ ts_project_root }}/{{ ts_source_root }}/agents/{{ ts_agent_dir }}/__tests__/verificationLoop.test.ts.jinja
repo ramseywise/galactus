@@ -34,15 +34,27 @@ import {
 
 const mocks = vi.hoisted(() => {
   /** Queue of responses runAgent yields, one per attempt. */
-  const state: { responses: string[]; calls: unknown[][] } = { responses: [], calls: [] };
+  const state: { responses: string[]; calls: unknown[][]; abortAfterStream: boolean } = {
+    responses: [],
+    calls: [],
+    abortAfterStream: false,
+  };
   return {
     state,
     runAgent: vi.fn((messages: unknown[]) => {
       state.calls.push(messages);
       const text = state.responses.shift() ?? "";
+      // The deadline signal the real runAgent attaches to its result. With
+      // abortAfterStream the stream yields its text, then the deadline fires and
+      // the stream ends quietly: no throw, just a truncated answer.
+      const deadline = new AbortController();
       return {
+        deadlineSignal: deadline.signal,
         textStream: (async function* () {
           yield text;
+          if (state.abortAfterStream) {
+            deadline.abort(new DOMException("agent run exceeded modelTimeoutMs", "TimeoutError"));
+          }
         })(),
       };
     }),
@@ -60,10 +72,22 @@ function userMessage(text: string): UIMessage {
 beforeEach(() => {
   mocks.state.responses = [];
   mocks.state.calls = [];
+  mocks.state.abortAfterStream = false;
   mocks.runAgent.mockClear();
 });
 
 describe("runWithVerification", () => {
+  it("rejects with the timeout error when the deadline aborts a stream that ends quietly", async () => {
+    // Break-it: drop the deadlineSignal check in collectStream and this resolves
+    // with the truncated "partial" text as a success.
+    mocks.state.responses = ["partial"];
+    mocks.state.abortAfterStream = true;
+
+    await expect(runWithVerification([userMessage("q")])).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
+  });
+
   it("returns the agent answer unverified when no grader is supplied", async () => {
     mocks.state.responses = ["the answer"];
 

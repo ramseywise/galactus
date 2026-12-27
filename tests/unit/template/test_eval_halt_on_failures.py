@@ -1,4 +1,4 @@
-"""Item 9 of #77: a batch halts after N consecutive provider failures.
+"""Item 9 of #77: a batch halts after N consecutive failed cases.
 
 The scaffold's ``evals`` package cannot be imported from the galactus root (the
 directory is ``{{ eval_root }}`` and the root already has an unrelated

@@ -99,11 +99,11 @@ jobs:
           persist-credentials: false
       - name: List changed files
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: {% raw %}${{ github.base_ref }}{% endraw %}
         run: git diff --name-only "origin/${BASE_REF}...HEAD" > changed-files.txt
       - name: Guard golden and threshold changes
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
         run: python3 scripts/check_eval_changes.py changed-files.txt
 
   # Informational eval report on every PR — surfaces the numbers so reviewers

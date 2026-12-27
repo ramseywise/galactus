@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail a PR that changes the eval's yardstick without saying why.
 
-Why this exists (galactus#77 item 7, `agent-eval.md` section 5): a golden set or a
+Why this exists (galactus#77 item 7): a golden set or a
 threshold file edited in the same PR as the code it grades turns a regression into a
 pass. Nothing in the diff says the yardstick moved. This check makes the author say so.
 

@@ -257,6 +257,17 @@ eq "$RC" 2 "exit"; has "$ERR" "NOT VERIFIED" "label"; has "$ERR" "runs/p: tsc no
 eq "$CALLS" "" "no runner called"
 end_case
 
+# A .ts file with no tsconfig.json above it and no tsc at the root (template sources, whose
+# tsconfig is a .jinja) is not a project: it must not block as "tsc not installed" at ".".
+begin "TS file with no tsconfig ancestor and no root tsc: skipped, not NOT VERIFIED"
+new_repo template/web/a.ts
+printf 'export const x = 2\n' > "$REPO/template/web/a.ts"
+PAYLOAD='{"stop_hook_active": false}'
+run
+eq "$RC" 0 "exit"; hasnt "$ERR" "tsc not installed" "no misleading block"
+eq "$CALLS" "" "no runner called"
+end_case
+
 begin "nested TS project, tsc not installed, retry: let through"
 new_repo runs/p/src/a.ts
 printf '{}\n' > "$REPO/runs/p/tsconfig.json"

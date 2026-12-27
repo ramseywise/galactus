@@ -31,8 +31,10 @@ export const settings = {
   /** Outer retry cap for the verification loop — independent of maxSteps. */
   maxRetries: Number(process.env.TS_AGENT_MAX_RETRIES ?? 3),
   /**
-   * Deadline for one model call, in ms. Per attempt, not per request: the
-   * verification loop's worst case is maxRetries x this value.
+   * Deadline for one whole agent run (every step and tool call), in ms, not for
+   * a single model call. The default allows up to maxSteps model calls plus tool
+   * time. The verification loop runs the agent once per attempt, so its worst
+   * case is maxRetries x this value.
    */
-  modelTimeoutMs: positiveMs("TS_AGENT_MODEL_TIMEOUT_MS", 120_000),
+  modelTimeoutMs: positiveMs("TS_AGENT_MODEL_TIMEOUT_MS", 300_000),
 };

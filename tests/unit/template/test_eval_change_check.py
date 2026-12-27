@@ -85,7 +85,7 @@ def test_targets_variants_are_caught(tmp_path, path):
 
 
 def test_ci_job_is_wired_safely():
-    ci = CI.read_text()
+    ci = CI.read_text().replace("{% raw %}", "").replace("{% endraw %}", "")
     assert "check_eval_changes.py" in ci
     assert "fetch-depth: 0" in ci
     assert "github.event_name == 'pull_request'" in ci
