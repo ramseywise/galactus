@@ -1647,6 +1647,9 @@ _tasks:
   # below never carries them into a project without paid routes. It does not ride on
   # include_core_etl: a chat shape need not have core/.
   - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -rf ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/' ~ ai_source_root ~ '/spend ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/spend' }}"
+  # env-example test (#98): scans the Python source for environment reads, so it goes with
+  # the same trigger as the spend cap (a project with a chat app). Staged path only.
+  - "{{ 'true' if (not scaffold_full_project) or has_chat_app else 'rm -f ' ~ _copier_conf.dst_path ~ '/_scaffold/' ~ py_project_root ~ '/tests/unit/test_env_example_documented.py' }}"
   # rag_agent ships default-on only for the rag shape (include_rag_agent) —
   # when off, the tree goes; the MCP retrieval tool keeps its RAG_AGENT_URL
   # contract for whatever compatible retrieval service the project points at.
