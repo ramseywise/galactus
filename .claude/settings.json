@@ -20,7 +20,9 @@
       "Bash(gh api * -F *)",
       "Bash(gh api * --field *)",
       "Bash(gh api * --raw-field *)",
-      "Bash(gh api * --input *)"
+      "Bash(gh api * --input *)",
+      "Edit(//**/.git/hooks/**)",
+      "Edit(//**/.git/config)"
     ]
   },
   "hooks": {

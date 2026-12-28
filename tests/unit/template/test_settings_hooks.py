@@ -186,6 +186,18 @@ def test_repo_settings_guards_and_egress_rules() -> None:
     assert perms.get("allow", []) == []
 
 
+def test_repo_settings_deny_file_tool_writes_to_git_hooks_and_config() -> None:
+    """A worktree's hooks and config live in the shared common dir, outside the worktree.
+    Probed 2026-12-28 on Claude Code 2.1.358 (agent-safety.md, Protected paths): in auto mode
+    the write goes through unless an absolute-glob `Edit(//**/...)` rule denies it; the
+    cwd-relative form `Edit(**/.git/hooks/**)` does not match a path outside the cwd, so it
+    must not be the only entry. This is a regression guard; the probe is the proof."""
+    deny = set(
+        json.loads((REPO_ROOT / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+    )
+    assert {"Edit(//**/.git/hooks/**)", "Edit(//**/.git/config)"} <= deny
+
+
 def test_guarded_profile_denies_self_edit_of_hooks_and_settings() -> None:
     """`Edit/Write(.claude/**)` is allowed; deny wins over allow, so these entries are
     what stop a guarded agent from rewriting the hooks and settings that guard it."""
