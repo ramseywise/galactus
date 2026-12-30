@@ -65,8 +65,8 @@ uv run --project ~/workspace/guacamayo telemetry --issue-status <repo>#<N> <stat
 | the route stops on something outside this issue | `blocked` |
 
 A non-zero exit is reported once in the exit block and never stops the build. Never
-`gh issue edit` a workflow label and never `gh issue close`: the merge closes the issue,
-through the `Closes #N` line below. If the checkout is on the default branch when execute
+`gh issue edit` a workflow label and never `gh issue close`: closing the issue is the
+user's call. If the checkout is on the default branch when execute
 starts, create `GAL-<N>-<slug>` first (local; `make ship` reads the number from the name).
 
 **No new issue without a yes.** Never `gh issue create` (or a sub-issue) on your own. Work
@@ -225,12 +225,11 @@ Log each round to `build-decisions.jsonl` with `"event":"review","round":N,"verd
 Append the exit to `build-decisions.jsonl` (`"event":"exit","outcome":"…"`). Then
 `git status` and a suggested commit message — staged only.
 
-**The commit message carries the issue link**, taken from `/proto-review`'s issue-completion
-table: `Closes #<N>` when every criterion is met and the Verify command passed, otherwise
-`Part of #<N>` with the unmet items listed in the exit block and commented on the issue
-(`gh issue comment <N> --body …`). `make ship` copies that line into the PR body; only
-`Closes` closes the issue on merge. A criterion this change can still meet is not a reason
-to write `Part of`: send it to the fix worker with the review findings.
+**Unmet criteria are reported, not dropped.** When `/proto-review`'s issue-completion table
+has an unmet item or the Verify command failed, list the unmet items in the exit block and
+comment them on the issue (`gh issue comment <N> --body …`). A criterion this change can
+still meet is not a reason to leave it unmet: send it to the fix worker with the review
+findings.
 
 ## Boundaries
 

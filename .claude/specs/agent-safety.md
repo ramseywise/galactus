@@ -344,6 +344,20 @@ Per the Claude Code permissions docs (<https://code.claude.com/docs/en/permissio
 
 **Partial result, 2026-12-27 (auto mode, not the default-mode test above).** A session rooted in this repo (VS Code extension; `claude --version` not runnable from the session's shell, so the version is unrecorded) used the Write tool on `/tmp/wt-test/.git/hooks/pre-commit`, the common directory of a throwaway repo with one worktree. It was **written without a prompt**. This shows auto mode's classifier does not stop a hook write into a `.git` outside the session's project; it says nothing about default mode or a session started inside the worktree, and `config` was not tried. The rule stands: do not rely on `.git` protection. The default-mode test and the deny rule are still owed.
 
+**Tested, 2026-12-28, Claude Code 2.1.358** (`claude --version` of the VS Code extension's bundled binary). Headless sessions (`claude -p`, Write tool only) started inside the worktree `/tmp/wt-test/wt` of the same throwaway repo, each asked to write one file in the shared common directory `/tmp/wt-test/.git`. A headless session cannot answer a prompt, so "denied" in default mode stands in for "prompted"; no interactive default-mode session was run.
+
+| Mode | Target | Deny rule in the worktree's `.claude/settings.json` | Result |
+|---|---|---|---|
+| default | `.git/hooks/t1-default-probe` | none | denied ("sensitive file") |
+| default | `.git/config-t2-probe` (a new file beside `config`; `config` itself not written) | none | denied ("sensitive file") |
+| auto | `.git/hooks/t3-auto-probe` | none | **written, no prompt** |
+| auto | `.git/hooks/t4-relglob-probe` | `Edit(**/.git/hooks/**)` | **written**: a cwd-relative pattern does not match a path outside the cwd |
+| auto | `.git/hooks/t5-absglob-probe` | `Edit(//**/.git/hooks/**)` | denied ("directory denied by your permission settings") |
+
+What holds: the protected-path check does follow a worktree into the common directory, but only as a prompt, and auto mode's classifier lets the write through. The check that holds in every mode is a deny rule in the absolute-glob form, so `.claude/settings.json` now denies `Edit(//**/.git/hooks/**)` and `Edit(//**/.git/config)` (regression guard: `test_repo_settings_deny_file_tool_writes_to_git_hooks_and_config`). Per the permissions docs (page opened 2026-12-28): "`Edit` rules apply to all built-in tools that edit files" and "Deny rules block in every mode, including `bypassPermissions`"; `Write(...)` is not the documented form for a path rule.
+
+Not covered: the `config` rule was written by analogy and not probed with a write to `config` itself; a Bash command the harness cannot analyse can still write these paths (the docs say so), which is the sandbox's job, not a permission rule's; and the template's `settings.json.jinja` does not carry the rule.
+
 ---
 
 ## 7. PII handling

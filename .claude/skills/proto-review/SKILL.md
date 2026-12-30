@@ -343,7 +343,7 @@ When the review verdict is **approve**:
 
 1. **Status** — make sure the issue is In Review (a no-op when it already is):
    `uv run --project ~/workspace/guacamayo telemetry --issue-status <repo>#<N> in-review`
-   Do not close the issue: a PR whose body says `Closes #<N>` closes it on merge.
+   Do not close the issue: closing it is the user's call.
 
 2. **Compact** — call `/compact "phase: review → ship"` to shed review context.
 
@@ -354,9 +354,6 @@ When the review verdict is **approve**:
 ✅ Review complete — approved.
 👉 Next: git commit, then make ship
 🧠 Model: n/a (user action)
-
-Commit message ends with:  Closes #<N>      ← or: Part of #<N> (remaining: <items>)
-  make ship copies that line into the PR body; the merge then closes the issue.
 
 After merge:
   Umbrella: if an open issue's checklist links #<N>, tick that box (see below)
