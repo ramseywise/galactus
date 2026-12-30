@@ -15,6 +15,5 @@ deploy; say what would check it). Run the Verify command and record its exit cod
 looks as if it would work is not evidence. Exit 1 from the command means the issue does not
 say when it is done: report that as an `important` finding.
 
-Each `unmet` item is an `important` finding. End with exactly one link line, for the commit
-message and the PR body: `Closes #<N>` when every item is `met` and Verify passed, otherwise
-`Part of #<N>` followed by the remaining items.
+Each `unmet` item is an `important` finding. End with one line: every item `met` and Verify
+passed, or the list of remaining items.

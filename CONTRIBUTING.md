@@ -44,7 +44,7 @@ the hooks only fire when the session is rooted here.
 2. Branch from `main`. Keep the change to one topic.
 3. Add or update a test. A hook change needs a shell test under the hooks' test folder; a
    template change must still render (`make test`).
-4. Open a pull request with a summary and a `Closes #N` line for each issue.
+4. Open a pull request with a summary.
 
 ## How it is reviewed
 

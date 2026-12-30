@@ -131,9 +131,8 @@ The human seats in the routing table above still hold; `--to done` is the go.
 - **Status moves** set the label and the project board together, in one command. Never edit
   a workflow label by hand:
   `uv run --project ~/workspace/guacamayo telemetry --issue-status galactus#<N> <backlog|refinement|blocked|ready|in-progress|in-review>`
-- **The commit message ends with `Closes #N`** when every done item is met, or `Part of #N`
-  when something is left (the rest is commented on the issue, which stays open). `make ship`
-  copies that line into the pull request. Never `gh issue close`: the merge closes the issue and the board moves it to Done.
+- **Done items left unmet are commented on the issue.** Never `gh issue close`: closing an
+  issue is Ramsey's call.
 
 ## Rules
 
