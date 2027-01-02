@@ -39,7 +39,7 @@ from agents.{{ lg_agent_dir }}.nodes.tool_approval import (
 )
 from agents.{{ lg_agent_dir }}.schema import ResumeRequest
 from agents.{{ lg_agent_dir }}.settings import settings
-from agents.{{ lg_agent_dir }}.tool_gate import ToolApprovalGate
+from agents.{{ lg_agent_dir }}.tool_gate import ToolApprovalGate, _same_definition
 
 ARGS = {"body": "hello", "idempotency_key": "model-made"}
 
@@ -362,6 +362,72 @@ async def test_approved_call_runs_when_the_definition_is_unchanged(
     out = await tool_approval_node(_state(approval_id))
     assert out["answer"] == "write post: executed"
     assert len(effects.runs) == 1
+
+
+@pytest.mark.parametrize(
+    ("row", "fingerprint"),
+    [
+        ('{"tool": "post", "args": {}}', "0123456789abcdef"),
+        ('{"tool": "post", "args": {}}', None),
+        ("not json", "0123456789abcdef"),
+        ('{"tool": "post", "fingerprint": null}', None),
+        ('{"tool": "post", "fingerprint": "0123456789abcdef"}', None),
+    ],
+)
+def test_a_missing_or_unreadable_fingerprint_never_matches(
+    row: str, fingerprint: str | None
+) -> None:
+    assert _same_definition(row, fingerprint) is False
+
+
+async def _row_without_fingerprint(records: ApprovalStore, tools: list[StructuredTool]) -> str:
+    """A second row for the same call, as a proposal that stored no fingerprint."""
+    proposed = await records.get(await _propose(tools))
+    body = json.loads(proposed.args)
+    del body["fingerprint"]
+    approval_id = await records.propose(
+        "t1", "alice", body, "turn-unpinned", approvals.utcnow() + timedelta(hours=1)
+    )
+    await records.decide(approval_id, "t1", "bob", "approve")
+    return approval_id
+
+
+async def test_the_grant_is_refused_for_a_row_without_a_fingerprint(
+    records, tools, effects
+) -> None:
+    approval_id = await _row_without_fingerprint(records, tools)
+    await records.consume(approval_id)
+    tool_scope.set(
+        ToolScope(thread_id="t1", requester_id="alice", approved_id=approval_id, tenant_id="alice")
+    )
+    with pytest.raises(ToolRefused, match="definition changed"):
+        await tools[0].ainvoke(dict(ARGS))
+    assert effects.runs == [] and (await records.get(approval_id)).sent_at is None
+
+
+@pytest.mark.parametrize("tool_has_fingerprint", [True, False])
+async def test_a_row_without_a_fingerprint_does_not_use_the_approval_up(
+    records, tools, effects, monkeypatch, caplog, tool_has_fingerprint
+) -> None:
+    approval_id = await _row_without_fingerprint(records, tools)
+    if not tool_has_fingerprint:
+        monkeypatch.setattr(node_module, "tool_fingerprint", lambda tool: None)
+    with caplog.at_level(logging.WARNING):
+        out = await tool_approval_node(_state(approval_id))
+    assert out["answer"] == f"write post: {UNAVAILABLE}" and effects.runs == []
+    assert "tool_approval.fingerprint_missing" in caplog.text
+    assert (await records.get(approval_id)).consumed == 0
+
+
+async def test_a_tool_without_a_fingerprint_does_not_use_the_approval_up(
+    records, tools, effects, monkeypatch
+) -> None:
+    approval_id = await _propose(tools)
+    await records.decide(approval_id, "t1", "bob", "approve")
+    monkeypatch.setattr(node_module, "tool_fingerprint", lambda tool: None)
+    out = await tool_approval_node(_state(approval_id))
+    assert out["answer"] == f"write post: {UNAVAILABLE}" and effects.runs == []
+    assert (await records.get(approval_id)).consumed == 0
 
 
 async def test_the_outcome_line_overrides_the_model_prose(records, tools, effects) -> None:

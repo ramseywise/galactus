@@ -89,7 +89,7 @@ command = "uv run ruff check ."
 required = true
 
 [tool.review.gates.tests]
-command = "uv run pytest -q"
+command = "uv run pytest -q -n auto"
 required = true
 # The full suite took about 20 minutes on 2027-01-02, over the 600 second default.
 timeout_s = 1800

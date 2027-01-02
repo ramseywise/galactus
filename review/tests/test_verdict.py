@@ -197,6 +197,15 @@ RUNGS = {
     "clean": ([], CLEAN, []),
 }
 
+# What each rung decides with no gate input, written out rather than asked of the ladder.
+LADDER_DECISIONS = {
+    "rung0": MergeDecision.INSUFFICIENT_CONTEXT,
+    "rung1": MergeDecision.INSUFFICIENT_CONTEXT,
+    "blocker": MergeDecision.REQUEST_CHANGES,
+    "important": MergeDecision.COMMENT,
+    "clean": MergeDecision.APPROVE,
+}
+
 
 def gate(state: GateState, required: bool = True, name: str = "tests") -> GateResult:
     return GateResult(name=name, state=state, required=required)
@@ -243,7 +252,9 @@ def test_enforce_no_gates_supplied_is_insufficient_context(enforce, gates):
 @pytest.mark.parametrize("required", [True, False])
 @pytest.mark.parametrize("rung", list(RUNGS))
 def test_enforce_gate_never_upgrades_a_worse_rung(enforce, rung, required, state):
-    base = verdict._ladder(*RUNGS[rung], 0)
+    # Contract: in enforce mode a gate can only make the verdict stricter; a passed gate
+    # leaves it unchanged.
+    base = LADDER_DECISIONS[rung]
     result = compute_verdict(*RUNGS[rung], gates=[gate(state, required)])
     assert STRICTNESS.index(result) >= STRICTNESS.index(base)
     if state == GateState.PASSED:

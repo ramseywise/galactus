@@ -272,7 +272,7 @@
                 "r": 0,
                 "title": "Review engine",
                 "lines": [
-                  "review/, stdlib CLI",
+                  "review/, stdlib + pydantic",
                   "12 subcommands",
                   "pure verdict"
                 ],

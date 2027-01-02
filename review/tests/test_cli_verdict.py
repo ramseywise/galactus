@@ -289,3 +289,29 @@ def test_cli_run_gates_reports_would_decide(
     assert out["gate"]["would_decide"] == would_decide
     assert out["gate"]["failed"] == failed
     assert [r["name"] for r in out["gate"]["results"]] == ["tests"]
+
+
+# --- The `gate` subcommand ---------------------------------------------------
+
+
+@pytest.mark.parametrize(("exit_code", "state"), [(0, "passed"), (1, "failed")])
+def test_cli_gate_prints_results_and_exits_zero(capsys, tmp_path, exit_code, state):
+    """A failed gate is a printed result, not a failed command."""
+    _gated_repo(tmp_path, exit_code)
+    code = main(["--repo-root", str(tmp_path), "gate"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert [(r["name"], r["state"], r["exit_code"]) for r in out] == [("tests", state, exit_code)]
+    assert out[0]["required"] is True
+
+
+def test_cli_gate_passes_base_to_the_declaration_check(capsys, tmp_path):
+    _gated_repo(tmp_path, 0)
+    assert main(["--repo-root", str(tmp_path), "gate", "--base", "main"]) == 0
+    assert [r["name"] for r in json.loads(capsys.readouterr().out)] == ["tests"]
+
+    assert main(["--repo-root", str(tmp_path), "gate", "--base", "no-such-branch"]) == 0
+    rows = {r["name"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["tests"]["state"] == "passed"
+    assert rows["gate-declaration"]["state"] == "unavailable"
+    assert "no-such-branch" in rows["gate-declaration"]["reason"]

@@ -1,4 +1,4 @@
-"""Command-line surface for the review core. Stdlib only.
+"""Command-line surface for the review core. Stdlib plus pydantic.
 
 `argparse`, not `click`: `click` is not in galactus's dependency tree, and
 adding a dependency for a handful of subcommands in one small file is not a trade

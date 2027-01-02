@@ -97,7 +97,13 @@ async def _settle(approval_id: str | None) -> tuple[str, str | None]:
     tool = next((t for t in await get_mcp_tools() if t.name == name), None)
     if tool is None:
         return UNAVAILABLE, name
-    if body.get("fingerprint") != tool_fingerprint(tool):
+    # Checked before `consume`: two missing values compare equal, and the gate would then
+    # refuse a call whose approval was already used up.
+    pinned, current = body.get("fingerprint"), tool_fingerprint(tool)
+    if pinned is None or current is None:
+        log.warning("tool_approval.fingerprint_missing tool=%s: not run", name)
+        return UNAVAILABLE, name
+    if pinned != current:
         log.warning("tool_approval.definition_changed tool=%s: not run", name)
         return UNAVAILABLE, name
     if not await records.consume(record.approval_id):
