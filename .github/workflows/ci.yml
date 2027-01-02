@@ -133,7 +133,7 @@ jobs:
       # (SHARED_FORKED catches a template copy re-forked from root canon).
       - run: make test
       - run: UV_NO_SYNC=1 uv run make lint
-      # Renders the defaults and ml profiles and runs each render's own
+      # Renders the defaults, ml and deep profiles and runs each render's own
       # `make lint-check` — the only lint the Jinja scaffold gets before push.
       - run: make lint-render
       # Layering renders into a pre-populated repo must leave its own mcp/, llm/,

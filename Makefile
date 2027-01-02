@@ -20,12 +20,17 @@ lint:  ## Validate template paths, copier config, and Python lint
 ## step, i.e. only after push (PR #65 shipped RUF046 + 6 unformatted files
 ## green locally on exactly this gap).
 ##
-## Two profiles, chosen for lint COVERAGE rather than feature breadth:
+## Three profiles, chosen for lint COVERAGE rather than feature breadth:
 ##   defaults  the baseline scaffold surface
 ##   ml        adds {{ ml_source_root }} to the render's LINT_PATHS; with
 ##             include_ml=false the ML tree is rm -rf'd at render time, so it
 ##             is entirely lint-invisible without this row (this is the profile
 ##             PR #65 broke)
+##   deep      adds ml/deep and its tests (optional_features deep_learning), which
+##             the ml profile removes at render time; before this row only the
+##             nightly ml-deep job in test-render.yml linted them, so a lint
+##             error there merged green and failed on the schedule. Lint needs
+##             the dev group only, so torch is never installed here
 ## Mirrors the CI step's install: lint needs the dev group (ruff) only, not the
 ## ~2GB agent runtime, hence `uv sync --only-group dev` + UV_NO_SYNC=1 to stop
 ## `uv run` re-syncing the full project underneath it.
@@ -33,18 +38,19 @@ lint:  ## Validate template paths, copier config, and Python lint
 ## copier narrates 50+ _tasks to stderr; that is captured per-profile and only
 ## replayed when a render fails, so a passing run shows just the lint results.
 ##
-## Usage: make lint-render                    (both profiles, temp dirs removed)
+## Usage: make lint-render                    (all profiles, temp dirs removed)
 ##        make lint-render KEEP=1             (leave the renders in place)
 ##        make lint-render PROFILES=ml        (one profile)
 ##        make lint-render DST=/some/path     (render root you choose, kept)
 lint-render: check_tools
 	@set -u; \
 	failed=""; \
-	for profile in $${PROFILES:-defaults ml}; do \
+	for profile in $${PROFILES:-defaults ml deep}; do \
 	  case "$$profile" in \
 	    defaults) extra="" ;; \
 	    ml) extra="-d include_ml=true" ;; \
-	    *) echo "unknown profile: $$profile (valid: defaults ml)"; exit 2 ;; \
+	    deep) extra="-d include_ml=true -d optional_features=[dev_companion,deep_learning]" ;; \
+	    *) echo "unknown profile: $$profile (valid: defaults ml deep)"; exit 2 ;; \
 	  esac; \
 	  if [ -n "$${DST:-}" ]; then dst="$$DST/$$profile"; keep=1; mkdir -p "$$dst"; \
 	  else dst="$$(mktemp -d "$${TMPDIR:-/tmp}/ait_lint_$$profile.XXXXXX")" || exit 1; keep="$${KEEP:-}"; fi; \

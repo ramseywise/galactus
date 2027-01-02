@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from ml.deep import synthetic_docs as sd
 
 
@@ -104,7 +105,13 @@ def test_augment_batch_does_not_mutate_and_is_seeded():
 
 
 def test_difficulty_scaling_rules():
-    base = sd.Difficulty(noise_sigma=24, max_rotation_deg=6, blur_sigma=1.0, position_jitter=4, shared_header_prob=0.3)
+    base = sd.Difficulty(
+        noise_sigma=24,
+        max_rotation_deg=6,
+        blur_sigma=1.0,
+        position_jitter=4,
+        shared_header_prob=0.3,
+    )
     d = sd.scale_difficulty(base, 2.5)
     assert d.shared_header_prob == pytest.approx(0.75)
     assert isinstance(d.position_jitter, int) and d.position_jitter == 10
