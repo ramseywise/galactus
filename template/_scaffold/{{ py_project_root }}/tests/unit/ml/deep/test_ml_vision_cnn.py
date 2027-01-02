@@ -42,7 +42,9 @@ from ml.deep.vision_cnn import (  # noqa: E402
 )
 from ml.text.compare import macro_f1  # noqa: E402
 
-SCAFFOLD_ROOT = Path(__file__).resolve().parents[4]
+# The directory that holds ml/, found from the imported package: a rendered project puts
+# ml/ under its source root and the tests beside it, so counting up from this file misses.
+SCAFFOLD_ROOT = Path(sd.__file__).resolve().parents[2]
 
 
 def _small(n=96, seed=0):

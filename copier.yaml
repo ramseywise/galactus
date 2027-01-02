@@ -1073,7 +1073,7 @@ optional_features:
     "n8n webhook — HMAC-verified inbound receiver (POST /webhooks/n8n)": n8n_webhook
     "composio — third-party app actions (Gmail/Slack/GitHub, hundreds more)": composio
     "ml — classical ML/stats toolkit (regression, time-series, A/B, clustering)": ml
-    "deep learning — optional PyTorch MLP in ml/deep (needs include_ml; adds torch to the dependencies)": deep_learning
+    "deep learning — optional PyTorch MLP in ml/deep (needs include_ml; adds torch, transformers and tokenizers to the dependencies)": deep_learning
   default: "['dev_companion'{% if 'web' in external_systems %}, 'web_research'{% endif %}{% if 'slack' in external_systems or 'github' in external_systems or 'email' in external_systems or 'google_workspace' in external_systems %}, 'composio'{% endif %}{% if project_type == 'workflow' %}, 'n8n_webhook'{% endif %}{% if project_type == 'eval_suite' %}, 'promptfoo'{% endif %}]"
   # A3 (F4): optional integrations are mid-project capabilities, not a genesis
   # menu — the shape-derived default (dev_companion, plus integrations
