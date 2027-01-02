@@ -1,7 +1,7 @@
 # Personal targets (ship, pull, md-lint, ...) — optional, absent in CI.
 -include ~/.claude/Makefile.common
 
-.PHONY: help lint lint-render render-baseline render-diff test test-learning test-hooks librarian-check new_project new_project_dev run_copier check_tools preview_defaults project
+.PHONY: help lint lint-render render-baseline render-diff test test-learning test-hooks scaffold scaffold-verify librarian-check new_project new_project_dev run_copier check_tools preview_defaults project
 
 input_dir := .
 
@@ -110,6 +110,20 @@ test-hooks:  ## Run the shell tests for .claude/hooks
 	  if [ $$rc -ne 0 ]; then echo "$$out" | grep '^FAIL'; failed="$$failed $$t"; fi; \
 	done; \
 	if [ -n "$$failed" ]; then echo; echo "hook tests FAILED:$$failed"; exit 1; fi
+
+## Copy the components a design.yaml names into a run directory (no model call).
+## Refuses to replace a file that differs; see tools/template/scaffold_run.py.
+## Usage: make scaffold DESIGN=path/to/design.yaml DEST=runs/ai/my-run
+scaffold:  ## Scaffold a run from DESIGN=<design.yaml> into DEST=<dir>
+	@if [ -z "$(DESIGN)" ] || [ -z "$(DEST)" ]; then \
+	  echo "usage: make scaffold DESIGN=<design.yaml> DEST=<dir>"; exit 2; fi
+	@uv run python tools/template/scaffold_run.py --design "$(DESIGN)" --dest "$(DEST)"
+
+## Fails when a file the template owns has changed since `make scaffold`.
+## See tools/template/scaffold_verify.py.
+scaffold-verify:  ## Check one run against its .scaffold.lock: RUN=<dir>
+	@test -n "$(RUN)" || { echo "usage: make scaffold-verify RUN=<run dir>" >&2; exit 2; }
+	@uv run python tools/template/scaffold_verify.py "$(RUN)"
 
 ## .mcp.json launches Librarian from $LIBRARIAN_DIR, or from ../librarian (a sibling
 ## checkout) when that is unset. This resolves the same path from the repo root and

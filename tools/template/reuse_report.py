@@ -63,6 +63,10 @@ class Entry:
         return self.template_path is not None
 
 
+DESIGN_ONLY = "no src/ directory (design only)"
+NOT_PYTHON = "src/ holds no .py file (declared not_python)"
+
+
 @dataclass
 class RunReport:
     name: str
@@ -71,6 +75,7 @@ class RunReport:
     total: int = 0
     entries: list[Entry] = field(default_factory=list)
     unmapped: list[str] = field(default_factory=list)
+    skip: str = DESIGN_ONLY  # why a run without counted source is not paired
 
 
 @dataclass
@@ -240,11 +245,23 @@ def build_reports(
                 f"entry `{e.run_path}` names run `{e.run}` which is not under runs/ai/"
             )
     expect = set(data.get("expect_src", []))
+    not_python = set(data.get("not_python", []))
+    for name in sorted(expect & not_python):
+        raise InputError(f"{name}: listed in both expect_src and not_python")
     reports: list[RunReport] = []
     resolve_entries(root, all_entries, set(selected))
     for name in selected:
         src = root_r / "runs" / "ai" / name / "src"
         has_src = src.is_dir()
+        if name in not_python:
+            # Declared, never inferred: a src/ that holds no Python is outside what this tool
+            # counts. One .py file there and the declaration is wrong, so it refuses.
+            if not has_src:
+                raise InputError(f"{name}: listed in not_python but has no src/ directory")
+            if walk_src(src):
+                raise InputError(f"{name}: listed in not_python but src/ holds .py files")
+            reports.append(RunReport(name=name, has_src=False, skip=NOT_PYTHON))
+            continue
         if name in expect and not has_src:
             raise InputError(f"{name}: listed in expect_src but has no src/ directory")
         if has_src and name not in expect:
@@ -401,7 +418,7 @@ def pct(reused: int, total: int) -> str:
 def print_plain(rep: RunReport, out: list[str]) -> None:
     out.append(f"== {rep.name} ==")
     if not rep.has_src:
-        out.append(f"{rep.name}: not paired: no src/ directory (design only)")
+        out.append(f"{rep.name}: not paired: {rep.skip}")
         return
     out.append(f"files: {rep.files}")
     out.append(f"src lines: {rep.total}")
@@ -665,7 +682,7 @@ def run(args: argparse.Namespace, root: Path) -> int:
         for rep in reports:
             if not rep.has_src:
                 out.append(f"== {rep.name} ==")
-                out.append(f"{rep.name}: not paired: no src/ directory (design only)")
+                out.append(f"{rep.name}: not paired: {rep.skip}")
                 continue
             print_gate(rep, gates[rep.name], out)
         if any(g.state == "INCOMPLETE" for g in gates.values()):

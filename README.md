@@ -92,14 +92,29 @@ sequenceDiagram
     C-->>P: exit 0, summary
 ```
 
-**Simulated.** Every model reply so far. `--dry-run` uses a scripted port. A live port
-exists and has never made a call: it is tested against recorded reply shapes only. Without
-`--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set; with it set and no
-`ANTHROPIC_API_KEY`, the run ends with exit 1 before anything is sent. Spend to date is
-zero, and the metering and the ceiling are tested with a priced fake. The live ceiling is
-1 USD (an explicit `--ceiling-usd` above it exits 2) and is checked before each paid call.
-`prototyper reconcile --run-dir D --provider-usage F` compares the ledger and trace with the
-provider's own usage export; it has never been run against a real bill.
+**Simulated.** Every model reply in CI and in every test. `--dry-run` uses a scripted port.
+Without `--dry-run` the CLI exits 2 unless `PROTOTYPER_LIVE=1` is set; with it set and the
+routed provider's key variable unset, the run ends with exit 1 before anything is sent. The
+live ceiling is 1 USD (an explicit `--ceiling-usd` above it exits 2) and is checked before
+each paid call.
+
+**Routing.** A live run goes to any model priced in
+[prices.json](src/prototyper/prices.json); the model's row names its provider (Anthropic,
+OpenAI or Google) and the provider decides the port and the key variable. `--model M` sends
+every node to one model, `--route NODE=M` sends one node elsewhere, and
+`--key-env PROVIDER=VARIABLE` names a different environment variable for a provider's key
+(the name, never the key). `PROTOTYPER_MODEL`, `PROTOTYPER_ROUTES` and `PROTOTYPER_KEY_ENVS`
+set the same from the environment; flags win. Nothing about routing is stored with the run,
+so `resume` can continue on another model or key.
+
+**Run live, twice, on one provider.** On 2027-01-02 one small PRD was taken to the
+requirements gate on OpenAI `gpt-6.2-sol`: once straight through (three paid calls, ledger
+0.048464 USD) and once killed after the first paid call and resumed (three ledgered calls,
+0.031617 USD). `prototyper reconcile --run-dir D --provider-usage F` compares the ledger and
+trace with the provider's own usage export; it has not yet been run against that bill, so
+the price table is unchecked against an invoice. The Anthropic and Google ports have never
+made a call: they are tested against recorded reply shapes only, and the Google request
+shape is unconfirmed until one does.
 
 **Real.** The graph, the checkpoints, both gates, the schema checks, the deterministic
 checks on each draft, the review verdict, and the copier render. The rendered scaffold is
@@ -136,7 +151,7 @@ kills are real `SIGKILL`s.
 | Human approval gates | Implemented |
 | Review and verdict computation | Implemented |
 | Scaffold rendering | Implemented; the rendered project is checked in CI per template profile, not as the output of a prototyper run |
-| Live model integration | Built and contract-tested against recorded replies; never run against the API |
+| Live model integration | Three provider ports (Anthropic, OpenAI, Google) behind one routing table, contract-tested against recorded replies. OpenAI run live to the requirements gate, including kill and resume (2027-01-02); ledger not yet reconciled against the provider's bill. Anthropic and Google never run live; no live run past gate 1 |
 | End-to-end autonomous build | Not yet demonstrated |
 | Independent quality benchmark | Not yet demonstrated |
 
@@ -156,7 +171,7 @@ handling behave as described, and nothing more.
 |---|---|
 | [.claude/](.claude/) | The agent: `skills/`, `agents/`, `hooks/`, `specs/` (the conventions every design is read against), and its working docs under `docs/` |
 | [docs/](docs/) | The design of galactus itself |
-| [src/prototyper/](src/prototyper/) | The design half as a LangGraph program: PRD in, reviewed design and rendered scaffold out. Dry-run only so far |
+| [src/prototyper/](src/prototyper/) | The design half as a LangGraph program: PRD in, reviewed design and rendered scaffold out. Dry-run past the requirements gate; live only up to it |
 | [review/](review/) | The review engine: a standard-library CLI that validates findings and computes the merge verdict |
 | [template/](template/), [copier.yaml](copier.yaml) | The project template. Manual: [TEMPLATE.md](TEMPLATE.md) |
 | [ml/](template/_scaffold/{{%20py_project_root%20}}/ml/), [experiments/](template/_scaffold/{{%20py_project_root%20}}/experiments/) | The ML toolkit runs import; the run-record library. Both live inside the template scaffold and ship to generated projects; there is no root copy |

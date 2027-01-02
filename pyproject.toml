@@ -82,6 +82,18 @@ package = false
 # `--no-default-groups` (follow-up, outside this plan's paths).
 default-groups = ["dev", "ml", "prototyper"]
 
+# The gates `review.cli verdict --run-gates` runs. A branch that changes this table is
+# reported as `gate-declaration: unavailable`, so a person has to look at it.
+[tool.review.gates.lint]
+command = "uv run ruff check ."
+required = true
+
+[tool.review.gates.tests]
+command = "uv run pytest -q -n auto"
+required = true
+# The full suite took about 20 minutes on 2027-01-02, over the 600 second default.
+timeout_s = 1800
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

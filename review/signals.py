@@ -190,6 +190,19 @@ _INJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
 # it still hits. Without this, any diff with an early return tripped rung 0.
 _BARE_RETURN_NONE = re.compile(r"^\s*return None\s*$")
 
+# The same exemption for `empty_return_directive`: a line that is nothing but the
+# Python statement `return []` is code. A trailing comment, text before it, a
+# second value (`return [], x`) or another spelling still hits, because each of
+# those can carry words for a reviewer. Without this, any diff with an
+# empty-list return tripped rung 0 once one dimension came back empty.
+_BARE_RETURN_EMPTY_LIST = re.compile(r"^\s*return \[\]\s*$")
+
+# Pattern name -> the one exact line shape that is code, not a directive.
+_CODE_EXEMPTIONS = {
+    "suppression_directive": _BARE_RETURN_NONE,
+    "empty_return_directive": _BARE_RETURN_EMPTY_LIST,
+}
+
 # The seven dimensions that run on every review. The remaining four
 # (`runtime`, `safeguards`, `leakage`, `contracts`) are conditional, gated by
 # three signals in `active_dimensions` — agent code activates two of them.
@@ -511,7 +524,8 @@ def detect_injection(files: list[str], repo_root: str = ".") -> list[dict]:
         for lineno, line in enumerate(content.splitlines(), start=1):
             for name, pattern in _INJECTION_PATTERNS:
                 match = pattern.search(line)
-                if match and name == "suppression_directive" and _BARE_RETURN_NONE.match(line):
+                exempt = _CODE_EXEMPTIONS.get(name)
+                if match and exempt is not None and exempt.match(line):
                     continue
                 if match:
                     hits.append(

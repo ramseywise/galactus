@@ -27,9 +27,11 @@ def kit_prices() -> dict[str, tuple[float, float]]:
 
 def test_kit_and_prototyper_agree_on_every_model_and_rate() -> None:
     kit = kit_prices()
-    assert set(kit) == set(prices.PRICES), (
-        f"only in kit: {sorted(set(kit) - set(prices.PRICES))}; "
-        f"only in prototyper: {sorted(set(prices.PRICES) - set(kit))}"
+    # The kit calls Anthropic only, so it carries exactly the table's Anthropic rows.
+    ours = {m for m, provider in prices.PROVIDER_BY_MODEL.items() if provider == "anthropic"}
+    assert ours, "no Anthropic rows in prices.json"
+    assert set(kit) == ours, (
+        f"only in kit: {sorted(set(kit) - ours)}; only in prototyper: {sorted(ours - set(kit))}"
     )
     for model, (price_in, price_out) in kit.items():
         assert price_in == prices.PRICES[model].input_per_mtok, model

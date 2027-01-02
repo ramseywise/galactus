@@ -88,10 +88,15 @@ async def get_mcp_tools() -> list[BaseTool]:
 async def print_tool_hashes() -> None:
     """Print each raw tool's `name=<hash>` and definition for the operator to review.
 
-    Paste a hash into TOOL_READ_ALLOWLIST only after reading the definition. This never
-    writes settings.
+    Paste a hash into an allow-list only after reading the definition. This never writes
+    settings.
     """
     pinned = parse_read_allow(settings.tool_read_allowlist)
+    print(
+        "# Read each definition, then paste its name=<hash> into one list:\n"
+        "#   TOOL_WRITE_ALLOWLIST  a tool that changes anything\n"
+        "#   TOOL_READ_ALLOWLIST   only a tool you have confirmed changes nothing"
+    )
     for tool in await _client().get_tools():
         print(describe_tool(tool, pinned))
 

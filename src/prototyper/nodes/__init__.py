@@ -34,6 +34,8 @@ class NodeContext:
     meter: Meter
     choices: dict[str, list[str]]
     env: Mapping[str, str] = field(default_factory=dict)
+    # models the run routes to; the gate prices what is left on the dearest of them
+    estimate_models: tuple[str, ...] = ("claude-sonnet-5-5",)
     run: RunDir | None = None
     tracer: Tracer | None = None
 

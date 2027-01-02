@@ -6,7 +6,7 @@ overrides this default list:
 | Item | Met when |
 |---|---|
 | Tests | New behavior has a test that fails without the change |
-| Lint | `make lint` (or stack equivalent) is clean |
+| Lint | Read from the Stage 6 gate rows, filled in after the verdict command; do not run it here or file a finding for it |
 | Doc parity | Design docs match the implementation: linked paths resolve, described behavior matches what the code does, guarantees are not overclaimed, and the limitations list neither disclaims capabilities that now exist nor omits gaps that remain |
 | Config | No new hardcoded tunable that belongs in config or env |
 | Errors | New failure paths are handled, not swallowed |

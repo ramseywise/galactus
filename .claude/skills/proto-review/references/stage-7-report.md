@@ -53,7 +53,12 @@ verbatim beside it, and list the `would_downgrade` / `downgraded` ids from the v
 | contracts | ... | N findings |
 | leakage | ... | N findings |
 | plan-fidelity | ran / skipped | N findings |
-| lint/tests | ran / skipped | pass/fail |
+| gate: <name> (one row per `gate.results` entry) | <state> | <reason, exit code, required or optional> |
+
+Gate (report mode): would decide <would_decide>
+
+Copy the gate rows from the Stage 6 output; never fill one from memory or from a command you
+ran yourself. Always print `reason` when it is set.
 
 **All eleven dimensions get a row, every run — no exceptions.** A dimension that did not
 run is `skipped` with the reason `detect-signals` gave, or `failed` with what went wrong.

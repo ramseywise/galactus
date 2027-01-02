@@ -36,7 +36,6 @@ from prototyper.graph import (
 from prototyper.meter import Meter, estimate_run_cost
 from prototyper.nodes import NodeContext
 from prototyper.ports import (
-    AnthropicPort,
     GuardedPort,
     LiveCallBlocked,
     LiveCallFailed,
@@ -45,8 +44,16 @@ from prototyper.ports import (
     SpendCeilingExceeded,
     live_enabled,
 )
-from prototyper.prices import SOURCE_DATE
 from prototyper.reconcile import ReconcileRefused, reconcile
+from prototyper.routing import (
+    DEFAULT_MODEL,
+    NODES,
+    PROVIDERS,
+    Routing,
+    RoutingError,
+    live_port,
+    resolve,
+)
 from prototyper.runfs import RunDir, default_run_dir, make_run_id, make_slug
 from prototyper.schemas import GateDecision
 from prototyper.scripted import ScriptedModelPort, default_script
@@ -55,7 +62,7 @@ from prototyper.trace import human_inputs
 
 EXIT_COMPLETE, EXIT_ERROR, EXIT_LIVE_GUARD, EXIT_RENDER_FAILED, EXIT_ABANDONED = 0, 1, 2, 3, 4
 EXIT_PAUSED = 10
-ESTIMATE_MODEL = "claude-sonnet-5-5"
+ESTIMATE_MODEL = DEFAULT_MODEL  # the model a run uses when nothing routes it elsewhere
 DEFAULT_CEILING_USD = 5.0
 LIVE_CEILING_USD = 1.0  # issue #60: the approved cap on the first paid runs
 LIVE_REQUIRED = "live calls require PROTOTYPER_LIVE=1"
@@ -81,26 +88,47 @@ def _out(obj: Any) -> None:
 
 
 def _build_port(
-    dry_run: bool, meter: Meter, script: Mapping[str, Any] | None, env: Mapping[str, str]
+    dry_run: bool,
+    meter: Meter,
+    script: Mapping[str, Any] | None,
+    env: Mapping[str, str],
+    routing: Routing | None = None,
 ) -> ModelPort:
     """The guarded port. Dry run: scripted, never paid. Otherwise the live port, which is
     only built when PROTOTYPER_LIVE=1 is in `env`: no caller gets a paid port without it.
-    It calls the model the estimate was priced for, and reads its key from `env` per call."""
+    It calls the models `routing` names (the ones the estimate was priced for), each through
+    its own provider's port, and reads each key from `env` per call."""
     if dry_run:
         scripted = ScriptedModelPort({**default_script(), **(script or {})})
         return GuardedPort(scripted, live=False, meter=meter)
     if not live_enabled(env, dry_run):
         raise LiveCallBlocked(LIVE_REQUIRED)
-    return GuardedPort(AnthropicPort(env, model=ESTIMATE_MODEL), live=True, meter=meter)
+    return GuardedPort(live_port(env, routing or Routing()), live=True, meter=meter)
 
 
-def _estimate_line() -> str:
-    nominal = estimate_run_cost(ESTIMATE_MODEL, True)
-    worst = estimate_run_cost(ESTIMATE_MODEL, False)
+def _estimate_line(routing: Routing | None = None) -> str:
+    """With routes, the whole run is priced on the dearest model in play: an upper bound."""
+    routing = routing or Routing()
+    models = routing.models()
+    nominal = max(estimate_run_cost(m, True) for m in models)
+    worst = max(estimate_run_cost(m, False) for m in models)
+    on = models[0] if len(models) == 1 else f"{', '.join(models)} (priced on the dearest)"
     return (
-        f"estimate for one full run on {ESTIMATE_MODEL} (prices as of {SOURCE_DATE}): "
+        f"estimate for one full run on {on} (prices as of {routing.prices_read()}): "
         f"nominal {nominal:.2f} USD, worst case {worst:.2f} USD"
     )
+
+
+def _routing(args: argparse.Namespace, env: Mapping[str, str]) -> Routing:
+    try:
+        return resolve(
+            env,
+            model=getattr(args, "model", None),
+            routes=getattr(args, "route", None) or (),
+            key_envs=getattr(args, "key_env", None) or (),
+        )
+    except RoutingError as err:
+        raise CliError(f"{err}; nothing was changed") from None
 
 
 def _effective_ceiling(args: argparse.Namespace, env: Mapping[str, str]) -> float:
@@ -161,10 +189,17 @@ def _report(graph: Any, config: dict[str, Any], run_dir: Path, dry_run: bool) ->
     raise CliError(f"run ended without a status (state: {sorted(values)})")
 
 
-def _make_ctx(env: Mapping[str, str], meter: Meter, port: ModelPort) -> NodeContext:
+def _make_ctx(
+    env: Mapping[str, str], meter: Meter, port: ModelPort, routing: Routing | None = None
+) -> NodeContext:
     root = repo_root()
     return NodeContext(
-        repo_root=root, port=port, meter=meter, choices=load_choices(root), env=dict(env)
+        repo_root=root,
+        port=port,
+        meter=meter,
+        choices=load_choices(root),
+        env=dict(env),
+        estimate_models=(routing or Routing()).models(),
     )
 
 
@@ -221,6 +256,7 @@ def _exclusive(run_dir: Path) -> Iterator[None]:
 
 def cmd_run(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
     args.ceiling_usd = _effective_ceiling(args, env)  # before anything is read or created
+    args.routing = _routing(args, env)
     prd = Path(args.prd).expanduser()
     try:
         data = prd.read_bytes()
@@ -251,9 +287,9 @@ def _run(
     slug: str,
 ) -> int:
     meter = Meter(args.ceiling_usd, ledger=RunDir(run_dir).record_spend)
-    port = _build_port(args.dry_run, meter, script, env)
-    ctx = _make_ctx(env, meter, port)
-    _err(_estimate_line())
+    port = _build_port(args.dry_run, meter, script, env, args.routing)
+    ctx = _make_ctx(env, meter, port, args.routing)
+    _err(_estimate_line(args.routing))
     config = run_config(run_id)
     initial = {
         "prd_path": str(prd.resolve()),
@@ -307,6 +343,7 @@ def _unsaved_step(snap: Any) -> bool:
 
 def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) -> int:
     args.ceiling_usd = _effective_ceiling(args, env)
+    args.routing = _routing(args, env)
     run_dir = Path(args.run_dir).resolve()
     if not (run_dir / CHECKPOINT_FILE).is_file():
         raise CliError(f"no {CHECKPOINT_FILE} in {run_dir}")
@@ -321,8 +358,8 @@ def cmd_resume(args: argparse.Namespace, env: Mapping[str, str], script: Any) ->
         # delta reached the checkpoint; the checkpoint covers a run that predates the ledger.
         spent = max(rd.spend_total(), spent_from_checkpoint(saver, run_id))
         meter = Meter(args.ceiling_usd, spent=spent, ledger=rd.record_spend)
-        port = _build_port(args.dry_run, meter, script, env)
-        ctx = _make_ctx(env, meter, port)
+        port = _build_port(args.dry_run, meter, script, env, args.routing)
+        ctx = _make_ctx(env, meter, port, args.routing)
         config = run_config(run_id)
         graph = build_graph(ctx, saver)
         snap = graph.get_state(config)
@@ -381,6 +418,24 @@ def build_parser() -> argparse.ArgumentParser:
             type=_ceiling_usd,
             default=None,
             help=f"USD cap per run; unset: {LIVE_CEILING_USD:g} live, {DEFAULT_CEILING_USD:g} dry run",
+        )
+        sp.add_argument(
+            "--model",
+            help=f"model for every node (any priced model; default {DEFAULT_MODEL}, "
+            "or PROTOTYPER_MODEL)",
+        )
+        sp.add_argument(
+            "--route",
+            action="append",
+            metavar="NODE=MODEL",
+            help=f"send one node to another model; repeatable (nodes: {', '.join(NODES)})",
+        )
+        sp.add_argument(
+            "--key-env",
+            action="append",
+            metavar="PROVIDER=VARIABLE",
+            help="NAME of the environment variable holding a provider's key, never the key "
+            f"(providers: {', '.join(sorted(PROVIDERS))})",
         )
 
     run = sub.add_parser("run", help="start a run on a PRD and go to the first gate")

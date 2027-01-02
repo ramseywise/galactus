@@ -39,7 +39,7 @@ Reporters propose `merge_impact`; the verdict is **computed** from those proposa
 `compute_verdict` in `review/verdict.py`, run via:
 
 ```bash
-uv run python -m review.cli verdict < review.json
+uv run python -m review.cli verdict --run-gates < review.json
 ```
 
 The ladder is a pure function with five rungs, first match winning. It is deliberately

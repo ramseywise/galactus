@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
 DEFAULT_CORPUS_ROOT = "~/workspace/librarian/data/wiki"
 DEFAULT_LIBRARIAN_ROOT = "~/workspace/librarian"
@@ -65,7 +65,10 @@ class Settings:
                 directory or its parents. Existing environment variables always win.
         """
         if use_dotenv:
-            load_dotenv(override=False)
+            # `usecwd=True`: with no path, python-dotenv searches upward from the file that
+            # called it (this one), so a `.env` at the repo root supplied a live key to a
+            # process started somewhere else entirely.
+            load_dotenv(find_dotenv(usecwd=True), override=False)
 
         build_ceiling = _float_env("KG_BUILD_CEILING_USD", DEFAULT_BUILD_CEILING_USD)
         band_ceiling = _float_env("KG_BAND_CEILING_USD", DEFAULT_BAND_CEILING_USD)

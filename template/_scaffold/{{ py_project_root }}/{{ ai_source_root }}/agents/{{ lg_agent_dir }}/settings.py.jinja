@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # Operator attestation that a tool is read-only: `<tool>=<16-hex hash>` (print the
     # hashes with `python -m ...model.mcp`). Anything not listed, or changed, is a write.
     tool_read_allowlist: Annotated[list[str], NoDecode] = []
+    # Which write tools may be proposed: `<tool>=<16-hex hash>` pins the reviewed definition
+    # (same command as above); a bare `<tool>` is accepted and unpinned. A name listed twice
+    # or with a bad hash is not offered.
     tool_write_allowlist: Annotated[list[str], NoDecode] = []
     # Argument names the path jail checks, and the directory it holds them to.
     tool_path_args: Annotated[list[str], NoDecode] = []

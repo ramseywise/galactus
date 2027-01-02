@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
+import subprocess
+import sys
 
 import pytest
 
@@ -226,3 +229,89 @@ def test_blocker_with_protects_is_not_listed(monkeypatch, capsys):
     assert code == 0
     assert out["merge_decision"] == MergeDecision.REQUEST_CHANGES.value
     assert out["would_downgrade"] == []
+
+
+# --- Gates -------------------------------------------------------------------
+
+CLEAN_PAYLOAD = {"dispatch": [{**VALID_DISPATCH, "finding_count": 0}]}
+
+
+def _gated_repo(root, exit_code: int):
+    """A git repo whose one declared gate exits `exit_code`, committed on `main`."""
+    command = f'{shlex.quote(sys.executable)} -c "raise SystemExit({exit_code})"'
+    (root / "pyproject.toml").write_text(
+        f"[tool.review.gates.tests]\ncommand = '{command}'\nrequired = true\n"
+    )
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for args in (
+        ["init", "-q", "-b", "main"],
+        ["add", "pyproject.toml"],
+        ["commit", "-q", "--no-verify", "-m", "declare"],
+    ):
+        subprocess.run(
+            ["git", *identity, *args], cwd=root, check=True, capture_output=True, timeout=30
+        )
+
+
+@pytest.mark.parametrize("value", [[], [{"name": "tests", "state": "passed"}], None])
+def test_cli_rejects_gates_in_payload(monkeypatch, capsys, value):
+    code, out = run_verdict(monkeypatch, capsys, json.dumps({**CLEAN_PAYLOAD, "gates": value}))
+    assert code == 2
+    assert out["reason"] == "gates_in_payload"
+    assert "merge_decision" not in out
+
+
+def test_cli_without_run_gates_reports_not_supplied(monkeypatch, capsys):
+    code, out = run_verdict(monkeypatch, capsys, json.dumps(CLEAN_PAYLOAD))
+    assert code == 0
+    assert out["merge_decision"] == MergeDecision.APPROVE.value
+    assert out["gate"] == {
+        "mode": "report",
+        "supplied": False,
+        "would_decide": "insufficient_context",
+    }
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "would_decide", "failed"),
+    [(1, "request_changes", ["tests"]), (0, "approve", [])],
+)
+def test_cli_run_gates_reports_would_decide(
+    monkeypatch, capsys, tmp_path, exit_code, would_decide, failed
+):
+    _gated_repo(tmp_path, exit_code)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(CLEAN_PAYLOAD)))
+    code = main(["--repo-root", str(tmp_path), "verdict", "--run-gates"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert out["merge_decision"] == MergeDecision.APPROVE.value
+    assert out["gate"]["supplied"] is True
+    assert out["gate"]["would_decide"] == would_decide
+    assert out["gate"]["failed"] == failed
+    assert [r["name"] for r in out["gate"]["results"]] == ["tests"]
+
+
+# --- The `gate` subcommand ---------------------------------------------------
+
+
+@pytest.mark.parametrize(("exit_code", "state"), [(0, "passed"), (1, "failed")])
+def test_cli_gate_prints_results_and_exits_zero(capsys, tmp_path, exit_code, state):
+    """A failed gate is a printed result, not a failed command."""
+    _gated_repo(tmp_path, exit_code)
+    code = main(["--repo-root", str(tmp_path), "gate"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert [(r["name"], r["state"], r["exit_code"]) for r in out] == [("tests", state, exit_code)]
+    assert out[0]["required"] is True
+
+
+def test_cli_gate_passes_base_to_the_declaration_check(capsys, tmp_path):
+    _gated_repo(tmp_path, 0)
+    assert main(["--repo-root", str(tmp_path), "gate", "--base", "main"]) == 0
+    assert [r["name"] for r in json.loads(capsys.readouterr().out)] == ["tests"]
+
+    assert main(["--repo-root", str(tmp_path), "gate", "--base", "no-such-branch"]) == 0
+    rows = {r["name"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["tests"]["state"] == "passed"
+    assert rows["gate-declaration"]["state"] == "unavailable"
+    assert "no-such-branch" in rows["gate-declaration"]["reason"]
