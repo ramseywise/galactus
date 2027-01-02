@@ -1,0 +1,24 @@
+map_sha256: 04142847553aaf6ac9758ce362c7955c9552c526e613c00862619c4947babf78
+reviewed_by: Claude Fable 5.2, on Ramsey's instruction
+date: 2027-01-02
+pairs_opened:
+  - runs/ai/document-assistant/src/document_assistant/gateway.py
+  - runs/ai/document-assistant/src/document_assistant/config.py
+  - runs/ai/knowledge-graph/src/kg/config.py
+  - runs/ai/knowledge-graph/src/kg/propose/anthropic.py
+  - runs/ai/knowledge-graph/src/kg/judge/claude.py
+  - runs/ai/knowledge-graph/src/kg/observability.py
+  - runs/ai/marketing-comms/src/model/gateway.py
+  - runs/ai/marketing-comms/src/observability/__init__.py
+  - runs/ai/marketing-comms/src/config.py
+  - runs/ai/marketing-comms/src/search.py
+  - runs/ai/order-voice/src/order_voice/evals/harness.py
+  - runs/ai/order-voice/src/order_voice/evals/agent_trials.py
+  - runs/ai/order-voice/src/order_voice/core/spendledger.py
+  - runs/ai/order-voice/src/order_voice/serve/api.py
+  - runs/ai/order-voice/src/order_voice/evals/trajectory.py
+  - runs/ai/order-voice/src/order_voice/serve/jobqueue.py
+  - runs/ai/order-voice/src/order_voice/serve/worker.py
+  - runs/ai/order-voice/src/order_voice/serve/settings.py
+  - runs/ai/order-voice/src/order_voice/core/tracing.py
+  - runs/ai/order-voice/src/order_voice/evals/tool_reward.py

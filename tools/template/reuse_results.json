@@ -4,20 +4,23 @@
   "runs": {
     "deep-research": {
       "files": 6,
+      "gate": "STOP",
       "mismatch": 0,
       "pairs": {},
+      "reused": 0,
       "total": 355,
       "twin_none": 6
     },
     "document-assistant": {
       "files": 21,
+      "gate": "STOP",
       "mismatch": 1,
       "pairs": {
         "runs/ai/document-assistant/src/document_assistant/config.py": {
           "mismatch": false,
           "run_lines": 91,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 156
+          "twin_lines": 159
         },
         "runs/ai/document-assistant/src/document_assistant/gateway.py": {
           "mismatch": false,
@@ -32,18 +35,20 @@
           "twin_lines": 168
         }
       },
+      "reused": 302,
       "total": 5221,
       "twin_none": 18
     },
     "knowledge-graph": {
       "files": 45,
+      "gate": "STOP",
       "mismatch": 0,
       "pairs": {
         "runs/ai/knowledge-graph/src/kg/config.py": {
           "mismatch": false,
           "run_lines": 153,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 156
+          "twin_lines": 159
         },
         "runs/ai/knowledge-graph/src/kg/judge/claude.py": {
           "mismatch": false,
@@ -64,18 +69,20 @@
           "twin_lines": 329
         }
       },
+      "reused": 535,
       "total": 5465,
       "twin_none": 41
     },
     "marketing-comms": {
       "files": 20,
+      "gate": "PASS",
       "mismatch": 0,
       "pairs": {
         "runs/ai/marketing-comms/src/config.py": {
           "mismatch": false,
           "run_lines": 135,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 156
+          "twin_lines": 159
         },
         "runs/ai/marketing-comms/src/model/gateway.py": {
           "mismatch": false,
@@ -96,18 +103,20 @@
           "twin_lines": 68
         }
       },
+      "reused": 632,
       "total": 3578,
       "twin_none": 16
     },
     "order-voice": {
       "files": 97,
+      "gate": "STOP",
       "mismatch": 2,
       "pairs": {
         "runs/ai/order-voice/src/order_voice/core/config.py": {
           "mismatch": false,
           "run_lines": 267,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 156
+          "twin_lines": 159
         },
         "runs/ai/order-voice/src/order_voice/core/gateway.py": {
           "mismatch": true,
@@ -182,6 +191,7 @@
           "twin_lines": 166
         }
       },
+      "reused": 2052,
       "total": 29257,
       "twin_none": 84
     }
