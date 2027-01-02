@@ -37,6 +37,7 @@ class Capability(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     template_paths: list[str] = Field(min_length=1)
+    support_paths: list[str] = Field(default_factory=list)
     render_to: str
     copier_answers: dict[str, Any] = Field(default_factory=dict)
     depends_on: list[str] = Field(default_factory=list)

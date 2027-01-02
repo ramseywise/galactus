@@ -12,7 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools" / "template"))
 
-from manifest import load_design, load_profile, validate
+from manifest import load_design, load_profile, validate  # noqa: E402
 
 FIXTURE = ROOT / "tools" / "template" / "tests" / "fixtures" / "scaffold_design.yaml"
 REUSE_MAP = ROOT / "tools" / "template" / "reuse_map.yaml"
@@ -102,3 +102,11 @@ def test_p1_profile_names_only_paths_the_reuse_map_knows() -> None:
     for name, capability in PROFILE.items():
         for path in capability.template_paths:
             assert (ROOT / path).is_file(), (name, path)
+
+
+def test_support_paths_are_template_files_and_not_counted_as_template_paths() -> None:
+    for name, capability in PROFILE.items():
+        for path in capability.support_paths:
+            assert path.startswith("template/"), (name, path)
+            assert (ROOT / path).is_file(), (name, path)
+        assert not set(capability.support_paths) & set(capability.template_paths), name
