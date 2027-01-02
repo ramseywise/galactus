@@ -134,6 +134,7 @@ for the rule and its reason. The agent specs apply where the run is an agent
 **Boundaries — `app-boundaries.md`**
 
 - Every crossing listed, absent ones stated (§1).
+- Every tool offered to the model is allow-listed by name and, for writes, pinned to a reviewed definition; tenant and credential arguments come from the session (`agent-safety.md` §4).
 - Every route declares auth, limit and schema in one entry shape; a test enumerates routes and fails on an undeclared one, with a reason per public route (§2.1–2.4).
 - Client parses every reply and message with a schema; types inferred from it (§2.5).
 - Request schemas bound every string and array; unknown keys handled by a stated rule (§2.6).

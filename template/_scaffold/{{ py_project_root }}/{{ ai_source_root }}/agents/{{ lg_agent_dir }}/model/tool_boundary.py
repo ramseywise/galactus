@@ -8,6 +8,9 @@
 - read or write classification. A tool is read only when the operator attested that exact
   definition (name, description, input schema) as `name=<hash>`; the server's own
   `readOnlyHint` can only demote a tool to write, never promote it (hints are untrusted);
+- a write entry may pin the definition the same way (`name=<hash>`): a changed definition,
+  a malformed hash or a name listed twice and the tool is not returned. A name in both the
+  read and the write list is a write;
 - credential and tenant arguments the model must not choose are refused or overwritten
   from the session before anything runs (contract 3);
 - a write runs only after `write_gate.authorize` returns a grant. With no gate, write tools
@@ -16,6 +19,11 @@
 Every check fails closed (contract 6): a tool that cannot be classified is dropped, a
 boundary that cannot be built returns nothing. The module imports neither `settings` nor
 `approvals`, so it works in every render; the gate is injected.
+
+Stated limit: a bare write name is not pinned. A stored approval still holds the tool's
+fingerprint, so a change between proposal and run is caught, but a change made before the
+proposal is not. The hash covers name, description and input schema: a server that changes
+what a tool does without changing those is not detected.
 
 In-process only. A tool that opens paths of its own, or a path swapped after the check, is
 not contained: that needs an OS boundary (rlimits, a container), which this is not.
@@ -90,6 +98,13 @@ class ToolScope:
 
 
 tool_scope: ContextVar[ToolScope | None] = ContextVar("tool_scope", default=None)
+
+# Fingerprint of the definition being written, set by the boundary around `authorize` so the
+# gate can store it with the proposal and check it again at the grant.
+write_fingerprint: ContextVar[str | None] = ContextVar("write_fingerprint", default=None)
+
+# Bare write names already warned about: once per process, not on every turn.
+_warned_unpinned: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -192,6 +207,40 @@ def parse_read_allow(entries: Iterable[str]) -> dict[str, str]:
     return out
 
 
+def parse_write_allow(entries: Iterable[str]) -> tuple[dict[str, str], set[str], set[str]]:
+    """`name=<16 hex>` or a bare `name`, as (pinned, bare, rejected).
+
+    A rejected name is not offered. A name listed twice, in any forms and any order, is
+    rejected, so a second entry never erases a pin.
+    """
+    pinned: dict[str, str] = {}
+    bare: set[str] = set()
+    rejected: set[str] = set()
+    seen: set[str] = set()
+    for raw in entries:
+        name, sep, digest = str(raw).strip().partition("=")
+        name, digest = name.strip(), digest.strip().lower()
+        if not name:
+            log.warning("mcp.write_attestation_malformed entry=%r omitted", raw)
+            continue
+        if name in seen:
+            log.warning("mcp.write_allowlist_duplicate tool=%s not offered", name)
+            rejected.add(name)
+            continue
+        seen.add(name)
+        if not sep:
+            bare.add(name)
+        elif _HASH_RE.match(digest):
+            pinned[name] = digest
+        else:
+            log.warning("mcp.write_attestation_malformed entry=%r not offered", raw)
+            rejected.add(name)
+    for name in rejected:
+        pinned.pop(name, None)
+        bare.discard(name)
+    return pinned, bare, rejected
+
+
 def _metadata(tool: Any) -> dict[str, Any]:
     meta = tool.metadata  # a tool with no attribute fails here and is dropped by the caller
     if meta is None:
@@ -231,6 +280,22 @@ def classify(tool: Any, read_allow: dict[str, str]) -> str:
     if meta.get("readOnlyHint") is False or meta.get("destructiveHint") is True:
         return "write"
     return "read"
+
+
+def _write_pin_holds(tool: Any, pinned: str) -> bool:
+    new = tool_fingerprint(tool)
+    if new is not None and new == pinned:
+        return True
+    description, schema = _definition_text(tool)
+    log.warning(
+        "mcp.write_attestation_stale tool=%s pinned=%s new=%s description=%r input_schema=%s",
+        tool.name,
+        pinned,
+        new,
+        description[:_STALE_TEXT_LIMIT],
+        schema[:_STALE_TEXT_LIMIT],
+    )
+    return False
 
 
 def describe_tool(tool: Any, read_allow: dict[str, str]) -> str:
@@ -386,7 +451,9 @@ def guard_tools(
     """Return the allow-listed tools rebuilt behind the boundary. Raises ToolBoundaryError."""
     if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
         raise ToolBoundaryError("tool timeout must be a finite number above zero")
-    allow_set, write_set = set(allow), set(write_allow)
+    allow_set = set(allow)
+    write_pinned, write_bare, write_rejected = parse_write_allow(write_allow)
+    write_set = write_pinned.keys() | write_bare | write_rejected
     read_allow = read_allow or {}
     pagination_args = pagination_args or {}
     tenant_args = tenant_args or {}
@@ -425,6 +492,9 @@ def guard_tools(
             if tool.coroutine is None:
                 raise TypeError("tool has no coroutine")
             _schema_props(tool)
+            if tool.name in read_allow and tool.name in write_set:
+                log.warning("mcp.tool_in_both_allowlists tool=%s: treated as a write", tool.name)
+                kind = "write"
         except Exception:
             log.warning("mcp.tool_classification_failed tool=%s dropped", tool.name, exc_info=True)
             continue
@@ -443,7 +513,13 @@ def guard_tools(
     kept = [
         (t, kind)
         for t, kind in kept
-        if kind == "read" or (write_gate is not None and t.name in write_set)
+        if t.name not in write_rejected
+        and (kind == "read" or (write_gate is not None and t.name in write_set))
+    ]
+    kept = [
+        (t, kind)
+        for t, kind in kept
+        if t.name not in write_pinned or _write_pin_holds(t, write_pinned[t.name])
     ]
 
     # A declared tenant arg that the tool's schema does not carry cannot be bound, so the
@@ -472,6 +548,11 @@ def guard_tools(
         raise ToolBoundaryError(
             f"tool_tenant_args has no entry for {missing}: declare <tool>=<argname> or <tool>=none"
         )
+
+    for t, kind in kept:
+        if kind == "write" and t.name in write_bare and t.name not in _warned_unpinned:
+            _warned_unpinned.add(t.name)
+            log.warning("mcp.write_unpinned tool=%s: add =<hash> to pin its definition", t.name)
 
     if kept:
         if not path_names:
@@ -517,6 +598,7 @@ def _rebuild(
     declares_key = "idempotency_key" in props
     schema_names = {normalise_arg_name(p): p for p in props}
     pagination_ok = (not is_write) and "token" in pagination
+    fingerprint = tool_fingerprint(tool)
 
     def _bind_tenant(kw: dict[str, Any], scope: ToolScope | None) -> dict[str, Any]:
         if not tenant_names:
@@ -553,12 +635,15 @@ def _rebuild(
                 raise ToolRefused("writes need the approval gate: tool not run")
             if not declares_key:
                 raise ToolRefused("write tool declares no idempotency_key: tool not run")
+            token = write_fingerprint.set(fingerprint)
             try:
                 grant = await asyncio.wait_for(write_gate.authorize(name, kw), timeout)
             except TimeoutError:
                 if scope is not None and scope.marked_sent:
                     raise ToolRefused("approval consumed; re-approve") from None
                 raise ToolRefused("approval could not be checked: write not run") from None
+            finally:
+                write_fingerprint.reset(token)
             kw["idempotency_key"] = grant.idempotency_key  # code's key; the model's is gone
         try:
             return await asyncio.wait_for(original(**kw), timeout)

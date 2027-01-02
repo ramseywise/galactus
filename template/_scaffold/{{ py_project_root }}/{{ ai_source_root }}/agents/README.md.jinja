@@ -103,7 +103,15 @@ reading `.env`, and Makefile lifecycle targets (`make <name>-up` /
     description or schema goes stale and the tool reads as a write again (logged, with the
     new definition). Server hints (`readOnlyHint`) can only demote a tool, never promote it.
   - `TOOL_WRITE_ALLOWLIST`: which write tools may be proposed. Writes need
-    `include_approval_gate`; with it off every write tool is dropped and logged.
+    `include_approval_gate`; with it off every write tool is dropped and logged. An entry
+    may be `name=<hash>`, printed by the same command as the read hashes: the tool is then
+    offered only while its name, description and input schema match, and otherwise dropped
+    and logged. A bare name is accepted and unpinned (warned once per process). A name
+    listed twice or with a bad hash is not offered; a name in both lists is a write. A hash
+    goes in the read list only for a tool that changes nothing. A stored approval is also
+    tied to the definition it was proposed against. An existing project keeps its bare names
+    until someone adds the hashes, and rolling the code back while hashes stay in settings
+    drops those write tools.
   - `TOOL_TENANT_ARGS`: `tool=argname` or `tool=none` for every kept tool. A declared arg is
     set from the session's `tenant_id` and a different model value is refused; a kept tool
     with no entry fails the build of the tool list (nothing is offered). `/chat` passes no

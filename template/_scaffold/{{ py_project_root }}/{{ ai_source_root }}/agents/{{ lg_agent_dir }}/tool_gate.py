@@ -4,7 +4,8 @@
 executes a write in the model's tool loop: the call that proposes is refused as pending.
 A write runs only from the `tool_approval` node, after an approver who is not the
 requester decided the stored row, the row was consumed, and `mark_sent` committed. The
-idempotency key is derived here from the stored row, never taken from the model.
+idempotency key is derived here from the stored row, never taken from the model. The row
+also holds the tool definition's fingerprint: the approval is for that one definition.
 
 Everything the gate decides is read from the STORED row (requester, thread, args), not
 from state the model or a resume request could influence.
@@ -24,6 +25,7 @@ from .model.tool_boundary import (
     ToolScope,
     WriteGrant,
     tool_scope,
+    write_fingerprint,
 )
 from .settings import settings
 
@@ -40,6 +42,15 @@ def _same_call(record_args: str, tool_name: str, args: dict[str, Any]) -> bool:
         )
     except (ValueError, TypeError, AttributeError):
         return False
+
+
+def _same_definition(record_args: str, fingerprint: str | None) -> bool:
+    """A row or a tool with no fingerprint never matches (fail closed)."""
+    try:
+        stored = json.loads(record_args).get("fingerprint")
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return fingerprint is not None and stored == fingerprint
 
 
 class ToolApprovalGate:
@@ -80,7 +91,12 @@ class ToolApprovalGate:
         approval_id = await records.propose(
             scope.thread_id or "",
             scope.requester_id or "",
-            {"tool": tool_name, "args": args, "tenant": scope.tenant_id},
+            {
+                "tool": tool_name,
+                "args": args,
+                "tenant": scope.tenant_id,
+                "fingerprint": write_fingerprint.get(),
+            },
             scope.turn_id,
             deadline,
         )
@@ -119,6 +135,8 @@ class ToolApprovalGate:
             raise ToolRefused("write not approved")
         if not _same_call(record.args, tool_name, args):
             raise ToolRefused("the call does not match the approved one: write not run")
+        if not _same_definition(record.args, write_fingerprint.get()):
+            raise ToolRefused("the tool definition changed since approval: write not run")
         # Claim the one send BEFORE the effect; false means someone already did.
         if not await records.mark_sent(record.approval_id):
             raise ToolRefused("already attempted; outcome unknown; do not retry")

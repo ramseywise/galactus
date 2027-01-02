@@ -11,7 +11,8 @@
 - Order: a row with `sent_at` is `already sent` (no tool, no evaluate); a consumed row
   with no `sent_at` is `outcome unknown`; only an unconsumed row is evaluated, WITHOUT
   consuming; the tool is resolved BEFORE the row is consumed; a tool that cannot be resolved
-  (UNAVAILABLE) is not run and the outcome asks the user to re-approve (a new request);
+  (UNAVAILABLE) is not run and the outcome asks the user to re-approve (a new request). A
+  tool whose definition differs from the one in the row counts as unresolved;
   then consume once and run (the gate marks the send first).
 - The node never raises past itself (a cancel excepted): any error is a `status=error`
   outcome line with no exception text.
@@ -36,6 +37,7 @@ from ..model.tool_boundary import (
     ToolScope,
     ToolWriteFailed,
     strip_forbidden,
+    tool_fingerprint,
     tool_scope,
 )
 from ..state import State
@@ -94,6 +96,9 @@ async def _settle(approval_id: str | None) -> tuple[str, str | None]:
         return f"not executed: approval {'expired' if verdict == 'expired' else 'denied'}", name
     tool = next((t for t in await get_mcp_tools() if t.name == name), None)
     if tool is None:
+        return UNAVAILABLE, name
+    if body.get("fingerprint") != tool_fingerprint(tool):
+        log.warning("tool_approval.definition_changed tool=%s: not run", name)
         return UNAVAILABLE, name
     if not await records.consume(record.approval_id):
         return "not executed: approval denied", name

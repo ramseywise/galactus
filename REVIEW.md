@@ -45,7 +45,7 @@ These paths also force the Full review scope (`review/scope.py`).
 - Findings use the canonical schema in
   `.claude/skills/review-shared/references/finding-schema.md`. A blocker carries
   `protects`.
-- The verdict is computed by `uv run python -m review.cli verdict`, never judged.
+- The verdict is computed by `uv run python -m review.cli verdict --run-gates`, never judged.
 - State the highest verification rung reached and list what sits above it as not
   verified (`.claude/specs/verification.md`).
 - Be terse: one or two sentences per finding, each quoting the source line it cites.

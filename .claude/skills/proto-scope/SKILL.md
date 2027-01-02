@@ -139,6 +139,10 @@ engagement status," you know the actor without asking.
    - If layering: what already exists and what's off-limits to touch?
 
 6. **Does it need to expose tools to other agents or services?** (→ MCP server)
+   - Does it call tools on a server you do not run? If yes: who can change those tools' definitions,
+     and whose permissions does the server act with? A yes records the server as an untrusted source
+     in the design, and say that the template does not ship that path: it is written by hand against
+     `agent-safety.md` §4.
 
 ### Step 3 — Tier 3: AI design
 

@@ -77,7 +77,7 @@ that cannot run does not choose the lighter review.
 | Scope | What runs | What's skipped |
 |-------|-----------|----------------|
 | **Full** | All stages (1-8) | Nothing |
-| **Lightweight** | Context brief (slim), lint/tests, worktree check, DoD, verdict | conditional dimensions, plan fidelity |
+| **Lightweight** | Context brief (slim), worktree check, DoD, verdict with gates | conditional dimensions, plan fidelity |
 
 The review artifact is always written regardless of scope.
 
@@ -209,9 +209,8 @@ splitting the review rather than raising the ceiling.
 When running recording dispatch outcomes or a bounded corrective round: read references/dispatch-outcomes-and-corrective-round.md first.
 
 ### Lint and tests
-Run `make lint` / `make test` if available; fallback to stack-specific commands
-(`uv run pytest --tb=short -q`, `npx tsc --noEmit`, etc.).
-Record pass/fail. Test failures become findings with `merge_impact: blocker`.
+Do not run them here or write a finding for a failing one: the declared gates run inside
+the Stage 6 command. A failed gate does not skip the reporters.
 
 ## Stage 4: Merge
 
@@ -222,8 +221,7 @@ Record pass/fail. Test failures become findings with `merge_impact: blocker`.
    on the same claim collapse.
 3. Prepend plan-fidelity findings from Stage 2 (`reporter: intent`, `IN-` ids; they are
    produced in-session, not dispatched).
-4. Prepend lint/test failure findings.
-5. Re-rank: blockers, important, suggestion, nit.
+4. Re-rank: blockers, important, suggestion, nit.
 
 Preserve each finding's `severity.source_native` verbatim through the merge. You may
 adjust `merge_impact` when cross-reporter context changes the picture — a `hypothesis`
@@ -253,11 +251,16 @@ With no issue, write "no issue" in the DoD section and skip it.
 ## Stage 6: Judge — Merge Verdict
 
 The verdict is **computed, not judged** — and computed by *running* the ladder, not by
-reading it and deciding for yourself:
+reading it and deciding for yourself. Take the diff hash first (`uv run python -m
+review.cli diff-hash`, used in Stage 7), then:
 
 ```bash
-uv run python -m review.cli verdict < review.json
+uv run python -m review.cli verdict --run-gates < review.json
 ```
+
+It runs the repo's `[tool.review.gates]`, so it takes as long as the test suite: run it in
+the background if your shell is capped, and do not edit the tree meanwhile. A `gates` key
+in `review.json` is rejected with exit 2.
 
 where `review.json` is the payload you assemble from the stages above:
 
@@ -286,9 +289,11 @@ All eleven dimensions get a row every run, including the skipped ones — an ele
 what Stage 7 reports, and rung 1 reads `status` across every row. `validation_failures` is
 a **count**, not a list; passing a list crashes the CLI rather than being rejected cleanly.
 
-It returns `{"merge_decision": "...", "would_downgrade": [...], "evidence": {"anchored": N,
-"unanchored": M, "unanchored_ids": [...]}}`. `merge_decision` is the verdict. Write it into
-the report as returned.
+It returns `{"merge_decision", "gate", "would_downgrade", "evidence": {"anchored",
+"unanchored", "unanchored_ids"}}`. `merge_decision` is the verdict.
+Write it into the report as returned.
+
+In `report` mode `gate.would_decide` is what `enforce` mode would return.
 
 `would_downgrade` lists blockers that carry no `protects` (`apply_protects_rule` in
 `review/validate.py`, `report` mode: the verdict is not changed by it). Once

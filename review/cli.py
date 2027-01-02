@@ -1,7 +1,7 @@
 """Command-line surface for the review core. Stdlib only.
 
 `argparse`, not `click`: `click` is not in galactus's dependency tree, and
-adding a dependency for seven subcommands in one small file is not a trade
+adding a dependency for a handful of subcommands in one small file is not a trade
 worth making. Parity with guacamayo would be `uv add click` — never
 `pip install`, which `pip_guard.sh` blocks.
 
@@ -11,7 +11,8 @@ worth making. Parity with guacamayo would be `uv add click` — never
     derive-phases     < {"doc": str}      live BUILD phases + CROSS capabilities
     resolve-capability  <name> (argv)     does this capability's advisor load?
     transition-metrics  (no input)        the D10 loop-back count from the ledger
-    verdict           < review.json       the merge decision
+    verdict           < review.json       the merge decision; --run-gates runs the declared gates
+    gate              (no input)          run the declared gates and print their results
     round-policy      < entry (opt.)      pass | iterate | escalate; exit 2 on bad input
     carry             < findings (JSON)   new | still_open | span_gone vs last round; exit 2 on bad input
     diff-hash         (no input)          sha256 of the tree a review looked at
@@ -48,6 +49,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from review.diffhash import diff_hash
+from review.gate import collect_gates
 from review.models import Capability, PriorFinding, ReporterDispatchEntry, ReviewFinding
 from review.phases import (
     Outcome,
@@ -68,7 +70,7 @@ from review.validate import (
     classify_prior,
     validate_finding,
 )
-from review.verdict import compute_verdict
+from review.verdict import GATE_MODE, compute_verdict, gate_outcome
 
 
 def _cmd_validate_finding(args: argparse.Namespace) -> int:
@@ -331,6 +333,10 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
     ladder and decide for itself — that is the whole point of the ladder being
     a pure function.
 
+    Gate results are produced here, with `--run-gates`, and never accepted on
+    stdin: a session that could hand them in could write `passed` by hand. A
+    `gates` key is rejected with exit 2.
+
     A malformed payload is a rejection, not a crash: `insufficient_context` is
     a verdict about a review that ran, so a payload that never parsed must not
     borrow it. It exits 1 with `error: invalid_payload` instead.
@@ -340,17 +346,32 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
     except json.JSONDecodeError as e:
         return _payload_error("not_json", f"stdin is not valid JSON: {e}")
 
+    if isinstance(payload, dict) and "gates" in payload:
+        _payload_error(
+            "gates_in_payload",
+            "gate results are not accepted on stdin; pass --run-gates",
+        )
+        return 2
+
     try:
         findings, dispatch, injection_hits, validation_failures = _parse_verdict_payload(payload)
     except (TypeError, ValueError) as e:
         return _payload_error("schema", str(e))
 
     findings, flagged = apply_protects_rule(findings)
-    decision = compute_verdict(findings, dispatch, injection_hits, validation_failures)
+    gates = collect_gates(args.repo_root, args.base) if args.run_gates else None
+    decision = compute_verdict(findings, dispatch, injection_hits, validation_failures, gates=gates)
+    outcome = gate_outcome(gates, ladder=decision)
+    gate: dict = {"mode": GATE_MODE, **outcome}
+    if gates is None:
+        gate = {k: gate[k] for k in ("mode", "supplied", "would_decide")}
+    else:
+        gate["results"] = [g.model_dump(mode="json") for g in gates]
     unanchored = [f.id for f in findings if anchor_state(f) == "unanchored"]
     json.dump(
         {
             "merge_decision": decision.value,
+            "gate": gate,
             # Blockers with no `protects`. `report` mode: listed, verdict unchanged.
             # `enforce` mode: the same ids, already downgraded before the ladder ran.
             ("downgraded" if PROTECTS_MODE == "enforce" else "would_downgrade"): flagged,
@@ -365,6 +386,17 @@ def _cmd_verdict(args: argparse.Namespace) -> int:
         sys.stdout,
         indent=2,
     )
+    sys.stdout.write("\n")
+    return 0
+
+
+def _cmd_gate(args: argparse.Namespace) -> int:
+    """Run the declared gates and print their results, for a person to read.
+
+    The verdict does not read this output: `verdict --run-gates` runs them again.
+    """
+    results = collect_gates(args.repo_root, args.base)
+    json.dump([g.model_dump(mode="json") for g in results], sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
 
@@ -560,7 +592,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_hash.set_defaults(func=_cmd_diff_hash)
 
     p_verdict = sub.add_parser("verdict", help="Compute the merge decision.")
+    p_verdict.add_argument(
+        "--run-gates", action="store_true", help="Run the declared gates and report on them."
+    )
     p_verdict.set_defaults(func=_cmd_verdict)
+
+    p_gate = sub.add_parser("gate", help="Run the declared gates and print their results.")
+    p_gate.set_defaults(func=_cmd_gate)
+
+    for p in (p_verdict, p_gate):
+        p.add_argument(
+            "--base",
+            default=None,
+            help="Branch the gate declaration must match (default: origin/main, then main).",
+        )
 
     return parser
 

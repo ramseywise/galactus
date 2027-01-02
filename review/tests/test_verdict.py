@@ -11,6 +11,8 @@ import random
 
 import pytest
 
+from review import verdict
+from review.gate import GateResult, GateState
 from review.models import (
     Category,
     CommentType,
@@ -22,7 +24,7 @@ from review.models import (
     ReviewFinding,
     Severity,
 )
-from review.verdict import compute_verdict
+from review.verdict import compute_verdict, gate_outcome
 
 HIT = {
     "file": "a.py",
@@ -173,3 +175,90 @@ def test_determinism_under_shuffle(seed: int):
     shuffled = list(findings)
     random.Random(seed).shuffle(shuffled)
     assert compute_verdict(shuffled, dispatch, []) == compute_verdict(findings, dispatch, [])
+
+
+# --- Gates -------------------------------------------------------------------
+
+# Looser to stricter, in ladder order.
+STRICTNESS = [
+    MergeDecision.APPROVE,
+    MergeDecision.COMMENT,
+    MergeDecision.REQUEST_CHANGES,
+    MergeDecision.INSUFFICIENT_CONTEXT,
+]
+
+CLEAN = [completed(Reporter.CORRECTNESS, 1)]
+
+RUNGS = {
+    "rung0": ([], [completed(Reporter.CORRECTNESS, 0)], [HIT]),
+    "rung1": ([], [], []),
+    "blocker": ([finding(Reporter.CORRECTNESS, "CR", MergeImpact.BLOCKER)], CLEAN, []),
+    "important": ([finding(Reporter.CORRECTNESS, "CR", MergeImpact.IMPORTANT)], CLEAN, []),
+    "clean": ([], CLEAN, []),
+}
+
+
+def gate(state: GateState, required: bool = True, name: str = "tests") -> GateResult:
+    return GateResult(name=name, state=state, required=required)
+
+
+@pytest.fixture
+def enforce(monkeypatch):
+    monkeypatch.setattr(verdict, "GATE_MODE", "enforce")
+
+
+def test_report_mode_ignores_gates():
+    assert verdict.GATE_MODE == "report"
+    for gates in (None, [gate(GateState.FAILED)], [gate(GateState.UNAVAILABLE)]):
+        for args in RUNGS.values():
+            assert compute_verdict(*args, gates=gates) == compute_verdict(*args)
+
+
+def test_enforce_failed_gate_is_request_changes(enforce):
+    gates = [gate(GateState.FAILED), gate(GateState.NOT_RUN, name="lint")]
+    assert compute_verdict(*RUNGS["clean"], gates=gates) == MergeDecision.REQUEST_CHANGES
+    optional = [gate(GateState.FAILED, required=False)]
+    assert compute_verdict(*RUNGS["clean"], gates=optional) == MergeDecision.REQUEST_CHANGES
+
+
+@pytest.mark.parametrize("state", [GateState.NOT_RUN, GateState.UNAVAILABLE])
+def test_enforce_required_gate_not_run_is_insufficient_context(enforce, state):
+    result = compute_verdict(*RUNGS["clean"], gates=[gate(state)])
+    assert result == MergeDecision.INSUFFICIENT_CONTEXT
+
+
+@pytest.mark.parametrize("state", [GateState.NOT_RUN, GateState.UNAVAILABLE])
+def test_enforce_optional_gate_not_run_does_not_block(enforce, state):
+    gates = [gate(GateState.PASSED), gate(state, required=False, name="types")]
+    assert compute_verdict(*RUNGS["clean"], gates=gates) == MergeDecision.APPROVE
+
+
+@pytest.mark.parametrize("gates", [None, []])
+def test_enforce_no_gates_supplied_is_insufficient_context(enforce, gates):
+    result = compute_verdict(*RUNGS["clean"], gates=gates)
+    assert result == MergeDecision.INSUFFICIENT_CONTEXT
+
+
+@pytest.mark.parametrize("state", list(GateState))
+@pytest.mark.parametrize("required", [True, False])
+@pytest.mark.parametrize("rung", list(RUNGS))
+def test_enforce_gate_never_upgrades_a_worse_rung(enforce, rung, required, state):
+    base = verdict._ladder(*RUNGS[rung], 0)
+    result = compute_verdict(*RUNGS[rung], gates=[gate(state, required)])
+    assert STRICTNESS.index(result) >= STRICTNESS.index(base)
+    if state == GateState.PASSED:
+        assert result == base
+
+
+def test_gate_outcome_names_the_gates_behind_it():
+    gates = [
+        gate(GateState.FAILED),
+        gate(GateState.UNAVAILABLE, name="gate-declaration"),
+        gate(GateState.PASSED, name="lint"),
+    ]
+    assert gate_outcome(gates) == {
+        "supplied": True,
+        "would_decide": "request_changes",
+        "failed": ["tests"],
+        "not_run": ["gate-declaration"],
+    }
