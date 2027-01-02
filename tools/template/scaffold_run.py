@@ -5,7 +5,8 @@
 No model call: code validates the manifest, computes every copier answer, renders into a
 temporary directory and copies only the files run_profile.yaml lists for the design's
 `render` and `adapt` components to `<dest>/src/`. `<dest>/.scaffold.lock` records what was
-written.
+written, plus two lists computed from the design: `worker_files` (what each `write` component
+is expected to write) and `seam_owners` (the `adapt` component that owns each seam).
 
 Exit 0 on success (a second run with nothing to do writes nothing), 2 on any refusal,
 143 on SIGTERM. The rules:
@@ -46,7 +47,15 @@ from typing import Any, Literal
 
 import yaml
 from copier_defaults import resolve
-from manifest import PROFILE_PATH, ManifestError, Profile, load_design, load_profile
+from manifest import (
+    PROFILE_PATH,
+    ManifestError,
+    Profile,
+    load_design,
+    load_profile,
+    seam_owners,
+    worker_files,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from scaffold_answers import AnswersError, answers
 from validate_manifest import check_design
@@ -107,6 +116,30 @@ class LockedFile(BaseModel):
         return value
 
 
+class WorkerFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    component: str
+    paths: list[str]
+    path_status: Literal["known", "not-known-yet"]
+
+    @field_validator("paths")
+    @classmethod
+    def _inside_dest(cls, value: list[str]) -> list[str]:
+        for path in value:
+            if _bad_relative(path):
+                raise ValueError(f"path {path!r} must be relative, without '..'")
+        return value
+
+
+class SeamOwner(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    capability: str
+    seam: Any
+    owner: str
+
+
 class Lock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -116,6 +149,9 @@ class Lock(BaseModel):
     profile_sha256: str
     answers: dict[str, Any]
     files: list[LockedFile]
+    # None: the lock was written before these were recorded. [] means there are none.
+    worker_files: list[WorkerFile] | None = None
+    seam_owners: list[SeamOwner] | None = None
 
     def to_bytes(self) -> bytes:
         data = self.model_dump(by_alias=True, mode="json")
@@ -232,7 +268,7 @@ def build_plan(
         posixpath.normpath(path)
         for entry in components
         if entry["class"] == "write"
-        for path in entry["paths"]
+        for path in entry.get("paths", [])
     }
     claimed = sorted(written_by_hand & set(plan))
     if claimed:
@@ -540,7 +576,8 @@ def run(design_path: Path, dest: Path, root: Path) -> str:
             pass
         guard.acquire()
         check_not_foreign(dest)
-        return _fill(dest, root, plan, guard, commit, profile_sha, answer_set)
+        components = design["components"]
+        return _fill(dest, root, plan, components, guard, commit, profile_sha, answer_set)
     finally:
         guard.release()
         if created:
@@ -552,6 +589,7 @@ def _fill(
     dest: Path,
     root: Path,
     plan: Sequence[Planned],
+    components: Sequence[Mapping[str, Any]],
     guard: Guard,
     commit: str,
     profile_sha: str,
@@ -582,6 +620,8 @@ def _fill(
             )
             for item in plan
         ],
+        worker_files=[WorkerFile(**entry) for entry in worker_files(components)],
+        seam_owners=[SeamOwner(**entry) for entry in seam_owners(components)],
     )
     if old is not None:
         check_lock(dest, old, new)
@@ -591,7 +631,12 @@ def _fill(
     preflight(dest, contents)
     after_preflight(dest)
 
-    if old is not None and old.state == "complete" and old.files == new.files:
+    if (
+        old is not None
+        and old.state == "complete"
+        and (old.files, old.worker_files, old.seam_owners)
+        == (new.files, new.worker_files, new.seam_owners)
+    ):
         return f"{dest}: unchanged ({len(plan)} files)"
 
     write_lock(dest, new)

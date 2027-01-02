@@ -51,6 +51,25 @@ def test_v2_missing_symbol_seam(tmp_path: Path) -> None:
     assert "'NoSuchSettings'" in result.stdout
 
 
+def test_two_components_on_one_seam_are_refused(tmp_path: Path) -> None:
+    design = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
+    design["components"].append(
+        {
+            "id": "other-settings",
+            "role": "r",
+            "class": "adapt",
+            "capability": "settings",
+            "paths": ["src/other.py"],
+            "seams": ["Settings"],
+        }
+    )
+    result = run(write(tmp_path, yaml.safe_dump(design)), tmp_path)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "seam-claimed-twice" in result.stdout
+    assert "run-settings and other-settings" in result.stdout
+    assert "'Settings'" in result.stdout
+
+
 def test_indented_field_is_not_a_symbol_but_is_a_key(tmp_path: Path) -> None:
     assert run(with_seams(tmp_path, ["lg_model"]), tmp_path).returncode == 2
     assert run(with_seams(tmp_path, [{"key": "lg_model"}]), tmp_path).returncode == 0

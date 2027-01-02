@@ -321,6 +321,75 @@ def test_c6_two_capabilities_on_one_file_are_refused(
     assert not (tmp_path / "run").exists()
 
 
+# --- worker files and seam owners (.claude/docs/plans/2027-01-02-...seam-owners.md) -------
+
+ADAPT = {**component("settings", "settings", SETTINGS), "class": "adapt", "seams": ["Settings"]}
+PATHLESS = {"id": "later", "role": "r", "class": "write"}
+OWNED = [*(ADAPT if c["id"] == "settings" else c for c in BASE), PATHLESS]
+
+
+def seam_pairs(lock: dict) -> set[tuple[str, str]]:
+    return {(f["capability"], json.dumps(s)) for f in lock["files"] for s in f["seams"]}
+
+
+def test_l1_lock_records_known_and_not_known_worker_files(env: Env, tmp_path: Path) -> None:
+    dest = tmp_path / "run"
+    assert env.run(dest, write_design(tmp_path / "owned.yaml", OWNED)) == 0
+    assert lock_of(dest)["worker_files"] == [
+        {"component": "domain", "paths": ["src/domain.py"], "path_status": "known"},
+        {"component": "later", "paths": [], "path_status": "not-known-yet"},
+    ]
+
+
+def test_l2_every_seam_in_the_files_has_exactly_one_owner(env: Env, tmp_path: Path) -> None:
+    dest = tmp_path / "run"
+    assert env.run(dest, write_design(tmp_path / "owned.yaml", OWNED)) == 0
+    lock = lock_of(dest)
+    owned = [(o["capability"], json.dumps(o["seam"])) for o in lock["seam_owners"]]
+    assert owned and sorted(owned) == sorted(seam_pairs(lock))
+    assert lock["seam_owners"] == [
+        {"capability": "settings", "seam": "Settings", "owner": "settings"}
+    ]
+
+
+def test_l3_a_new_write_component_rewrites_the_lock_once(
+    env: Env, done: Path, tmp_path: Path
+) -> None:
+    design = write_design(tmp_path / "more.yaml", [*BASE, PATHLESS])
+    copied = {key: value for key, value in snapshot(done).items() if key != LOCK}
+    assert env.run(done, design) == 0
+    assert [w["component"] for w in lock_of(done)["worker_files"]] == ["domain", "later"]
+    assert {key: value for key, value in snapshot(done).items() if key != LOCK} == copied
+    once = (done / LOCK).read_bytes()
+    assert env.run(done, design) == 0
+    assert (done / LOCK).read_bytes() == once
+
+
+def test_l4_a_lock_without_the_lists_is_accepted_and_gets_them(env: Env, done: Path) -> None:
+    current = lock_of(done)
+    older = {k: v for k, v in current.items() if k not in ("worker_files", "seam_owners")}
+    (done / LOCK).write_text(json.dumps(older))
+    assert env.run(done) == 0
+    assert lock_of(done) == current
+
+
+def test_l5_a_worker_path_outside_the_dest_is_refused(env: Env, done: Path, capsys) -> None:
+    escaped = {"component": "domain", "paths": ["../x"], "path_status": "known"}
+    rewrite_lock(done, worker_files=[escaped])
+    before = snapshot(done)
+    assert env.run(done) == 2
+    assert "cannot be read as a lock" in capsys.readouterr().err
+    assert snapshot(done) == before
+
+
+def test_l6_two_claimants_of_a_seam_write_nothing(env: Env, tmp_path: Path, capsys) -> None:
+    second = {**ADAPT, "id": "other", "paths": ["src/other.py"]}
+    design = write_design(tmp_path / "twice.yaml", [*OWNED, second])
+    assert env.run(tmp_path / "run", design) == 2
+    assert "seam-claimed-twice" in capsys.readouterr().out
+    assert not (tmp_path / "run").exists()
+
+
 # --- partial runs ------------------------------------------------------------------------
 
 

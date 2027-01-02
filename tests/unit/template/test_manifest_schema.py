@@ -12,7 +12,13 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools" / "template"))
 
-from manifest import load_design, load_profile, validate  # noqa: E402
+from manifest import (  # noqa: E402
+    load_design,
+    load_profile,
+    seam_owners,
+    validate,
+    worker_files,
+)
 
 FIXTURE = ROOT / "tools" / "template" / "tests" / "fixtures" / "scaffold_design.yaml"
 REUSE_MAP = ROOT / "tools" / "template" / "reuse_map.yaml"
@@ -56,6 +62,19 @@ BAD_CASES = {
         ["'tracing'"],
     ),
     "M12": ([], "components-empty", ["components must not be empty"]),
+    "M13": (
+        [entry("a", "adapt", seams=["Settings"]), entry("b", "adapt", seams=["Settings"])],
+        "seam-claimed-twice",
+        ["a and b", "'Settings'"],
+    ),
+    "M13-key": (
+        [entry("a", "adapt", seams=["Settings"]), entry("b", "adapt", seams=[{"key": "Settings"}])],
+        "seam-claimed-twice",
+        ["a and b", "'Settings'"],
+    ),
+    # `entry` drops a None value, so these two have no `paths` key and an empty one.
+    "M4-absent": ([entry("a", paths=None)], "paths-required", ["paths required"]),
+    "M4-write-empty": ([entry("a", "write", paths=[])], "paths-required", ["paths required"]),
 }
 
 
@@ -71,6 +90,46 @@ def test_rejected(case: str) -> None:
 def test_m10_one_of_each_class_is_clean() -> None:
     components = [entry("a"), entry("b", "adapt"), entry("c", "write")]
     assert validate(components, PROFILE) == []
+
+
+@pytest.mark.parametrize(
+    "components",
+    [
+        pytest.param([entry("a", "write", paths=None)], id="write-without-paths"),
+        pytest.param([entry("a", "adapt", seams=["S", {"key": "S"}])], id="one-owner-repeats"),
+        pytest.param(
+            [entry("a", "adapt"), entry("b", "adapt", capability="settings")],
+            id="same-name-two-capabilities",
+        ),
+    ],
+)
+def test_clean(components: list) -> None:
+    assert validate(components, PROFILE) == []
+
+
+def test_worker_files_and_seam_owners_are_sorted_and_order_free() -> None:
+    components = [
+        entry("z", "write", paths=["src/b.py", "src//a.py"]),
+        entry("m", "adapt", seams=[{"key": "x"}, "T"]),
+        entry("b", "write", paths=None),
+        entry("c", "adapt", capability="settings", seams=[{"key": "x"}, "x"]),
+        entry("r"),
+    ]
+    assert validate(components, PROFILE) == []
+    files = [
+        {"component": "b", "paths": [], "path_status": "not-known-yet"},
+        {"component": "z", "paths": ["src/a.py", "src/b.py"], "path_status": "known"},
+    ]
+    owners = [
+        {"capability": "settings", "seam": "x", "owner": "c"},
+        {"capability": "tracing", "seam": "T", "owner": "m"},
+        {"capability": "tracing", "seam": {"key": "x"}, "owner": "m"},
+    ]
+    for ordered in (components, components[::-1]):
+        assert worker_files(ordered) == files
+        assert seam_owners(ordered) == owners
+    flipped = [dict(c, seams=c["seams"][::-1]) if c.get("seams") else c for c in components]
+    assert seam_owners(flipped) == owners
 
 
 def test_fixture_design_is_clean_and_has_one_of_each_class() -> None:

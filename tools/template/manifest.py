@@ -107,6 +107,47 @@ def _bad_path(path: str) -> bool:
     return path.startswith("/") or ".." in path.split("/") or posixpath.normpath(path) == "."
 
 
+def seam_name(seam: str | Mapping[str, str]) -> str:
+    """What one seam is called: `Settings` and `{key: Settings}` are the same seam."""
+    return seam if isinstance(seam, str) else seam["key"]
+
+
+def worker_files(components: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The files each `write` component of a validated list is expected to write.
+
+    A component with no `paths` is recorded as not known yet; nothing is guessed.
+    """
+    return [
+        {
+            "component": entry["id"],
+            "paths": sorted(posixpath.normpath(path) for path in entry.get("paths", [])),
+            "path_status": "known" if "paths" in entry else "not-known-yet",
+        }
+        for entry in sorted(components, key=lambda item: item["id"])
+        if entry["class"] == "write"
+    ]
+
+
+def seam_owners(components: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The `adapt` component that owns each seam of a validated list.
+
+    One component may name a seam twice; the string form is then the one recorded, so the
+    result does not depend on the order the design lists them in.
+    """
+    owners: dict[tuple[str, str], tuple[Any, str]] = {}
+    for entry in components:
+        if entry["class"] != "adapt":
+            continue
+        for seam in entry["seams"]:
+            key = (entry["capability"], seam_name(seam))
+            if key not in owners or isinstance(seam, str):
+                owners[key] = (seam, entry["id"])
+    return [
+        {"capability": key[0], "seam": owners[key][0], "owner": owners[key][1]}
+        for key in sorted(owners)
+    ]
+
+
 def validate(components: Any, profile: Profile) -> list[Finding]:
     """Every finding for a `components:` value, in manifest order."""
     if not isinstance(components, list):
@@ -122,6 +163,7 @@ def validate(components: Any, profile: Profile) -> list[Finding]:
     seen_ids: set[str] = set()
     claimed: dict[str, str] = {}
     listed: set[str] = set()
+    claimed_seams: dict[tuple[str, str], tuple[int, str]] = {}
     renders: list[tuple[str, str]] = []
 
     for index, entry in enumerate(components):
@@ -164,9 +206,21 @@ def validate(components: Any, profile: Profile) -> list[Finding]:
                 add("seams-required", f"{name}: seams required")
             elif not isinstance(seams, list) or not all(_valid_seam(s) for s in seams):
                 add("seam-shape", f"{name}: each seam is a symbol name or {{key: name}}")
+            elif isinstance(capability, str) and capability in profile:
+                for seam in seams:
+                    claim = (capability, seam_name(seam))
+                    first = claimed_seams.setdefault(claim, (index, name))
+                    if first[0] != index:
+                        add(
+                            "seam-claimed-twice",
+                            f"{first[1]} and {name} both claim the seam "
+                            f"{seam_name(seam)!r} of {capability!r}",
+                        )
 
         paths = entry.get("paths")
-        if not paths:
+        if kind == "write" and "paths" not in entry:
+            pass  # not known yet; recorded as such, never guessed
+        elif not paths:
             add("paths-required", f"{name}: paths required")
         elif not _strings(paths):
             add("paths-shape", f"{name}: paths must be a list of non-empty strings")
