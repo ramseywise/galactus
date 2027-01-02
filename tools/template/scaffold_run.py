@@ -58,6 +58,7 @@ from manifest import (
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from scaffold_answers import AnswersError, answers
+from seams import frozen_sha256
 from validate_manifest import check_design
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,6 +108,8 @@ class LockedFile(BaseModel):
     capability: str
     seams: list[Any]
     support: bool
+    # The hash outside the seams; only on a Python `adapt` template file.
+    frozen_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("path")
     @classmethod
@@ -291,6 +294,33 @@ def read_sources(render: Path, plan: Sequence[Planned]) -> dict[str, bytes]:
             raise RefusalError(f"{item.capability}: the render has no file {item.source}")
         contents[item.path] = source.read_bytes()
     return contents
+
+
+def frozen_hashes(plan: Sequence[Planned], contents: Mapping[str, bytes]) -> dict[str, str]:
+    """The seam-free hash of every Python `adapt` template file, keyed by destination path.
+
+    Refuses unless each seam is located exactly once across its capability's files.
+    """
+    hashes: dict[str, str] = {}
+    located: dict[str, tuple[tuple[Any, ...], list[int]]] = {}
+    for item in plan:
+        if item.kind != "adapt" or item.support or not item.path.endswith(".py"):
+            continue
+        try:
+            hashes[item.path], counts = frozen_sha256(contents[item.path], item.seams)
+        except (SyntaxError, ValueError) as exc:
+            raise RefusalError(f"{item.path}: cannot locate its seams: {exc}") from exc
+        _, totals = located.get(item.capability, (item.seams, [0] * len(counts)))
+        located[item.capability] = (item.seams, [a + b for a, b in zip(totals, counts)])
+    wrong = [
+        f"{capability}: seam {seam!r} is located {count} times"
+        for capability, (seams, counts) in sorted(located.items())
+        for seam, count in zip(seams, counts)
+        if count != 1
+    ]
+    if wrong:
+        raise RefusalError(f"each seam must be located exactly once: {'; '.join(wrong)}")
+    return hashes
 
 
 # --- destination side ------------------------------------------------------------------
@@ -602,6 +632,7 @@ def _fill(
         render_template(root, answer_set, out)
         contents = read_sources(out, plan)
 
+    frozen = frozen_hashes(plan, contents)
     old = read_lock(dest)
     new = Lock(
         state="incomplete",
@@ -617,6 +648,7 @@ def _fill(
                 capability=item.capability,
                 seams=list(item.seams),
                 support=item.support,
+                frozen_sha256=frozen.get(item.path),
             )
             for item in plan
         ],
