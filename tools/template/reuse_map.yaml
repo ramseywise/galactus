@@ -1,7 +1,9 @@
 # Pairing map for tools/template/reuse_report.py. Drafted by the worker; Ramsey reviews it.
 # A pair means the run's file does the same job as the template's. No pair is inferred by the tool.
 # Paths are relative to the repo root. `twin: none` means the template has no file doing this job.
-expect_src: [knowledge-graph, marketing-comms, order-voice]
+expect_src: [deep-research, document-assistant, knowledge-graph, marketing-comms, order-voice]
+# A run whose src/ holds no .py file. Declared here, never inferred; the tool counts Python only.
+not_python: [marketing-comms-ts]
 entries:
   - run: knowledge-graph
     run_path: "runs/ai/knowledge-graph/src/kg/__init__.py"
@@ -425,3 +427,219 @@ entries:
   - run: order-voice
     run_path: "runs/ai/order-voice/src/order_voice/tools/voice_reads.py"
     twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/asr.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/spendledger.py"
+    capability: "gateway"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/spend/ledger.py"
+    note: "A ledger protocol with a JSONL file implementation, per-step totals and in-process reservations behind the gateway cap; the template is a sqlite ledger keyed by call id with heartbeat and expiry of dead reservations."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/turnpolicy.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/core/voice_heard.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/agent_trials.py"
+    capability: "eval runner"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trials.py"
+    note: "A stated port of the template module, with a test that checks the two sources have not drifted apart."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/agent_trials_run.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/asreval.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/onepager.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/preflight.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/scale.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/seeded_script.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/summaries.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/tiers.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/tool_env_run.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/tool_reward.py"
+    capability: "agent scoring"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/reward.py"
+    note: "One port of the template reward, policy scoring and episode records (three template files), adding unscored episodes for replay misses and dropped spans."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/trajectory.py"
+    capability: "agent scoring"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trajectory.py"
+    note: "A port of the template grader that adds calls_from_spans to read tool calls from the trace and refuses an incomplete one."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/turneval.py"
+    capability: "eval runner"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/evals/voice_episode.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/oa.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/turngen.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/pipelines/turntrain.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/__init__.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/api.py"
+    capability: "job queue"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/api.py"
+    note: "Enqueue-and-status routes for order turns with its own token auth, health probe and error shape, refusing when auth, limiter or spend cannot be read; the template is a router factory for generic jobs."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/assets.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/aws.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/entry.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/jobqueue.py"
+    capability: "job queue"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/jobqueue.py"
+    note: "The queue seam and local queue, plus the request record and request store that the template keeps in jobs/store.py."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/objectstore.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/pgerp.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/pgvector.py"
+    capability: "retrieval"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja"
+    note: "A read-side pgvector retriever scoped to one distributor, with exact cosine search and a refusal on database errors; the template has four backends behind one factory with upsert and prune."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/runner.py"
+    twin: none
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/settings.py"
+    capability: "settings"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/settings.py"
+    note: "Env-only deployment settings with a local or aws backend, required values in aws mode and the worst-case visibility calculation; the template holds job queue limits only."
+  - run: order-voice
+    run_path: "runs/ai/order-voice/src/order_voice/serve/worker.py"
+    capability: "job queue"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/worker.py"
+    note: "At-least-once worker for order requests whose runner is the voice agent, writing the outcome before the ack; the template runs generic job handlers with backoff and dead-lettering."
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/__init__.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/cli.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/config.py"
+    capability: "settings"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja"
+    note: "Caps, prices and error types in a frozen model built from a shipped dict, refusing a config with no live cap; the template settings class reads the environment and holds the API key, model and timeout fields."
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/gateway.py"
+    capability: "gateway"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py"
+    note: "A gateway protocol with a scripted fake and a real client that refuses past a per-process spend cap and charges worst case on failure; the template gateway also serves streaming and a CI fake model."
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/__init__.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/chunk.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/classify.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/extract.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/parse.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/pipeline.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/ingest/sheets.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/query/__init__.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/query/graph.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/query/input_checks.py"
+    capability: "guards"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/query/output_checks.py"
+    capability: "guards"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/query/session.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/query/state.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/records.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/stores.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/tools.py"
+    twin: none
+  - run: document-assistant
+    run_path: "runs/ai/document-assistant/src/document_assistant/tracing.py"
+    capability: "tracing"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja"
+    note: "Structlog start and done events per graph node carrying five version fields, with no provider dependency; the template goes through a provider tracer and adds feedback and cost capture."
+  - run: deep-research
+    run_path: "runs/ai/deep-research/src/deep_research/__init__.py"
+    twin: none
+  - run: deep-research
+    run_path: "runs/ai/deep-research/src/deep_research/cli.py"
+    twin: none
+  - run: deep-research
+    run_path: "runs/ai/deep-research/src/deep_research/grading.py"
+    capability: "eval runner"
+    twin: none
+  - run: deep-research
+    run_path: "runs/ai/deep-research/src/deep_research/paths.py"
+    twin: none
+  - run: deep-research
+    run_path: "runs/ai/deep-research/src/deep_research/pipeline.py"
+    twin: none
+  - run: deep-research
+    run_path: "runs/ai/deep-research/src/deep_research/prices.py"
+    twin: none
+  - run: marketing-comms
+    run_path: "runs/ai/marketing-comms/src/search.py"
+    capability: "test-time search"
+    template_path: "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/search.py"
+    note: "Wraps the provider port so the first call returns the best of n, ranked by validator violations, dropping failed samples and counting characters; the template is a generic best_of_n helper with caller-supplied sample and score."

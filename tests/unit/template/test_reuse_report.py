@@ -68,10 +68,12 @@ class Tree:
         self.entries.append(e)
         return e
 
-    def write_map(self, expect=None) -> None:
+    def write_map(self, expect=None, not_python=None) -> None:
         import yaml
 
         data = {"expect_src": self.expect if expect is None else expect, "entries": self.entries}
+        if not_python is not None:
+            data["not_python"] = not_python
         (self.root / MAP).write_text(yaml.safe_dump(data))
 
     def sha(self) -> str:
@@ -443,6 +445,51 @@ def test_f12c_design_only(tree):
     tree.write_map(expect=["r2"])
     p = tree.tool("--all")
     assert p.returncode == 0 and "r1: not paired: no src/ directory (design only)" in p.stdout
+
+
+def _ts_run(tree, run="ts1"):
+    d = tree.root / "runs/ai" / run / "src"
+    d.mkdir(parents=True)
+    (d / "index.ts").write_text("export {}\n")
+    return d
+
+
+def test_f12d_declared_not_python_run_is_reported_and_not_counted(tree):
+    _ts_run(tree)
+    tree.add("r2", "a.py", 10)
+    tree.write_map(expect=["r2"], not_python=["ts1"])
+    p = tree.tool("--all")
+    assert p.returncode == 0, p.stderr
+    assert "ts1: not paired: src/ holds no .py file (declared not_python)" in p.stdout
+
+
+def test_f12e_undeclared_src_without_python_still_refuses(tree):
+    """Break-it for F12d: without the declaration the run is not skipped silently."""
+    _ts_run(tree)
+    tree.add("r2", "a.py", 10)
+    tree.write_map(expect=["r2"])
+    p = tree.tool("--all")
+    assert p.returncode == 2 and "ts1" in p.stderr
+
+
+def test_f12f_not_python_with_a_py_file_refuses(tree):
+    d = _ts_run(tree)
+    (d / "sneak.py").write_text("x = 1\n")
+    tree.add("r2", "a.py", 10)
+    tree.write_map(expect=["r2"], not_python=["ts1"])
+    p = tree.tool("--all")
+    assert p.returncode == 2 and "holds .py files" in p.stderr
+
+
+def test_f12g_not_python_needs_a_src_and_cannot_also_be_expected(tree):
+    tree.design_only("r1")
+    tree.add("r2", "a.py", 10)
+    tree.write_map(expect=["r2"], not_python=["r1"])
+    p = tree.tool("--all")
+    assert p.returncode == 2 and "no src/ directory" in p.stderr
+    tree.write_map(expect=["r2"], not_python=["r2"])
+    p = tree.tool("--all")
+    assert p.returncode == 2 and "both expect_src and not_python" in p.stderr
 
 
 # ----------------------------------------------------------------------------- F13

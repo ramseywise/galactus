@@ -1,96 +1,189 @@
 {
-  "map_sha256": "633f0899b5fa796d02ec6593217856ac476d5e543e0d5e23fca196b3c5769da5",
+  "map_sha256": "04142847553aaf6ac9758ce362c7955c9552c526e613c00862619c4947babf78",
   "root_is_repo": true,
   "runs": {
-    "knowledge-graph": {
-      "files": 45,
+    "deep-research": {
+      "files": 6,
+      "mismatch": 0,
+      "pairs": {},
+      "total": 355,
+      "twin_none": 6
+    },
+    "document-assistant": {
+      "files": 21,
       "mismatch": 1,
       "pairs": {
-        "runs/ai/knowledge-graph/src/kg/config.py": {
+        "runs/ai/document-assistant/src/document_assistant/config.py": {
+          "mismatch": false,
+          "run_lines": 91,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
+          "twin_lines": 156
+        },
+        "runs/ai/document-assistant/src/document_assistant/gateway.py": {
+          "mismatch": false,
+          "run_lines": 211,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
+          "twin_lines": 329
+        },
+        "runs/ai/document-assistant/src/document_assistant/tracing.py": {
           "mismatch": true,
+          "run_lines": 44,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
+          "twin_lines": 168
+        }
+      },
+      "total": 5221,
+      "twin_none": 18
+    },
+    "knowledge-graph": {
+      "files": 45,
+      "mismatch": 0,
+      "pairs": {
+        "runs/ai/knowledge-graph/src/kg/config.py": {
+          "mismatch": false,
           "run_lines": 153,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 50
+          "twin_lines": 156
         },
         "runs/ai/knowledge-graph/src/kg/judge/claude.py": {
           "mismatch": false,
           "run_lines": 122,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
-          "twin_lines": 116
+          "twin_lines": 329
         },
         "runs/ai/knowledge-graph/src/kg/observability.py": {
           "mismatch": false,
           "run_lines": 111,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
-          "twin_lines": 138
+          "twin_lines": 168
         },
         "runs/ai/knowledge-graph/src/kg/propose/anthropic.py": {
           "mismatch": false,
           "run_lines": 149,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
-          "twin_lines": 116
+          "twin_lines": 329
         }
       },
-      "total": 5464,
+      "total": 5465,
       "twin_none": 41
     },
     "marketing-comms": {
-      "files": 19,
+      "files": 20,
       "mismatch": 0,
       "pairs": {
         "runs/ai/marketing-comms/src/config.py": {
           "mismatch": false,
-          "run_lines": 129,
+          "run_lines": 135,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 50
+          "twin_lines": 156
         },
         "runs/ai/marketing-comms/src/model/gateway.py": {
           "mismatch": false,
           "run_lines": 261,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
-          "twin_lines": 116
+          "twin_lines": 329
         },
         "runs/ai/marketing-comms/src/observability/__init__.py": {
           "mismatch": false,
           "run_lines": 178,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
-          "twin_lines": 138
+          "twin_lines": 168
+        },
+        "runs/ai/marketing-comms/src/search.py": {
+          "mismatch": false,
+          "run_lines": 125,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/generation/search.py",
+          "twin_lines": 68
         }
       },
-      "total": 3437,
+      "total": 3578,
       "twin_none": 16
     },
     "order-voice": {
-      "files": 64,
+      "files": 97,
       "mismatch": 2,
       "pairs": {
         "runs/ai/order-voice/src/order_voice/core/config.py": {
-          "mismatch": true,
-          "run_lines": 213,
+          "mismatch": false,
+          "run_lines": 267,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja",
-          "twin_lines": 50
+          "twin_lines": 156
         },
         "runs/ai/order-voice/src/order_voice/core/gateway.py": {
           "mismatch": true,
-          "run_lines": 775,
+          "run_lines": 1414,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py",
-          "twin_lines": 116
+          "twin_lines": 329
+        },
+        "runs/ai/order-voice/src/order_voice/core/spendledger.py": {
+          "mismatch": false,
+          "run_lines": 232,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/spend/ledger.py",
+          "twin_lines": 278
         },
         "runs/ai/order-voice/src/order_voice/core/tracing.py": {
           "mismatch": false,
           "run_lines": 113,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja",
-          "twin_lines": 138
+          "twin_lines": 168
+        },
+        "runs/ai/order-voice/src/order_voice/evals/agent_trials.py": {
+          "mismatch": false,
+          "run_lines": 240,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trials.py",
+          "twin_lines": 237
         },
         "runs/ai/order-voice/src/order_voice/evals/harness.py": {
           "mismatch": false,
           "run_lines": 677,
           "template_path": "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja",
-          "twin_lines": 558
+          "twin_lines": 601
+        },
+        "runs/ai/order-voice/src/order_voice/evals/tool_reward.py": {
+          "mismatch": false,
+          "run_lines": 256,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/reward.py",
+          "twin_lines": 113
+        },
+        "runs/ai/order-voice/src/order_voice/evals/trajectory.py": {
+          "mismatch": false,
+          "run_lines": 220,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/agent/trajectory.py",
+          "twin_lines": 167
+        },
+        "runs/ai/order-voice/src/order_voice/serve/api.py": {
+          "mismatch": false,
+          "run_lines": 333,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/api.py",
+          "twin_lines": 190
+        },
+        "runs/ai/order-voice/src/order_voice/serve/jobqueue.py": {
+          "mismatch": false,
+          "run_lines": 164,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/jobqueue.py",
+          "twin_lines": 148
+        },
+        "runs/ai/order-voice/src/order_voice/serve/pgvector.py": {
+          "mismatch": true,
+          "run_lines": 130,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/rag_agent/vectorstore.py.jinja",
+          "twin_lines": 437
+        },
+        "runs/ai/order-voice/src/order_voice/serve/settings.py": {
+          "mismatch": false,
+          "run_lines": 115,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/settings.py",
+          "twin_lines": 124
+        },
+        "runs/ai/order-voice/src/order_voice/serve/worker.py": {
+          "mismatch": false,
+          "run_lines": 136,
+          "template_path": "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/jobs/worker.py",
+          "twin_lines": 166
         }
       },
-      "total": 17078,
-      "twin_none": 60
+      "total": 29257,
+      "twin_none": 84
     }
   }
 }
