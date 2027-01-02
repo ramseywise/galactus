@@ -47,17 +47,22 @@ def _read_run_file(state: GraphState, rel: str | None) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-def _cost(state: GraphState) -> dict[str, float]:
+def _cost(state: GraphState, models: tuple[str, ...] = (ESTIMATE_MODEL,)) -> dict[str, Any]:
+    """Priced on the dearest model the run routes to (an upper bound when nodes are split
+    across models). ``model`` names every model in play, comma-joined."""
     spent = float(state.get("spent_usd", 0.0))
+    models = models or (ESTIMATE_MODEL,)
+    nominal = max(estimate_run_cost(m, True) for m in models)
+    worst = max(estimate_run_cost(m, False) for m in models)
     return {
-        "nominal_remaining_usd": round(max(estimate_run_cost(ESTIMATE_MODEL, True) - spent, 0), 6),
-        "worst_remaining_usd": round(max(estimate_run_cost(ESTIMATE_MODEL, False) - spent, 0), 6),
+        "nominal_remaining_usd": round(max(nominal - spent, 0), 6),
+        "worst_remaining_usd": round(max(worst - spent, 0), 6),
         "spent_usd": round(spent, 6),
-        "model": ESTIMATE_MODEL,
+        "model": ", ".join(models),
     }
 
 
-def gate1_payload(state: GraphState) -> dict[str, Any]:
+def gate1_payload(state: GraphState, models: tuple[str, ...] = (ESTIMATE_MODEL,)) -> dict[str, Any]:
     sig = state.get("track_signals")
     sig = sig if isinstance(sig, dict) else {}
     # None, not 0, when a count could not be read: the reviewer is the support check here
@@ -93,7 +98,7 @@ def gate1_payload(state: GraphState) -> dict[str, Any]:
             for q in state.get("open_questions", [])
         ],
         "ml_component": bool(state.get("ml_component", False)),
-        "estimated_remaining_cost": _cost(state),
+        "estimated_remaining_cost": _cost(state, models),
         "gate1_revisions_left": revises_left(int(state.get("gate1_revisions", 0))),
         "error": state.get("gate1_error"),
     }
@@ -256,7 +261,7 @@ def finish_gate2(state: GraphState, ctx: NodeContext, value: Any) -> dict[str, A
 def requirements_gate(state: GraphState, ctx: NodeContext) -> dict[str, Any]:
     ctx.bind(state)
     ctx.require()[1].start("requirements_gate")
-    value = interrupt(gate1_payload(state))
+    value = interrupt(gate1_payload(state, ctx.estimate_models))
     return finish_gate1(state, ctx, value)
 
 

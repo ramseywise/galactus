@@ -70,6 +70,28 @@ def staleness(checked: date | None, today: date, max_age_days: int = MAX_AGE_DAY
 
 PRICES, CHECKED = load_table()
 
+DEFAULT_PROVIDER = "anthropic"
+
+
+def _load_routing_facts(path: Path = PRICES_PATH) -> tuple[dict[str, str], dict[str, int], dict]:
+    """What routing needs beside a rate: each model's provider (a row without one is
+    Anthropic's), the prompt size above which a vendor bills a higher rate this table does
+    not hold, and the page each provider's rows were read from with the date."""
+    raw = json.loads(path.read_text())
+    rows = raw["models"]
+    return (
+        {name: row.get("provider", DEFAULT_PROVIDER) for name, row in rows.items()},
+        {
+            name: row["long_context_above"]
+            for name, row in rows.items()
+            if "long_context_above" in row
+        },
+        raw.get("sources", {}),
+    )
+
+
+PROVIDER_BY_MODEL, LONG_CONTEXT_ABOVE, SOURCES = _load_routing_facts()
+
 
 class UnpricedModel(KeyError):
     """The model is not in PRICES; refuse rather than assume zero."""

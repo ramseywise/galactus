@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel
 
-from prototyper.prices import price_for
+from prototyper.prices import PROVIDER_BY_MODEL, price_for
 
 if TYPE_CHECKING:
     from prototyper.meter import Meter
@@ -159,6 +159,20 @@ REDACTED = "[redacted]"
 _TRANSIENT_STATUSES = frozenset({408, 409, 429})
 
 
+def check_routable(model: str, provider: str) -> None:
+    """Refuse a port for a model with no price (the meter could not count it) or one that
+    belongs to another provider (the key would go to the wrong vendor)."""
+    try:
+        price_for(model)
+    except KeyError as err:
+        raise LivePortRefused(str(err.args[0])) from None
+    owner = PROVIDER_BY_MODEL[model]
+    if owner != provider:
+        raise LivePortRefused(
+            f"model {model!r} belongs to provider {owner!r}, not {provider!r}; no port was built"
+        )
+
+
 def _default_client(api_key: str) -> Any:
     import anthropic
 
@@ -183,13 +197,12 @@ class AnthropicPort:
         env: Mapping[str, str] | None = None,
         *,
         model: str = LIVE_MODEL,
+        key_env: str = API_KEY_ENV,
         client_factory: Callable[[str], Any] | None = None,
     ):
-        try:
-            price_for(model)  # no price, no call: the meter could not count it
-        except KeyError as err:
-            raise LivePortRefused(str(err.args[0])) from None
+        check_routable(model, self.name)
         self.model = model
+        self.key_env = key_env  # the variable's name; the key itself is never held
         self._env = env
         self._client_factory = client_factory or _default_client
 
@@ -199,9 +212,9 @@ class AnthropicPort:
         import anthropic
 
         env = os.environ if self._env is None else self._env
-        key = env.get(API_KEY_ENV, "").strip()
+        key = env.get(self.key_env, "").strip()
         if not key:
-            raise LivePortRefused(f"{API_KEY_ENV} is not set; no live call was made")
+            raise LivePortRefused(f"{self.key_env} is not set; no live call was made")
         request: dict[str, Any] = {
             "model": self.model,
             "max_tokens": MAX_OUTPUT_TOKENS,

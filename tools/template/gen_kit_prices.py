@@ -29,6 +29,8 @@ def render_block(prices_json: Path = PRICES_JSON) -> str:
     rows = "".join(
         f'    "{name}": ({row["input"]:.2f}, {row["output"]:.2f}),\n'
         for name, row in models.items()
+        # The kit calls Anthropic only (stdlib + anthropic), so it carries Anthropic's rows.
+        if row.get("provider", "anthropic") == "anthropic"
     )
     return (
         f"{BEGIN}\n"
