@@ -140,7 +140,9 @@ class ConvDocClassifier(ClassifierMixin, BaseEstimator):
 
     def _fit(self, X: np.ndarray, y_idx: np.ndarray) -> ConvDocClassifier:
         torch.manual_seed(self.random_state)
-        self.train_idx_, self.val_idx_ = train_val_split(y_idx, self.val_fraction, self.random_state)
+        self.train_idx_, self.val_idx_ = train_val_split(
+            y_idx, self.val_fraction, self.random_state
+        )
         Xtr, Xva = X[self.train_idx_], X[self.val_idx_]
         scaled = Xtr.astype(np.float32) / 255.0
         self.mean_ = scaled.mean(axis=0)  # per-pixel, train rows only
@@ -150,7 +152,9 @@ class ConvDocClassifier(ClassifierMixin, BaseEstimator):
         self.n_train_ = len(Xtr)
         self.model_ = _ConvNet(len(self.classes_), tuple(self.channels))  # type: ignore[arg-type]
 
-        opt = torch.optim.AdamW(self.model_.parameters(), lr=self.lr, weight_decay=self.weight_decay)
+        opt = torch.optim.AdamW(
+            self.model_.parameters(), lr=self.lr, weight_decay=self.weight_decay
+        )
         loss_fn = nn.CrossEntropyLoss()
         gen = torch.Generator().manual_seed(self.random_state)
         aug_rng = np.random.default_rng(self.random_state)
@@ -177,7 +181,10 @@ class ConvDocClassifier(ClassifierMixin, BaseEstimator):
                 xb = Xtr[batch]
                 if self.augment:
                     xb = synthetic_docs.augment_batch(
-                        xb, aug_rng, max_shift=self.max_shift, max_rotation_deg=self.max_rotation_deg
+                        xb,
+                        aug_rng,
+                        max_shift=self.max_shift,
+                        max_rotation_deg=self.max_rotation_deg,
                     )
                 loss = loss_fn(self.model_(self._tensor(xb)), tr_y[batch])
                 opt.zero_grad()

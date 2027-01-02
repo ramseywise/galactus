@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+
 from ml.deep import synthetic_docs as sd
 from ml.deep.vision_cnn import hog_features
 
@@ -12,7 +13,7 @@ def test_hog_shape_and_offset_invariance():
     f = hog_features(X)
     assert f.shape == (6, 7 * 7 * 4 * 8)
     shifted = np.clip(X.astype(int) // 2 + 20, 0, 255).astype(np.uint8)
-    pure = (X.astype(float) + 0.0)
+    pure = X.astype(float) + 0.0
     assert np.allclose(hog_features(pure), hog_features(pure + 30.0), atol=1e-6)
     assert np.isfinite(f).all() and np.isfinite(hog_features(shifted)).all()
 
@@ -32,15 +33,18 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 import torch  # noqa: E402
+from sklearn.base import clone  # noqa: E402
+
 from ml.deep.vision_cnn import (  # noqa: E402
     ConvDocClassifier,
     classify_vision_fit,
     majority_floor,
 )
 from ml.text.compare import macro_f1  # noqa: E402
-from sklearn.base import clone  # noqa: E402
 
-SCAFFOLD_ROOT = Path(__file__).resolve().parents[4]
+# The directory that holds ml/, found from the imported package: a rendered project puts
+# ml/ under its source root and the tests beside it, so counting up from this file misses.
+SCAFFOLD_ROOT = Path(sd.__file__).resolve().parents[2]
 
 
 def _small(n=96, seed=0):
@@ -99,8 +103,17 @@ def test_attribute_contract_and_clone():
     c = clone(est)
     assert c.get_params() == est.get_params()
     est.fit(X, y)
-    for name in ("classes_", "train_idx_", "val_idx_", "history_", "steps_", "stopped_by_budget_",
-                 "error_reason_", "fit_seconds_", "model_"):
+    for name in (
+        "classes_",
+        "train_idx_",
+        "val_idx_",
+        "history_",
+        "steps_",
+        "stopped_by_budget_",
+        "error_reason_",
+        "fit_seconds_",
+        "model_",
+    ):
         assert hasattr(est, name), name
     assert est.max_seconds > 0 and est.random_state == 5
 
@@ -149,7 +162,10 @@ def test_fresh_interpreters_agree_on_stop_epoch_and_predictions():
     for _ in range(2):
         r = subprocess.run(
             [sys.executable, "-c", _SUBPROCESS_SCRIPT],
-            capture_output=True, text=True, check=True, cwd=SCAFFOLD_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=SCAFFOLD_ROOT,
             env={"PYTHONPATH": str(SCAFFOLD_ROOT), "PATH": "/usr/bin:/bin"},
         )
         outs.append(json.loads(r.stdout.strip().splitlines()[-1]))

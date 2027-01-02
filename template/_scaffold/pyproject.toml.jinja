@@ -116,6 +116,11 @@ dependencies = [
 {%- if include_deep_learning %}
     # ml/deep (optional MLP). Large wheel; present only when the flag is on.
     "torch>=2.5.0",
+    # ml/deep/text_encoder.py imports both at module level (the encoder arm and the
+    # WordPiece tokenizer it builds in code); without them the text tests skip or
+    # fail to collect, which the nightly ml-deep job treats as a failure.
+    "transformers>=4.44.0",
+    "tokenizers>=0.19.0",
 {%- endif %}
 {%- elif include_run_registry %}
     # {{ run_registry_root }}/fingerprint.py hashes the fitted frame — pandas is

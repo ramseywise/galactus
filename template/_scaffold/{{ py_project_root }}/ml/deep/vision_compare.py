@@ -52,7 +52,13 @@ def _latency_ms(predict_one: Callable[[np.ndarray], Any], Xte: np.ndarray) -> tu
 
 
 def _run_arm(
-    arm: str, Xtr: np.ndarray, ytr: np.ndarray, Xte: np.ndarray, yte: np.ndarray, cnn_kwargs: dict[str, Any], seed: int
+    arm: str,
+    Xtr: np.ndarray,
+    ytr: np.ndarray,
+    Xte: np.ndarray,
+    yte: np.ndarray,
+    cnn_kwargs: dict[str, Any],
+    seed: int,
 ) -> dict[str, Any]:
     row: dict[str, Any] = {"arm": arm, "seed": seed, "status": "ok", "reason": None}
     try:
@@ -80,12 +86,16 @@ def _run_arm(
             row["reason"] = reason
             one = lambda im: est.predict(im[None])  # noqa: E731
             pred = est.predict(Xte)
-            size = sum(p.numel() * p.element_size() for p in est.model_.parameters()) + est.mean_.nbytes + est.std_.nbytes
+            size = (
+                sum(p.numel() * p.element_size() for p in est.model_.parameters())
+                + est.mean_.nbytes
+                + est.std_.nbytes
+            )
         row["fit_seconds"] = time.monotonic() - t0
         row["macro_f1"] = macro_f1(yte, pred, len(sd.CLASSES))
         row["p50_ms"], row["p95_ms"] = _latency_ms(one, Xte)
         row["state_bytes"] = int(size)
-    except Exception as exc:  # noqa: BLE001 - recorded as an errored arm, never read as a loss
+    except Exception as exc:  # recorded as an errored arm, never read as a loss
         row.update(status="errored", reason=f"{type(exc).__name__}: {exc}")
         row.setdefault("macro_f1", None)
     return row
@@ -97,7 +107,11 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
     for arm in {r["arm"] for r in rows}:
         v = [r["macro_f1"] for r in rows if r["arm"] == arm and r.get("macro_f1") is not None]
         if v:
-            out[arm] = {"mean": float(np.mean(v)), "std": float(np.std(v, ddof=1)) if len(v) > 1 else 0.0, "n": len(v)}
+            out[arm] = {
+                "mean": float(np.mean(v)),
+                "std": float(np.std(v, ddof=1)) if len(v) > 1 else 0.0,
+                "n": len(v),
+            }
     return out
 
 
@@ -132,14 +146,22 @@ def compare_vision(
             floors[seed] = majority_floor(yte, len(sd.CLASSES))
             for arm in ARMS:
                 if time.monotonic() - start > total_seconds:
-                    raise TimeoutError(f"total_seconds={total_seconds:g} exceeded; seeds completed: {done}")
+                    raise TimeoutError(
+                        f"total_seconds={total_seconds:g} exceeded; seeds completed: {done}"
+                    )
                 rows.append(_run_arm(arm, Xtr, ytr, Xte, yte, cnn_kwargs or {}, seed))
             done.append(seed)
             if verbose:
-                fits = ", ".join(f"{r['arm']} {r.get('fit_seconds', float('nan')):.1f}s" for r in rows if r["seed"] == seed)
+                fits = ", ".join(
+                    f"{r['arm']} {r.get('fit_seconds', float('nan')):.1f}s"
+                    for r in rows
+                    if r["seed"] == seed
+                )
                 print(f"seed {seed} done: fit seconds {fits}", flush=True)
             if time.monotonic() - start > total_seconds:
-                raise TimeoutError(f"total_seconds={total_seconds:g} exceeded; seeds completed: {done}")
+                raise TimeoutError(
+                    f"total_seconds={total_seconds:g} exceeded; seeds completed: {done}"
+                )
     finally:
         torch.set_num_threads(prev_threads)
     return {
@@ -157,16 +179,23 @@ def compare_vision(
 def _verdict(rows: list[dict[str, Any]], summary: dict[str, dict[str, float]]) -> list[str]:
     for r in rows:
         if r["status"] != "ok":
-            return [f"no verdict: {r['arm']} {r['status']} on seed {r['seed']}" + (f" ({r['reason']})" if r.get("reason") else "")]
+            return [
+                f"no verdict: {r['arm']} {r['status']} on seed {r['seed']}"
+                + (f" ({r['reason']})" if r.get("reason") else "")
+            ]
     ranked = sorted((a for a in ARMS if a in summary), key=lambda a: -summary[a]["mean"])
     lead, second = ranked[0], ranked[1]
     gap = summary[lead]["mean"] - summary[second]["mean"]
     pooled = float(np.sqrt((summary[lead]["std"] ** 2 + summary[second]["std"] ** 2) / 2))
     tol = max(2 * pooled, 0.02)
     if gap <= tol:
-        lines = [f"no clear winner: {ARM_LABELS[lead]} leads {ARM_LABELS[second]} by {gap:.3f}, within tolerance {tol:.3f}"]
+        lines = [
+            f"no clear winner: {ARM_LABELS[lead]} leads {ARM_LABELS[second]} by {gap:.3f}, within tolerance {tol:.3f}"
+        ]
     else:
-        lines = [f"winner: {ARM_LABELS[lead]} leads {ARM_LABELS[second]} by {gap:.3f}, beyond tolerance {tol:.3f}"]
+        lines = [
+            f"winner: {ARM_LABELS[lead]} leads {ARM_LABELS[second]} by {gap:.3f}, beyond tolerance {tol:.3f}"
+        ]
     if lead != "cnn":
         cnn_gap = summary[lead]["mean"] - summary["cnn"]["mean"]
         lines.append(f"CNN does not beat {ARM_LABELS[lead]} (mean macro-F1 gap {cnn_gap:.3f})")
@@ -203,7 +232,9 @@ def render_report(result: dict[str, Any]) -> str:
             f"{ARM_LABELS[arm]:<22}{f1:>16}{avg('fit_seconds'):>9.1f}{avg('p50_ms'):>9.2f}{avg('p95_ms'):>9.2f}"
             f"{avg('state_bytes') / 1024:>10.1f}  {status}"
         )
-    out.append(f"{'majority-class floor':<22}{np.mean(floors):>8.3f} +- {np.std(floors, ddof=1) if len(floors) > 1 else 0.0:.3f}")
+    out.append(
+        f"{'majority-class floor':<22}{np.mean(floors):>8.3f} +- {np.std(floors, ddof=1) if len(floors) > 1 else 0.0:.3f}"
+    )
     out += [
         "",
         f"Latency: n={N_LATENCY} timed batch-1 calls per arm after {N_WARMUP} warm-up calls, each from a raw uint8 "

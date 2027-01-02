@@ -42,7 +42,9 @@ def tokenize(text: str) -> list[str]:
     return _TOKEN.findall(text.lower())
 
 
-def build_vocab(fit_texts: Sequence[str], min_count: int = 2, max_size: int = 30000) -> dict[str, int]:
+def build_vocab(
+    fit_texts: Sequence[str], min_count: int = 2, max_size: int = 30000
+) -> dict[str, int]:
     """Word -> id from the fit rows only; `[PAD]` is 0 and `[UNK]` is 1."""
     counts: Counter[str] = Counter()
     for t in fit_texts:
@@ -70,7 +72,9 @@ def assert_vocab_from_fit_only(
     expected = build_vocab(fit_texts, min_count=min_count, max_size=len(vocab))
     leaked = sorted(set(vocab) - set(expected))
     if leaked:
-        raise ValueError(f"vocab has {len(leaked)} words not supported by the fit rows: {leaked[:5]}")
+        raise ValueError(
+            f"vocab has {len(leaked)} words not supported by the fit rows: {leaked[:5]}"
+        )
 
 
 # ── modules ──────────────────────────────────────────────────────────────────
@@ -162,7 +166,9 @@ class NeuralTextClassifier(ClassifierMixin, BaseEstimator):
         texts = list(X)
         self.classes_, y_idx = np.unique(np.asarray(y), return_inverse=True)
         torch.manual_seed(self.random_state)
-        self.train_idx_, self.val_idx_ = train_val_split(y_idx, self.val_fraction, self.random_state)
+        self.train_idx_, self.val_idx_ = train_val_split(
+            y_idx, self.val_fraction, self.random_state
+        )
         tr_texts = [texts[i] for i in self.train_idx_]
         self.vocab_ = build_vocab(tr_texts, min_count=self.min_count)  # never texts, never test
         tr_ids = encode(tr_texts, self.vocab_, self.max_length)
@@ -172,7 +178,9 @@ class NeuralTextClassifier(ClassifierMixin, BaseEstimator):
         self.n_train_ = len(tr_ids)
         self.model_ = self._make_model(len(self.vocab_), len(self.classes_))
 
-        opt = torch.optim.AdamW(self.model_.parameters(), lr=self.lr, weight_decay=self.weight_decay)
+        opt = torch.optim.AdamW(
+            self.model_.parameters(), lr=self.lr, weight_decay=self.weight_decay
+        )
         loss_fn = nn.CrossEntropyLoss()
         gen = torch.Generator().manual_seed(self.random_state)
 
@@ -258,7 +266,9 @@ def probe_epoch_seconds(
     X: Sequence[str], y: Sequence[Any], arch: str, n_steps: int = 20, **kwargs: Any
 ) -> float:
     """Projected seconds per epoch: median step time on the first steps times steps per epoch."""
-    est = NeuralTextClassifier(arch=arch, epochs=1, max_steps=n_steps, max_seconds=float("inf"), **kwargs)
+    est = NeuralTextClassifier(
+        arch=arch, epochs=1, max_steps=n_steps, max_seconds=float("inf"), **kwargs
+    )
     est.fit(X, y)
     steps_epoch = max(1, -(-est.n_train_ // est.batch_size))
     return float(np.median(est.step_seconds_)) * steps_epoch

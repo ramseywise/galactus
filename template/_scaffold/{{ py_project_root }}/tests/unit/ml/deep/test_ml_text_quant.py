@@ -11,6 +11,8 @@ pytest.importorskip("torch")
 pytest.importorskip("transformers")
 
 import torch
+from torch import nn
+
 from ml.deep import text_encoder as te
 from ml.deep.text_encoder import (
     TorchTextClassifier,
@@ -21,7 +23,6 @@ from ml.deep.text_encoder import (
     write_tiny_checkpoint,
 )
 from ml.text.compare import Deadline
-from torch import nn
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 
