@@ -1,0 +1,23 @@
+# Fixture design for the scaffold tools: one render, one adapt and one write component.
+project_name: Scaffold Fixture
+components:
+  - id: run-tracing
+    role: trace spans for model calls
+    class: render
+    capability: tracing
+    paths:
+      - src/observability/tracing.py
+  - id: run-settings
+    role: environment-backed settings
+    class: adapt
+    capability: settings
+    paths:
+      - src/agents/assistant/settings.py
+    seams:
+      - Settings
+      - key: lg_model
+  - id: run-domain
+    role: the run's own domain logic
+    class: write
+    paths:
+      - src/domain.py

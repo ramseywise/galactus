@@ -1,0 +1,37 @@
+# Capability profile for the scaffold tools (manifest.py, scaffold_answers.py).
+# The names are slice A's (reuse_map.yaml). `guards` and `read log` have no template twin
+# and are not listed.
+#   template_paths  unrendered, repo-root relative, each one known to reuse_map.yaml
+#   render_to       directory under the run's src/ that the rendered files go to
+#   copier_answers  answers the capability needs from copier.yaml
+#   depends_on      capabilities a `render` of this one also needs in the manifest
+capabilities:
+  gateway:
+    template_paths:
+      - "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/model/gateway.py"
+    render_to: agents/assistant/model
+    copier_answers:
+      primary_chat_agent: lg_agent
+    depends_on: [settings, tracing]
+  settings:
+    template_paths:
+      - "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/agents/{{ lg_agent_dir }}/settings.py.jinja"
+    render_to: agents/assistant
+    copier_answers:
+      primary_chat_agent: lg_agent
+    depends_on: []
+  tracing:
+    template_paths:
+      - "template/_scaffold/{{ py_project_root }}/{{ ai_source_root }}/observability/tracing.py.jinja"
+    render_to: observability
+    copier_answers:
+      observability_provider: langfuse
+    depends_on: []
+  eval runner:
+    template_paths:
+      - "template/_scaffold/{{ py_project_root }}/{{ eval_root }}/pipelines/run.py.jinja"
+    render_to: evals/pipelines
+    copier_answers:
+      include_eval_suite: true
+      primary_chat_agent: lg_agent
+    depends_on: []

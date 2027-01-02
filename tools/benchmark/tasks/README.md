@@ -76,9 +76,9 @@ without in-window guard telemetry, and a refusal is recorded as "not run", never
 
 | Task | Date | Control | Known-good solution scored |
 |---|---|---|---|
-| `document_assistant` | not run | not run | not run |
-| `pure_code_agent` | not run | not run | not run |
-| `ml_planted_leak` | not run | not run | not run |
+| `document_assistant` | 2027-01-02 | ok n=53 | not run |
+| `pure_code_agent` | 2027-01-02 | ok n=58 | not run |
+| `ml_planted_leak` | 2027-01-02 | ok n=18 | not run |
 
 ## Limits
 

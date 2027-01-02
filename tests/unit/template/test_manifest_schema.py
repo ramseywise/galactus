@@ -1,0 +1,104 @@
+"""Tests for tools/template/manifest.py and run_profile.yaml. M1 to M12 and P1 are the table
+in .claude/docs/plans/2026-12-27-scaffold-slice-b-manifest-command.md, step 1."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools" / "template"))
+
+from manifest import load_design, load_profile, validate
+
+FIXTURE = ROOT / "tools" / "template" / "tests" / "fixtures" / "scaffold_design.yaml"
+REUSE_MAP = ROOT / "tools" / "template" / "reuse_map.yaml"
+PROFILE = load_profile()
+
+
+def entry(ident: str, kind: str = "render", **fields) -> dict:
+    base = {"id": ident, "role": "r", "class": kind, "paths": [f"src/{ident}.py"]}
+    if kind != "write":
+        base["capability"] = "tracing"
+    if kind == "adapt":
+        base["seams"] = ["trace_span"]
+    base.update(fields)
+    return {k: v for k, v in base.items() if v is not None}
+
+
+# id -> (components, expected code, substrings the message must hold)
+BAD_CASES = {
+    "M1": ([entry("a", capability=None)], "capability-required", ["a", "capability required"]),
+    "M2": ([entry("a", capability="rag")], "capability-unknown", ["'rag'"]),
+    "M3": ([entry("a", "adapt", seams=[])], "seams-required", ["seams required"]),
+    "M3-absent": ([entry("a", "adapt", seams=None)], "seams-required", ["seams required"]),
+    "M4": ([entry("a", paths=[])], "paths-required", ["paths required"]),
+    "M5": (
+        [entry("a", paths=["src/x.py"]), entry("b", "write", paths=["src/x.py"])],
+        "path-claimed-twice",
+        ["a and b", "src/x.py"],
+    ),
+    "M6": ([entry("a", "other")], "class-unknown", ["render, adapt, write"]),
+    "M7": ([entry("a"), entry("a", paths=["src/b.py"])], "duplicate-id", ["'a'"]),
+    "M8": (
+        [entry("a", "write", capability="tracing")],
+        "capability-on-write",
+        ["capability not allowed on write"],
+    ),
+    "M9-absolute": ([entry("a", paths=["/etc/x"])], "path-invalid", ["/etc/x"]),
+    "M9-parent": ([entry("a", paths=["src/../../x"])], "path-invalid", ["src/../../x"]),
+    "M11": (
+        [entry("a", capability="gateway"), entry("b", capability="settings")],
+        "dependency-missing",
+        ["'tracing'"],
+    ),
+    "M12": ([], "components-empty", ["components must not be empty"]),
+}
+
+
+@pytest.mark.parametrize("case", list(BAD_CASES))
+def test_rejected(case: str) -> None:
+    components, code, texts = BAD_CASES[case]
+    findings = validate(components, PROFILE)
+    assert [f.code for f in findings] == [code]
+    for text in texts:
+        assert text in findings[0].message
+
+
+def test_m10_one_of_each_class_is_clean() -> None:
+    components = [entry("a"), entry("b", "adapt"), entry("c", "write")]
+    assert validate(components, PROFILE) == []
+
+
+def test_fixture_design_is_clean_and_has_one_of_each_class() -> None:
+    components = load_design(FIXTURE)["components"]
+    assert validate(components, PROFILE) == []
+    assert [c["class"] for c in components] == ["render", "adapt", "write"]
+
+
+def test_ignored_fields_are_accepted_and_unknown_ones_are_not() -> None:
+    ignored = entry("a", version=1, interfaces=[], dependencies=[], compatibility={})
+    assert validate([ignored], PROFILE) == []
+    assert [f.code for f in validate([entry("a", seam=["x"])], PROFILE)] == ["unknown-field"]
+
+
+def test_profile_lists_the_four_paired_capabilities() -> None:
+    assert sorted(PROFILE) == ["eval runner", "gateway", "settings", "tracing"]
+
+
+def test_p1_profile_names_only_paths_the_reuse_map_knows() -> None:
+    entries = yaml.safe_load(REUSE_MAP.read_text(encoding="utf-8"))["entries"]
+    known = {e["template_path"] for e in entries if "template_path" in e}
+    unknown = [
+        (name, path)
+        for name, capability in PROFILE.items()
+        for path in capability.template_paths
+        if path not in known
+    ]
+    assert unknown == []
+    for name, capability in PROFILE.items():
+        for path in capability.template_paths:
+            assert (ROOT / path).is_file(), (name, path)
