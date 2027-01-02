@@ -100,6 +100,17 @@ def test_overrides_are_read(clean_env: pytest.MonkeyPatch, tmp_path: Path) -> No
     assert s.db_path == tmp_path / "kg.sqlite"
 
 
+def test_dotenv_is_read_from_the_working_directory_not_from_beside_the_package(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A `.env` above `kg/config.py` once supplied a live key to a run started elsewhere."""
+    (tmp_path / ".env").write_text("NEO4J_URI=bolt://from-the-working-directory\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NEO4J_URI", "placeholder")  # so monkeypatch restores what dotenv sets
+    monkeypatch.delenv("NEO4J_URI")
+    assert Settings.load().neo4j_uri == "bolt://from-the-working-directory"
+
+
 def test_fake_stubs_import() -> None:
     assert ScriptedProposer() is not None
     assert ScriptedSeat() is not None
